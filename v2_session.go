@@ -91,6 +91,9 @@ func (s *v2VaultSession) saveChecked(vault *Vault, beforeReplace func(backupWrit
 		return ErrVaultSessionClosed
 	}
 	dir := filepath.Dir(s.path)
+	if deviceWorkspaceOnDisk(dir) {
+		return errDeviceRekey
+	}
 	activeDir, locationErr := activeVaultStorageDirectory()
 	if locationErr != nil || !sameStoragePath(activeDir, dir) {
 		s.closeLocked()

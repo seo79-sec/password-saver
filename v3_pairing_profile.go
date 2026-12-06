@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	cryptov2 "password-saver/crypto/v2"
+	"password-saver/internal/syncwire"
 )
 
 const (
@@ -43,10 +44,11 @@ type v3PairingAccepted struct {
 }
 
 type v3PairingState struct {
-	RequestID    [16]byte
-	Pending      *v3PairingPending  `json:",omitempty"`
-	IssuedAnswer []byte             `json:",omitempty"`
-	Accepted     *v3PairingAccepted `json:",omitempty"`
+	RequestID     [16]byte
+	Pending       *v3PairingPending  `json:",omitempty"`
+	IssuedAnswer  []byte             `json:",omitempty"`
+	OwnerAccepted *v3PairingAccepted `json:",omitempty"`
+	Accepted      *v3PairingAccepted `json:",omitempty"`
 }
 
 type v3PairingRecord struct {
@@ -61,13 +63,13 @@ func (s v3PairingState) valid() bool {
 	}
 	switch {
 	case s.Pending != nil:
-		return s.Accepted == nil && s.IssuedAnswer == nil && len(s.Pending.Request) > 0 && s.Pending.Keys.valid()
+		return s.OwnerAccepted == nil && s.Accepted == nil && s.IssuedAnswer == nil && len(s.Pending.Request) > 0 && s.Pending.Keys.valid()
 	case s.Accepted != nil:
 		a := s.Accepted
-		return s.IssuedAnswer == nil && len(a.Membership) > 0 && len(a.EpochKey) == 32 && a.Checkpoint != nil &&
+		return s.OwnerAccepted == nil && s.IssuedAnswer == nil && len(a.Membership) > 0 && len(a.EpochKey) == 32 && a.Checkpoint != nil &&
 			a.AnswerHash != [sha256.Size]byte{} && a.Keys.valid()
 	default:
-		return len(s.IssuedAnswer) > 0
+		return len(s.IssuedAnswer) > 0 && (s.OwnerAccepted == nil || (len(s.OwnerAccepted.EpochKey) == 32 && len(s.OwnerAccepted.Membership) > 0 && s.OwnerAccepted.Checkpoint != nil && s.OwnerAccepted.AnswerHash == sha256.Sum256(s.IssuedAnswer)))
 	}
 }
 
@@ -76,6 +78,10 @@ func (k v3PairingPrivateKeys) valid() bool {
 }
 
 func (s v3PairingState) wipe() {
+	if s.OwnerAccepted != nil {
+		clear(s.OwnerAccepted.EpochKey)
+		clear(s.OwnerAccepted.Checkpoint)
+	}
 	if s.Pending != nil {
 		clear(s.Pending.Keys.SigningSeed)
 		clear(s.Pending.Keys.ExchangePrivate)
@@ -89,9 +95,10 @@ func (s v3PairingState) wipe() {
 }
 
 type v3PairingProfile struct {
-	path    string
-	dirInfo os.FileInfo
-	engine  *cryptov2.Engine
+	validateSnapshot func(*syncwire.Receiver) error
+	path             string
+	dirInfo          os.FileInfo
+	engine           *cryptov2.Engine
 }
 
 // openV3PairingProfile takes an existing, caller-owned temporary profile copy.

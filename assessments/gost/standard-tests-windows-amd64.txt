@@ -1,0 +1,11 @@
+ok  	password-saver	52.909s
+?   	password-saver/antidebug	[no test files]
+ok  	password-saver/crypto	(cached)
+ok  	password-saver/crypto/v2	1.537s
+ok  	password-saver/internal/qrtransfer	(cached)
+ok  	password-saver/internal/replicastore	(cached)
+ok  	password-saver/internal/syncmerge	(cached)
+ok  	password-saver/internal/syncpair	(cached)
+ok  	password-saver/internal/syncrelay	(cached)
+ok  	password-saver/internal/syncsession	(cached)
+ok  	password-saver/internal/syncwire	(cached)

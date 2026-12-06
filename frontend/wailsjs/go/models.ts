@@ -1,110 +1,12 @@
 export namespace main {
 
-	export class ExternalImportSelection {
-	    token: string;
-	    fileName: string;
-
-	    static createFrom(source: any = {}) { return new ExternalImportSelection(source); }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.token = source["token"];
-	        this.fileName = source["fileName"];
-	    }
-	}
-
-	export class ExternalImportRow {
-	    index: number;
-	    title: string;
-	    login: string;
-	    conflict: boolean;
-
-	    static createFrom(source: any = {}) { return new ExternalImportRow(source); }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.index = source["index"];
-	        this.title = source["title"];
-	        this.login = source["login"];
-	        this.conflict = source["conflict"];
-	    }
-	}
-
-	export class ExternalImportReview {
-	    token: string;
-	    fileName: string;
-	    accountCount: number;
-	    totpEnabled: boolean;
-	    records: Array<ExternalImportRow>;
-
-	    static createFrom(source: any = {}) { return new ExternalImportReview(source); }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.token = source["token"];
-	        this.fileName = source["fileName"];
-	        this.accountCount = source["accountCount"];
-	        this.totpEnabled = source["totpEnabled"];
-	        this.records = source["records"]?.map(ExternalImportRow.createFrom);
-	    }
-	}
-
-	export class ExternalImportChoice {
-	    index: number;
-	    separate: boolean;
-
-	    static createFrom(source: any = {}) { return new ExternalImportChoice(source); }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.index = source["index"];
-	        this.separate = source["separate"];
-	    }
-	}
-
-	export class ExternalRestorePreview {
-	    token: string;
-	    fileName: string;
-	    accountCount: number;
-	    totpEnabled: boolean;
-	    primaryPresent: boolean;
-	    backupPresent: boolean;
-
-	    static createFrom(source: any = {}) { return new ExternalRestorePreview(source); }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.token = source["token"];
-	        this.fileName = source["fileName"];
-	        this.accountCount = source["accountCount"];
-	        this.totpEnabled = source["totpEnabled"];
-	        this.primaryPresent = source["primaryPresent"];
-	        this.backupPresent = source["backupPresent"];
-	    }
-	}
-
-    export class LegacyStorageSelection {
-        token: string;
-        path: string;
-        targetPath: string;
-
-        static createFrom(source: any = {}) { return new LegacyStorageSelection(source); }
-
-        constructor(source: any = {}) {
-            if ('string' === typeof source) source = JSON.parse(source);
-            this.token = source["token"];
-            this.path = source["path"];
-            this.targetPath = source["targetPath"];
-        }
-    }
-
-
 	export class Account {
 	    id: string;
 	    title: string;
 	    login: string;
 	    password: string;
 	    updatedAt: number;
+	    syncVersion?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Account(source);
@@ -117,6 +19,317 @@ export namespace main {
 	        this.login = source["login"];
 	        this.password = source["password"];
 	        this.updatedAt = source["updatedAt"];
+	        this.syncVersion = source["syncVersion"];
+	    }
+	}
+	export class DeviceVersion {
+	    id: string;
+	    deleted: boolean;
+	    title: string;
+	    login: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceVersion(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.deleted = source["deleted"];
+	        this.title = source["title"];
+	        this.login = source["login"];
+	    }
+	}
+	export class DeviceConflict {
+	    recordID: string;
+	    versions: DeviceVersion[];
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceConflict(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.recordID = source["recordID"];
+	        this.versions = this.convertValues(source["versions"], DeviceVersion);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DeviceMigrationPreview {
+	    token: string;
+	    count: number;
+	    sourceSHA256: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceMigrationPreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.count = source["count"];
+	        this.sourceSHA256 = source["sourceSHA256"];
+	    }
+	}
+	export class DevicePeer {
+	    id: string;
+	    owner: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new DevicePeer(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.owner = source["owner"];
+	    }
+	}
+
+	export class DevicesStatus {
+	    sessionID: string;
+	    state: string;
+	    fingerprint: string;
+	    requestFingerprint: string;
+	    deviceID: string;
+	    peers: DevicePeer[];
+	    queue: number;
+	    pending: number;
+	    cursor: number;
+	    generation: number;
+	    enabled: boolean;
+	    paused: boolean;
+	    conflicts: DeviceConflict[];
+	    canRevoke: boolean;
+	    relayURL: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DevicesStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionID = source["sessionID"];
+	        this.state = source["state"];
+	        this.fingerprint = source["fingerprint"];
+	        this.requestFingerprint = source["requestFingerprint"];
+	        this.deviceID = source["deviceID"];
+	        this.peers = this.convertValues(source["peers"], DevicePeer);
+	        this.queue = source["queue"];
+	        this.pending = source["pending"];
+	        this.cursor = source["cursor"];
+	        this.generation = source["generation"];
+	        this.enabled = source["enabled"];
+	        this.paused = source["paused"];
+	        this.conflicts = this.convertValues(source["conflicts"], DeviceConflict);
+	        this.canRevoke = source["canRevoke"];
+	        this.relayURL = source["relayURL"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ExternalImportChoice {
+	    index: number;
+	    separate: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new ExternalImportChoice(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.separate = source["separate"];
+	    }
+	}
+	export class ExternalImportRow {
+	    index: number;
+	    title: string;
+	    login: string;
+	    conflict: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new ExternalImportRow(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.title = source["title"];
+	        this.login = source["login"];
+	        this.conflict = source["conflict"];
+	    }
+	}
+	export class ExternalImportReview {
+	    token: string;
+	    fileName: string;
+	    accountCount: number;
+	    totpEnabled: boolean;
+	    records: ExternalImportRow[];
+
+	    static createFrom(source: any = {}) {
+	        return new ExternalImportReview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.fileName = source["fileName"];
+	        this.accountCount = source["accountCount"];
+	        this.totpEnabled = source["totpEnabled"];
+	        this.records = this.convertValues(source["records"], ExternalImportRow);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+	export class ExternalImportSelection {
+	    token: string;
+	    fileName: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ExternalImportSelection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.fileName = source["fileName"];
+	    }
+	}
+	export class ExternalRestorePreview {
+	    token: string;
+	    fileName: string;
+	    accountCount: number;
+	    totpEnabled: boolean;
+	    primaryPresent: boolean;
+	    backupPresent: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new ExternalRestorePreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.fileName = source["fileName"];
+	        this.accountCount = source["accountCount"];
+	        this.totpEnabled = source["totpEnabled"];
+	        this.primaryPresent = source["primaryPresent"];
+	        this.backupPresent = source["backupPresent"];
+	    }
+	}
+	export class LegacyStorageSelection {
+	    token: string;
+	    path: string;
+	    targetPath: string;
+
+	    static createFrom(source: any = {}) {
+	        return new LegacyStorageSelection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.path = source["path"];
+	        this.targetPath = source["targetPath"];
+	    }
+	}
+	export class PhoneTransferInvitation {
+	    id: string;
+	    qr: string;
+	    invitation: string;
+	    expires: number;
+	    count: number;
+
+	    static createFrom(source: any = {}) {
+	        return new PhoneTransferInvitation(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.qr = source["qr"];
+	        this.invitation = source["invitation"];
+	        this.expires = source["expires"];
+	        this.count = source["count"];
+	    }
+	}
+	export class StorageLocationStatus {
+	    state: string;
+	    path: string;
+	    legacyPaths: string[];
+	    format: string;
+	    algorithm: string;
+	    backupPresent: boolean;
+	    migrationPending: boolean;
+	    temporaryFiles: number;
+	    diagnostic: string;
+
+	    static createFrom(source: any = {}) {
+	        return new StorageLocationStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.path = source["path"];
+	        this.legacyPaths = source["legacyPaths"];
+	        this.format = source["format"];
+	        this.algorithm = source["algorithm"];
+	        this.backupPresent = source["backupPresent"];
+	        this.migrationPending = source["migrationPending"];
+	        this.temporaryFiles = source["temporaryFiles"];
+	        this.diagnostic = source["diagnostic"];
 	    }
 	}
 	export class TOTPSetup {
@@ -151,34 +364,62 @@ export namespace main {
 	        this.preparationFresh = source["preparationFresh"];
 	    }
 	}
-	export class StorageLocationStatus {
-	    state: string;
-	    path: string;
-	    legacyPaths: Array<string>;
-	    format: string;
-	    algorithm: string;
-	    backupPresent: boolean;
-	    migrationPending: boolean;
-	    temporaryFiles: number;
-	    diagnostic: string;
+
+}
+
+export namespace qrtransfer {
+
+	export class Candidate {
+	    fingerprint: string;
+	    deviceID: string;
 
 	    static createFrom(source: any = {}) {
-	        return new StorageLocationStatus(source);
+	        return new Candidate(source);
 	    }
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.state = source["state"];
-	        this.path = source["path"];
-	        this.legacyPaths = source["legacyPaths"];
-	        this.format = source["format"];
-	        this.algorithm = source["algorithm"];
-	        this.backupPresent = source["backupPresent"];
-	        this.migrationPending = source["migrationPending"];
-	        this.temporaryFiles = source["temporaryFiles"];
-	        this.diagnostic = source["diagnostic"];
+	        this.fingerprint = source["fingerprint"];
+	        this.deviceID = source["deviceID"];
 	    }
+	}
+	export class Status {
+	    closed: boolean;
+	    candidates: Candidate[];
+	    approved: string;
+	    expires: number;
+	    count: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.closed = source["closed"];
+	        this.candidates = this.convertValues(source["candidates"], Candidate);
+	        this.approved = source["approved"];
+	        this.expires = source["expires"];
+	        this.count = source["count"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
-

@@ -84,6 +84,14 @@ func externalBackupPath(path, vaultDir string) (string, error) {
 // dialog may suggest overwriting, but the actual write always refuses it.
 func (a *App) ExportEncryptedV2Backup() (string, error) {
 	a.mu.Lock()
+	if a.devices != nil && a.devices.config.Local {
+		a.mu.Unlock()
+		return a.ExportV3LocalBackup()
+	}
+	if a.deviceWorkspaceExistsLocked() {
+		a.mu.Unlock()
+		return "", errors.New("Экспорт рабочей копии выполняется на экране «Устройства» после отключения обмена")
+	}
 	if a.idleTimeout > 0 && time.Since(a.lastActivity) >= a.idleTimeout {
 		a.logoutLocked()
 	}
@@ -190,6 +198,9 @@ func (a *App) SelectExternalV2Backup() (string, error) {
 func (a *App) PrepareExternalV2Restore(password, totpCode string) (ExternalRestorePreview, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if dir, err := activeVaultStorageDirectory(); err == nil && deviceWorkspaceOnDisk(dir) {
+		return ExternalRestorePreview{}, errDeviceRekey
+	}
 	if a.cm != nil || a.v2Session != nil || a.vault != nil || a.backupDialogOpen ||
 		a.pendingRecover.cm != nil || a.pendingV2Recover.session != nil || a.pendingExternalRestore.token != "" {
 		return ExternalRestorePreview{}, errors.New("восстановление доступно только после полного выхода из хранилища")

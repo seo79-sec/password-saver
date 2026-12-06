@@ -1,5 +1,6 @@
 <script>
-  import { version } from '../../package.json';
+  import { version as productVersion, releaseCandidate } from '../../package.json';
+  const version = `${productVersion}-${releaseCandidate}`;
   import Icon from './Icon.svelte';
   import ThemeSelector from './ThemeSelector.svelte';
   export let theme = 'light';

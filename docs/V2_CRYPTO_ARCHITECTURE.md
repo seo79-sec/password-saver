@@ -70,6 +70,11 @@ Go cannot promise that every compiler/runtime copy of a string or byte slice has
 
 ## Threat model and limits
 
+The [reproducible provider assessment](V2_KUZNYECHIK_MGM.md) currently blocks
+GOST registration: RFC compatibility passed on Windows, but the reviewed
+implementations retain source-level side-channel and independent-review
+blockers. Standard's provider registry and dependencies remain unchanged.
+
 AEAD authenticates the encrypted DEK, payload, and covered metadata. A wrong master password, altered salt/KDF parameter, altered nonce, ciphertext, tag, or bound metadata fails closed. Resource caps limit hostile-container parsing and Argon2id work. The container does not authenticate a filename or external filesystem metadata; callers must bind any required context through their own AAD design in a future format revision.
 
 This package does not implement password-strength policy beyond the current 12-byte minimum, online throttling, OS key storage, anti-malware protection, memory isolation, or file replacement/backup. Argon2id only raises the cost of offline password guessing; weak master passwords remain vulnerable to offline attacks. Random-source failure aborts encryption.

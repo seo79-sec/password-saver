@@ -3,7 +3,7 @@
   import Modal from './Modal.svelte';
   import { friendlyBackendError } from '../security.js';
   import {
-    CreateRecoveryKey, VerifyRecoveryKey, DisableRecoveryKey, PrepareRecoveryKeyReset,
+    CreateRecoveryKeyShares, VerifyRecoveryKey, VerifyRecoveryKeyShares, DisableRecoveryKey, PrepareRecoveryKeyReset, PrepareRecoverySharesReset,
     ConfirmRecoveryKeyReset, CancelRecoveryKeyReset, IsLocked,
   } from '../../wailsjs/go/main/App.js';
 
@@ -15,7 +15,10 @@
   let confirmation = '';
   let code = '';
   let key = '';
-  let printedKey = '';
+  let printedShares = [];
+  let firstShare = '';
+  let secondShare = '';
+  let inputMode = recover ? 'key' : 'shares';
   let fromBackup = false;
   let token = '';
   let busy = false;
@@ -24,7 +27,7 @@
   let error = '';
 
   function unsetCredentials() {
-    password = confirmation = code = key = '';
+    password = confirmation = code = key = firstShare = secondShare = '';
   }
 
   function cancelToken(value) {
@@ -34,7 +37,9 @@
   onDestroy(() => {
     alive = false;
     cancelToken(token);
-    token = printedKey = '';
+    token = '';
+    printedShares.fill('');
+    printedShares = [];
     unsetCredentials();
   });
 
@@ -46,6 +51,7 @@
 
   function formatError(failure) {
     const text = String(failure?.message ?? failure ?? '');
+    if (text.includes('invalid recovery shares')) return 'Введите две разные доли одного комплекта без ошибок. Проверьте номер версии и все символы.';
     if (text.includes('ключ восстановления не был настроен')) return 'Для этой версии хранилища ключ восстановления не настроен.';
     if (text.includes('не удалось аутентифицировать ключ восстановления')) return 'Не удалось проверить ключ и контейнер. Проверьте ключ для выбранной версии хранилища.';
     if (text.includes('основной файл доступен')) return 'Основной файл доступен. Снимите отметку о восстановлении из резервной копии.';
@@ -59,19 +65,23 @@
   }
 
   async function submit() {
-    if (busy || token || !password || ((recover || action === 'verify') && !key)) return;
+    if (busy || token || !password || ((recover || action === 'verify') && (inputMode === 'shares' ? !firstShare || !secondShare : !key))) return;
     busy = true;
     error = message = '';
     try {
-      const pending = recover ? PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup)
-        : action === 'create' ? CreateRecoveryKey(password, code)
-        : action === 'verify' ? VerifyRecoveryKey(password, code, key.trim())
+      const pending = recover ? (inputMode === 'shares'
+        ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
+        : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
+        : action === 'create' ? CreateRecoveryKeyShares(password, code)
+        : action === 'verify' ? (inputMode === 'shares'
+          ? VerifyRecoveryKeyShares(password, code, firstShare, secondShare)
+          : VerifyRecoveryKey(password, code, key.trim()))
         : DisableRecoveryKey(password, code);
       unsetCredentials();
       const result = await pending;
-      if (!alive) { if (recover) cancelToken(result); return; }
+      if (!alive) { if (recover) cancelToken(result); else if (Array.isArray(result)) result.fill(''); return; }
       if (recover) token = result;
-      else if (action === 'create') printedKey = result;
+      else if (action === 'create') printedShares = result;
       else message = action === 'verify' ? 'Ключ подходит к текущему хранилищу.' : 'Восстановление по ключу отключено.';
     } catch (failure) {
       if (!alive) return;
@@ -103,26 +113,28 @@
 </script>
 
 <Modal title={recover ? 'Восстановление по ключу' : 'Ключ восстановления'} {busy} on:close>
-  {#if printedKey}
-    <p>Сохраните ключ вне этого компьютера. PasswordSaver показывает его один раз.</p>
-    <label>Новый ключ восстановления
-      <input class="key-display" type="text" value={printedKey} readonly autocomplete="off" spellcheck="false" />
-    </label>
-    <p class="muted">Ключ открывает зашифрованные копии, в которых был настроен. Храните его отдельно от копий.</p>
+  {#if printedShares.length}
+    <p>Сохраните все три доли раздельно, вне этого компьютера. Любые две разные доли одного комплекта восстанавливают доступ. PasswordSaver показывает их один раз.</p>
+    {#each printedShares as share, i}
+      <label>Доля {i + 1} из 3
+        <textarea class="key-display" rows="2" value={share} readonly autocomplete="off" spellcheck="false" />
+      </label>
+    {/each}
+    <p class="muted">Не храните две доли вместе или рядом с зашифрованными копиями. Замена комплекта отменяет прежний способ восстановления текущего хранилища.</p>
   {:else if token}
     <p>Контейнер и данные доступа проверены. Подтвердите запись нового мастер-пароля. Использованный ключ перестанет открывать текущее хранилище.</p>
     {#if fromBackup}<p class="warning-text">Записи и настройки TOTP будут восстановлены из .bak. Изменения, сделанные после этой копии, могут отсутствовать.</p>{/if}
   {:else}
     <form id="recovery-key-form" on:submit|preventDefault={submit}>
       {#if recover}
-        <p>Введите ключ, который сохранили заранее. Если мастер-пароль забыт и ключа нет, восстановить доступ невозможно.</p>
+        <p>Выберите сохранённый ключ или две разные доли одного комплекта. Без заранее сохранённых данных восстановить доступ невозможно.</p>
         <label class="backup-choice">
           <input type="checkbox" bind:checked={fromBackup} disabled={busy} />Использовать .bak, если основной файл отсутствует или повреждён
         </label>
       {:else}
         <label>Действие
           <select value={action} on:change={chooseAction} disabled={busy}>
-            <option value="create">Создать или заменить ключ</option>
+            <option value="create">Выпустить или заменить три доли (2 из 3)</option>
             <option value="verify">Проверить сохранённый ключ</option>
             <option value="disable">Отключить восстановление по ключу</option>
           </select>
@@ -132,9 +144,24 @@
         {/if}
       {/if}
       {#if recover || action === 'verify'}
-        <label>Сохранённый ключ восстановления
-          <input type="password" bind:value={key} autocomplete="off" maxlength="80" disabled={busy} />
+        <label>Способ восстановления
+          <select bind:value={inputMode} on:change={() => { unsetCredentials(); error = message = ''; }} disabled={busy}>
+            <option value="shares">Восстановить по двум долям</option>
+            <option value="key">Одиночный ключ (прежний режим)</option>
+          </select>
         </label>
+        {#if inputMode === 'shares'}
+          <label>Первая доля
+            <input type="password" bind:value={firstShare} autocomplete="off" maxlength="78" spellcheck="false" disabled={busy} />
+          </label>
+          <label>Вторая доля
+            <input type="password" bind:value={secondShare} autocomplete="off" maxlength="78" spellcheck="false" disabled={busy} />
+          </label>
+        {:else}
+          <label>Сохранённый ключ восстановления
+            <input type="password" bind:value={key} autocomplete="off" maxlength="80" disabled={busy} />
+          </label>
+        {/if}
       {/if}
       <label>{recover ? 'Новый мастер-пароль' : 'Текущий мастер-пароль'}
         <input type="password" bind:value={password} autocomplete={recover ? 'new-password' : 'current-password'} disabled={busy} />
@@ -154,13 +181,13 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}
   <div class="dialog-buttons">
-    <button class="secondary-button" disabled={busy} on:click={() => dispatch('close')}>{printedKey ? 'Готово' : 'Отмена'}</button>
+    <button class="secondary-button" disabled={busy} on:click={() => dispatch('close')}>{printedShares.length ? 'Готово' : 'Отмена'}</button>
     {#if token}
       <button class="primary-button" disabled={busy} on:click={confirmReset}>Подтвердить смену пароля</button>
-    {:else if !printedKey}
+    {:else if !printedShares.length}
       <button type="submit" form="recovery-key-form" class="primary-button"
-        disabled={busy || !password || ((recover || action === 'verify') && !key) || (recover && !confirmation)}>
-        {busy ? 'Проверка…' : recover ? 'Проверить и подготовить' : action === 'create' ? 'Создать ключ' : action === 'verify' ? 'Проверить ключ' : 'Отключить ключ'}
+        disabled={busy || !password || ((recover || action === 'verify') && (inputMode === 'shares' ? !firstShare || !secondShare : !key)) || (recover && !confirmation)}>
+        {busy ? 'Проверка…' : recover ? 'Проверить и подготовить' : action === 'create' ? 'Выпустить три доли' : action === 'verify' ? 'Проверить ключ' : 'Отключить ключ'}
       </button>
     {/if}
   </div>
@@ -168,5 +195,5 @@
 
 <style>
   .backup-choice { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
-  .key-display { font-family: monospace; }
+  .key-display { font-family: monospace; width: 100%; resize: none; overflow-wrap: anywhere; }
 </style>
