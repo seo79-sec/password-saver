@@ -30,6 +30,34 @@ type Client struct {
 	transport *http.Client
 }
 
+// Revoke retires the recipient and old-owner token with the opaque log in one
+// durable relay transaction. Retry with the next owner token after a lost reply.
+func (c *Client) Revoke(ctx context.Context, device string, transition, nextHash [32]byte) error {
+	endpoint := c.endpoint
+	endpoint.Path = "/v1/revoke"
+	endpoint.RawQuery = ""
+	body, _ := json.Marshal(struct {
+		Device     string `json:"device"`
+		Transition string `json:"transition"`
+		NextHash   string `json:"nextHash"`
+	}{device, fmt.Sprintf("%x", transition), fmt.Sprintf("%x", nextHash)})
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	r.Header.Set("Authorization", "Bearer "+c.token)
+	r.Header.Set("Content-Type", "application/json")
+	response, err := c.transport.Do(r)
+	if err != nil {
+		return errors.New("relay retirement interrupted; retry the same removal")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("relay retirement returned HTTP %d; retry or check owner access", response.StatusCode)
+	}
+	return nil
+}
+
 // NewClient accepts an HTTPS origin and an unpadded base64url token.
 // It copies the HTTP client's standard transport and timeout, including custom
 // trust roots. A nil HTTP client uses the default transport.

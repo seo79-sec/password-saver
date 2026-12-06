@@ -95,7 +95,13 @@ func (p v3PairingProfile) issuePairingAnswer(password string, keys *syncpair.Spa
 	if err != nil {
 		return nil, err
 	}
-	result := v3PairingState{RequestID: parsed.Header.RequestID, IssuedAnswer: wire}
+	h := parsed.Header
+	membership, err := keys.AddMember(initial, h.ControllerFingerprint, syncpair.Member{DeviceID: h.DeviceID, SigningPub: h.SigningPub, ExchangePub: h.ExchangePub})
+	if err != nil {
+		return nil, err
+	}
+	result := v3PairingState{RequestID: parsed.Header.RequestID, IssuedAnswer: wire,
+		OwnerAccepted: &v3PairingAccepted{Membership: membership, Checkpoint: payload.Checkpoint, EpochKey: payload.EpochKey[:], AnswerHash: sha256.Sum256(wire)}}
 	if _, err := p.save(password, [32]byte{}, result, nil); err != nil {
 		return nil, err
 	}
@@ -116,7 +122,11 @@ func (p v3PairingProfile) acceptPairingAnswer(password string, wire []byte, cont
 		if digest != state.Accepted.AnswerHash {
 			return nil, errV3PairingReplay
 		}
-		return restoreV3Pairing(state.Accepted, controller)
+		receiver, err := restoreV3Pairing(state.Accepted, controller)
+		if err == nil && p.validateSnapshot != nil {
+			err = p.validateSnapshot(receiver)
+		}
+		return receiver, err
 	}
 	if state.Pending == nil {
 		return nil, errV3PairingDestination
@@ -141,6 +151,11 @@ func (p v3PairingProfile) acceptPairingAnswer(password string, wire []byte, cont
 	receiver, err := restoreV3Pairing(accepted, controller)
 	if err != nil {
 		return nil, err
+	}
+	if p.validateSnapshot != nil {
+		if err := p.validateSnapshot(receiver); err != nil {
+			return nil, err
+		}
 	}
 	if err := p.checkPairingDestination(); err != nil {
 		return nil, err

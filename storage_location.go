@@ -441,6 +441,12 @@ func ensureStorageScaffold(location storageLocation, createVaultRoot bool) error
 		}
 		for _, entry := range entries {
 			path := filepath.Join(location.Root, entry.Name())
+			if entry.Name() == "v3-workspace" {
+				if err := validateDeviceDirectory(path, false); err != nil {
+					return err
+				}
+				continue
+			}
 			if isVaultWriteTemporary(entry.Name()) {
 				// Do not chmod, open, delete or otherwise operate on residue.
 				// In particular it may have been unlinked by a concurrent writer.

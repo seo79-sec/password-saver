@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"os" // Обязательно добавляем пакет os для экстренного закрытия программы
@@ -32,6 +33,7 @@ func main() {
 		},
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
 		OnStartup:        app.startup,
+		OnShutdown:       func(context.Context) { app.Logout() },
 		Bind: []interface{}{
 			app,
 		},

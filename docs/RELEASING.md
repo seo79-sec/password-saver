@@ -1,4 +1,23 @@
-# Подготовка выпуска PasswordSaver Standard 2.5.0 для Windows
+# Подготовка выпусков PasswordSaver Standard для Windows
+
+## Windows 3.0.0-rc.1
+
+Для текущего кандидата используйте [release notes](RELEASE_NOTES_V3_0_RC1.md)
+и [матрицу приёмки](WINDOWS_3_0_RC1_ACCEPTANCE.md). CI сохраняет Windows file/
+product version `3.0.0.0`, проверяет frontend `3.0.0` и `releaseCandidate=rc.1`,
+создаёт `PasswordSaver-Standard-3.0.0-rc.1-Windows-x64.zip`. README фиксирует
+номер кандидата, SHA checkout, source ref и CI URL; SHA-256 ZIP/EXE проверяется
+после скачивания отдельным job. Allowlist ZIP прежний: EXE, README, SHA256SUMS.
+
+Выберите **один** canonical ZIP из конкретного успешного run и закрепите его
+SHA-256 в отчёте. Нативные сценарии выполняются именно на его EXE, а не на
+новой локальной пересборке. PR merge-ref — кандидат для проверки ветки,
+не финальный SHA `main`. После merge стабильный кандидат берётся из CI
+самого проверяемого `main` и повторно проходит требуемую нативную приёмку.
+Сборка/загрузка Actions artifact не означает создание тега или Release.
+Публикация 3.0 выполняется только после решения владельца по открытым gate.
+
+## Историческая инструкция 2.5.0
 
 ## Кандидат из проверенного коммита
 

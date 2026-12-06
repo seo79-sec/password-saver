@@ -1,5 +1,13 @@
 # PasswordSaver Standard 2.5.0 — Windows manual test plan
 
+Для кандидата **3.0.0-rc.1** дополнительно обязательна
+[матрица двух Windows](WINDOWS_3_0_RC1_ACCEPTANCE.md) на одном canonical EXE,
+включая подписанные файлы, реальное HTTPS, офлайн-конфликт, отзыв и возврат
+к локальному v2. Существующие проверки ниже остаются регрессией v1/v2.
+Отмечайте каждый пункт «прошёл», «не прошёл» или «не запускался»; физическое
+второе устройство, mock bridge, два профиля на одном ПК и launch-only smoke
+нельзя записывать как один и тот же вид доказательства.
+
 Run all destructive checks with synthetic data in disposable folders. Do not point the test app at a personal vault.
 
 ## Preparation

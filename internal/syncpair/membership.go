@@ -49,6 +49,37 @@ type SpaceKeys struct {
 	controller ed25519.PrivateKey
 }
 
+// PrivateBytes returns copies only for authenticated encrypted Go storage.
+func (k *SpaceKeys) PrivateBytes() (seed, exchange, controller []byte) {
+	seed, exchange = k.device.PrivateBytes()
+	return seed, exchange, k.controller.Seed()
+}
+
+func RestoreSpaceKeys(seed, exchange, controller []byte) (*SpaceKeys, error) {
+	if len(controller) != ed25519.SeedSize {
+		return nil, errors.New("invalid controller seed")
+	}
+	device, err := RestoreDeviceKeys(seed, exchange)
+	if err != nil {
+		return nil, err
+	}
+	return &SpaceKeys{device: device, controller: ed25519.NewKeyFromSeed(controller)}, nil
+}
+
+// Close clears accessible signing buffers. Go's ECDH/runtime copies remain
+// best effort; private material must never cross the UI boundary.
+func (k *SpaceKeys) Close() {
+	if k == nil {
+		return
+	}
+	clear(k.controller)
+	if k.device != nil {
+		clear(k.device.signing)
+		k.device.exchange = nil
+	}
+	k.device = nil
+}
+
 // DeviceSigningKey returns a copy of the owner's key used for changes.
 func (k *SpaceKeys) DeviceSigningKey() ed25519.PrivateKey { return bytes.Clone(k.device.signing) }
 

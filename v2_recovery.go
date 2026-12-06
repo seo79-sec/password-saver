@@ -37,6 +37,9 @@ type v2RecoveryChallenge struct {
 func (a *App) PrepareV2VaultRecovery(password string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if dir, err := activeVaultStorageDirectory(); err == nil && deviceWorkspaceOnDisk(dir) {
+		return "", errors.New("Сохраните весь профиль v3. Восстановление исходника или экспортированной копии выполняйте в отдельном профиле, не заменяя ключ рабочей реплики")
+	}
 	// A session waiting for TOTP is still a live, password-authenticated
 	// session with key material. isLockedLocked alone is insufficient because
 	// it also returns true while the second factor is pending.

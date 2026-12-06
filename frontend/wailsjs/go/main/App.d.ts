@@ -3,11 +3,15 @@
 import {main} from '../models';
 import {qrtransfer} from '../models';
 
+export function AcceptV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function AddAccount(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function BeginCancelV2Preparation():Promise<string>;
 
 export function BeginPhoneTransfer(arg1:string):Promise<main.PhoneTransferInvitation>;
+
+export function BeginV3DeviceRequest(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function BeginVaultReset():Promise<string>;
 
@@ -25,6 +29,10 @@ export function CancelStorageLocationMigration(arg1:string):Promise<void>;
 
 export function CancelV2VaultRecovery(arg1:string):Promise<void>;
 
+export function CancelV3DeviceSetup(arg1:string,arg2:string):Promise<void>;
+
+export function CancelV3DevicesPreparation(arg1:string):Promise<void>;
+
 export function CancelVaultRecovery(arg1:string):Promise<void>;
 
 export function CancelVaultReset(arg1:string):Promise<void>;
@@ -34,6 +42,8 @@ export function ChangeMasterPassword(arg1:string,arg2:string,arg3:string,arg4:st
 export function CheckInactivity():Promise<boolean>;
 
 export function CheckSelectedExternalV2Backup(arg1:string,arg2:string,arg3:string):Promise<main.ExternalImportReview>;
+
+export function ConfigureV3Relay(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<void>;
 
 export function ConfirmAndEnable2FA(arg1:string,arg2:string):Promise<void>;
 
@@ -53,6 +63,8 @@ export function ConfirmV2Migration(arg1:string,arg2:string,arg3:string):Promise<
 
 export function ConfirmV2VaultRecovery(arg1:string):Promise<boolean>;
 
+export function ConfirmV3Devices(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function ConfirmVaultRecovery(arg1:string):Promise<boolean>;
 
 export function CreateRecoveryKey(arg1:string,arg2:string):Promise<string>;
@@ -63,19 +75,31 @@ export function CreateV2Vault(arg1:string):Promise<void>;
 
 export function DeleteAccount(arg1:string):Promise<void>;
 
+export function DeleteV3Account(arg1:string,arg2:string):Promise<void>;
+
 export function DisableRecoveryKey(arg1:string,arg2:string):Promise<void>;
 
+export function DisconnectV3Exchange(arg1:string):Promise<void>;
+
 export function ExportEncryptedV2Backup():Promise<string>;
+
+export function ExportV3AndReturnLocal(arg1:string,arg2:string):Promise<string>;
+
+export function ExportV3LocalBackup():Promise<string>;
 
 export function Generate2FA():Promise<main.TOTPSetup>;
 
 export function GetAccounts():Promise<Array<main.Account>>;
+
+export function GetDevicesStatus():Promise<main.DevicesStatus>;
 
 export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
 
 export function GetVaultStatus():Promise<main.VaultPublicStatus>;
 
 export function IsLocked():Promise<boolean>;
+
+export function IssueV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function Login(arg1:string):Promise<boolean>;
 
@@ -86,6 +110,10 @@ export function Logout():Promise<void>;
 export function OpenLegacyStorageFolder():Promise<void>;
 
 export function OpenStorageFolder():Promise<void>;
+
+export function OpenV3Devices(arg1:string,arg2:string):Promise<void>;
+
+export function PauseV3Exchange(arg1:string,arg2:boolean):Promise<void>;
 
 export function PhoneTransferAddresses():Promise<Array<string>>;
 
@@ -105,9 +133,23 @@ export function PrepareV2Migration(arg1:string,arg2:string):Promise<string>;
 
 export function PrepareV2VaultRecovery(arg1:string):Promise<string>;
 
+export function PrepareV3Devices(arg1:string,arg2:string):Promise<main.DeviceMigrationPreview>;
+
 export function PrepareVaultRecovery(arg1:string):Promise<string>;
 
+export function ReadV3ConflictVersion(arg1:string,arg2:string,arg3:number):Promise<main.Account>;
+
 export function ResetVault(arg1:string):Promise<void>;
+
+export function ResolveV3Conflict(arg1:string,arg2:string,arg3:number):Promise<void>;
+
+export function ReviewV3DeviceRequest():Promise<string>;
+
+export function RevokeV3Device(arg1:string,arg2:string):Promise<void>;
+
+export function RunV3Exchange(arg1:string):Promise<void>;
+
+export function SaveV3DeviceRequest():Promise<string>;
 
 export function SelectExternalV2Backup():Promise<string>;
 
@@ -117,9 +159,15 @@ export function SelectLegacyStorageDirectory():Promise<main.LegacyStorageSelecti
 
 export function SetIdleTimeout(arg1:number):Promise<void>;
 
+export function SetV3ExchangeEnabled(arg1:string,arg2:boolean):Promise<void>;
+
 export function TouchActivity():Promise<void>;
 
 export function UpdateAccount(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function UpdateV3Account(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<void>;
+
+export function UpdateV3RelayAccess(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function Verify2FA(arg1:string):Promise<void>;
 

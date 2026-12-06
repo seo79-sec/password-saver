@@ -8,6 +8,7 @@ import (
 	"math"
 	"unicode/utf8"
 
+	"password-saver/internal/syncmerge"
 	"password-saver/internal/syncwire"
 )
 
@@ -67,6 +68,9 @@ type ExchangeContext struct {
 	Checkpoint []byte
 	EpochKey   []byte
 	Signers    map[[16]byte]ed25519.PublicKey
+	// ValidateData is a trusted application schema check, never persisted.
+	// It runs before a journal/cursor transaction can commit, including waiting operations.
+	ValidateData func(recordID string, data []byte) error `json:"-"`
 }
 
 type ExchangeView struct {
@@ -152,6 +156,22 @@ func (e *ExchangeState) replay(confirmed ExchangeContext) (syncwire.ReplayResult
 		journal[i] = entry.Wire
 	}
 	result, err := syncwire.Replay(confirmed.Checkpoint, journal, b.SpaceID, b.Epoch, confirmed.EpochKey, confirmed.Signers)
+	if err == nil && confirmed.ValidateData != nil {
+		for _, record := range result.Snapshot {
+			for _, version := range record.Versions {
+				if version.Action != syncmerge.Delete {
+					if err := confirmed.ValidateData(record.ID, version.Data); err != nil {
+						return syncwire.ReplayResult{}, err
+					}
+				}
+			}
+		}
+		for _, wire := range journal {
+			if err := syncwire.ValidateEnvelopeData(wire, b.SpaceID, b.Epoch, confirmed.EpochKey, confirmed.Signers, confirmed.ValidateData); err != nil {
+				return syncwire.ReplayResult{}, err
+			}
+		}
+	}
 	if err == nil && result.Heads[b.DeviceID].Seq != sequence {
 		return syncwire.ReplayResult{}, ErrExchange
 	}
