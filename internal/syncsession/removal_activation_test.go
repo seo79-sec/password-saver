@@ -200,6 +200,9 @@ func TestPrepareRemovalActivation(t *testing.T) {
 				if !reflect.DeepEqual(afterRetry, withEdit) {
 					t.Fatal("activation retry reset the new epoch's local edits")
 				}
+				t.Run("reviewed merge receipt in activated epoch", func(t *testing.T) {
+					testReviewedMergeActivatedReceipt(t, store, next)
+				})
 				testRemovalRelayResume(t, store, binding, fingerprint, owner, peer.DeviceID, wire)
 			}
 		})
