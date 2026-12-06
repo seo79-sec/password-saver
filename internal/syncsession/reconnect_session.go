@@ -38,6 +38,12 @@ func NewReconnectSession(ctx context.Context, store reconnectSessionStore, confi
 	if e.ReconnectConfirmation == nil || *e.ReconnectConfirmation != proof.confirmation {
 		return nil, replicastore.ErrReconnectConfirmation
 	}
+	return newReconnectSession(ctx, store, confirmed, log, e, factory, func(id [16]byte) error {
+		return store.ReconnectExchange(ctx, proof.binding, proof.generation, proof.cursor, proof.confirmation, id)
+	})
+}
+
+func newReconnectSession(ctx context.Context, store ExchangeStore, confirmed replicastore.ExchangeContext, log *syncrelay.Log, e *replicastore.ExchangeState, factory func(*syncrelay.Log) (Relay, error), commit func([16]byte) error) (*Session, error) {
 	if factory == nil {
 		return nil, errors.New("reconnect relay factory is required")
 	}
@@ -52,7 +58,7 @@ func NewReconnectSession(ctx context.Context, store reconnectSessionStore, confi
 	// Identify this write so recovery cannot claim another caller's commit.
 	var id [16]byte
 	rand.Read(id[:])
-	if err := store.ReconnectExchange(ctx, proof.binding, proof.generation, proof.cursor, proof.confirmation, id); err != nil {
+	if err := commit(id); err != nil {
 		if !errors.Is(err, replicastore.ErrCommitUnknown) {
 			return nil, err
 		}
