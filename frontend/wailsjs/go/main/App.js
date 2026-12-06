@@ -14,8 +14,28 @@ export function BeginVaultReset() {
   return window['go']['main']['App']['BeginVaultReset']();
 }
 
+export function CancelExternalV2Import(arg1) {
+  return window['go']['main']['App']['CancelExternalV2Import'](arg1);
+}
+
+export function CancelExternalV2Restore(arg1) {
+  return window['go']['main']['App']['CancelExternalV2Restore'](arg1);
+}
+
+export function CancelLegacyStorageSelection(arg1) {
+  return window['go']['main']['App']['CancelLegacyStorageSelection'](arg1);
+}
+
 export function CancelRecoveryKeyReset(arg1) {
   return window['go']['main']['App']['CancelRecoveryKeyReset'](arg1);
+}
+
+export function CancelStorageLocationMigration(arg1) {
+  return window['go']['main']['App']['CancelStorageLocationMigration'](arg1);
+}
+
+export function CancelV2VaultRecovery(arg1) {
+  return window['go']['main']['App']['CancelV2VaultRecovery'](arg1);
 }
 
 export function CancelVaultRecovery(arg1) {
@@ -26,10 +46,6 @@ export function CancelVaultReset(arg1) {
   return window['go']['main']['App']['CancelVaultReset'](arg1);
 }
 
-export function CancelExternalV2Restore(arg1) {
-  return window['go']['main']['App']['CancelExternalV2Restore'](arg1);
-}
-
 export function ChangeMasterPassword(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['ChangeMasterPassword'](arg1, arg2, arg3, arg4);
 }
@@ -38,16 +54,8 @@ export function CheckInactivity() {
   return window['go']['main']['App']['CheckInactivity']();
 }
 
-export function ConfirmRecoveryKeyReset(arg1) {
-  return window['go']['main']['App']['ConfirmRecoveryKeyReset'](arg1);
-}
-
-export function CreateRecoveryKey(arg1, arg2) {
-  return window['go']['main']['App']['CreateRecoveryKey'](arg1, arg2);
-}
-
-export function CreateV2Vault(arg1) {
-  return window['go']['main']['App']['CreateV2Vault'](arg1);
+export function CheckSelectedExternalV2Backup(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CheckSelectedExternalV2Backup'](arg1, arg2, arg3);
 }
 
 export function ConfirmAndEnable2FA(arg1, arg2) {
@@ -58,16 +66,44 @@ export function ConfirmCancelV2Preparation(arg1) {
   return window['go']['main']['App']['ConfirmCancelV2Preparation'](arg1);
 }
 
+export function ConfirmExternalV2Import(arg1, arg2) {
+  return window['go']['main']['App']['ConfirmExternalV2Import'](arg1, arg2);
+}
+
+export function ConfirmExternalV2Restore(arg1) {
+  return window['go']['main']['App']['ConfirmExternalV2Restore'](arg1);
+}
+
+export function ConfirmRecoveryKeyReset(arg1) {
+  return window['go']['main']['App']['ConfirmRecoveryKeyReset'](arg1);
+}
+
+export function ConfirmStorageLocationMigration(arg1) {
+  return window['go']['main']['App']['ConfirmStorageLocationMigration'](arg1);
+}
+
 export function ConfirmV2Migration(arg1, arg2, arg3) {
   return window['go']['main']['App']['ConfirmV2Migration'](arg1, arg2, arg3);
+}
+
+export function ConfirmV2VaultRecovery(arg1) {
+  return window['go']['main']['App']['ConfirmV2VaultRecovery'](arg1);
 }
 
 export function ConfirmVaultRecovery(arg1) {
   return window['go']['main']['App']['ConfirmVaultRecovery'](arg1);
 }
 
-export function ConfirmExternalV2Restore(arg1) {
-  return window['go']['main']['App']['ConfirmExternalV2Restore'](arg1);
+export function CreateRecoveryKey(arg1, arg2) {
+  return window['go']['main']['App']['CreateRecoveryKey'](arg1, arg2);
+}
+
+export function CreateRecoveryKeyShares(arg1, arg2) {
+  return window['go']['main']['App']['CreateRecoveryKeyShares'](arg1, arg2);
+}
+
+export function CreateV2Vault(arg1) {
+  return window['go']['main']['App']['CreateV2Vault'](arg1);
 }
 
 export function DeleteAccount(arg1) {
@@ -90,36 +126,12 @@ export function GetAccounts() {
   return window['go']['main']['App']['GetAccounts']();
 }
 
-export function GetVaultStatus() {
-  return window['go']['main']['App']['GetVaultStatus']();
-}
-
 export function GetStorageLocationStatus() {
   return window['go']['main']['App']['GetStorageLocationStatus']();
 }
 
-export function OpenStorageFolder() {
-  return window['go']['main']['App']['OpenStorageFolder']();
-}
-
-export function OpenLegacyStorageFolder() {
-  return window['go']['main']['App']['OpenLegacyStorageFolder']();
-}
-
-export function PrepareRecoveryKeyReset(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['PrepareRecoveryKeyReset'](arg1, arg2, arg3, arg4, arg5);
-}
-
-export function PrepareStorageLocationMigration(arg1, arg2) {
-  return window['go']['main']['App']['PrepareStorageLocationMigration'](arg1, arg2);
-}
-
-export function ConfirmStorageLocationMigration(arg1) {
-  return window['go']['main']['App']['ConfirmStorageLocationMigration'](arg1);
-}
-
-export function CancelStorageLocationMigration(arg1) {
-  return window['go']['main']['App']['CancelStorageLocationMigration'](arg1);
+export function GetVaultStatus() {
+  return window['go']['main']['App']['GetVaultStatus']();
 }
 
 export function IsLocked() {
@@ -138,6 +150,34 @@ export function Logout() {
   return window['go']['main']['App']['Logout']();
 }
 
+export function OpenLegacyStorageFolder() {
+  return window['go']['main']['App']['OpenLegacyStorageFolder']();
+}
+
+export function OpenStorageFolder() {
+  return window['go']['main']['App']['OpenStorageFolder']();
+}
+
+export function PrepareExternalV2Restore(arg1, arg2) {
+  return window['go']['main']['App']['PrepareExternalV2Restore'](arg1, arg2);
+}
+
+export function PrepareRecoveryKeyReset(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['PrepareRecoveryKeyReset'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function PrepareRecoverySharesReset(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['PrepareRecoverySharesReset'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function PrepareSelectedStorageLocationMigration(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PrepareSelectedStorageLocationMigration'](arg1, arg2, arg3);
+}
+
+export function PrepareStorageLocationMigration(arg1, arg2) {
+  return window['go']['main']['App']['PrepareStorageLocationMigration'](arg1, arg2);
+}
+
 export function PrepareV2Migration(arg1, arg2) {
   return window['go']['main']['App']['PrepareV2Migration'](arg1, arg2);
 }
@@ -146,28 +186,24 @@ export function PrepareV2VaultRecovery(arg1) {
   return window['go']['main']['App']['PrepareV2VaultRecovery'](arg1);
 }
 
-export function PrepareExternalV2Restore(arg1, arg2) {
-  return window['go']['main']['App']['PrepareExternalV2Restore'](arg1, arg2);
-}
-
-export function SelectExternalV2Backup() {
-  return window['go']['main']['App']['SelectExternalV2Backup']();
-}
-
-export function ConfirmV2VaultRecovery(arg1) {
-  return window['go']['main']['App']['ConfirmV2VaultRecovery'](arg1);
-}
-
-export function CancelV2VaultRecovery(arg1) {
-  return window['go']['main']['App']['CancelV2VaultRecovery'](arg1);
-}
-
 export function PrepareVaultRecovery(arg1) {
   return window['go']['main']['App']['PrepareVaultRecovery'](arg1);
 }
 
 export function ResetVault(arg1) {
   return window['go']['main']['App']['ResetVault'](arg1);
+}
+
+export function SelectExternalV2Backup() {
+  return window['go']['main']['App']['SelectExternalV2Backup']();
+}
+
+export function SelectExternalV2Import(arg1) {
+  return window['go']['main']['App']['SelectExternalV2Import'](arg1);
+}
+
+export function SelectLegacyStorageDirectory() {
+  return window['go']['main']['App']['SelectLegacyStorageDirectory']();
 }
 
 export function SetIdleTimeout(arg1) {
@@ -186,34 +222,10 @@ export function Verify2FA(arg1) {
   return window['go']['main']['App']['Verify2FA'](arg1);
 }
 
-export function SelectLegacyStorageDirectory() {
-  return window['go']['main']['App']['SelectLegacyStorageDirectory']();
-}
-
-export function PrepareSelectedStorageLocationMigration(arg1, arg2, arg3) {
-  return window['go']['main']['App']['PrepareSelectedStorageLocationMigration'](arg1, arg2, arg3);
-}
-
-export function CancelLegacyStorageSelection(arg1) {
-  return window['go']['main']['App']['CancelLegacyStorageSelection'](arg1);
-}
-
-export function SelectExternalV2Import(arg1) {
-  return window['go']['main']['App']['SelectExternalV2Import'](arg1);
-}
-
-export function CheckSelectedExternalV2Backup(arg1, arg2, arg3) {
-  return window['go']['main']['App']['CheckSelectedExternalV2Backup'](arg1, arg2, arg3);
-}
-
-export function ConfirmExternalV2Import(arg1, arg2) {
-  return window['go']['main']['App']['ConfirmExternalV2Import'](arg1, arg2);
-}
-
-export function CancelExternalV2Import(arg1) {
-  return window['go']['main']['App']['CancelExternalV2Import'](arg1);
-}
-
 export function VerifyRecoveryKey(arg1, arg2, arg3) {
   return window['go']['main']['App']['VerifyRecoveryKey'](arg1, arg2, arg3);
+}
+
+export function VerifyRecoveryKeyShares(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['VerifyRecoveryKeyShares'](arg1, arg2, arg3, arg4);
 }

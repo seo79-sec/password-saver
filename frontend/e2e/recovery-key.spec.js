@@ -40,14 +40,15 @@ function calls(page, name) {
 test('key is shown once after password and TOTP, while verification and revocation require reauthentication', async ({ page }) => {
   const dialog = await openManagement(page);
   await fillManagement(dialog);
-  await dialog.getByRole('button', { name: 'Создать ключ' }).click();
-  await expect(dialog.getByLabel('Новый ключ восстановления')).toHaveValue(testKey);
+  await dialog.getByRole('button', { name: 'Выпустить три доли' }).click();
+  await expect(dialog.getByLabel('Доля 1 из 3')).toHaveValue('PSRS1-synthetic-share-one');
   await expect(dialog.getByLabel('Текущий мастер-пароль')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Готово' }).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: 'Ключ восстановления', exact: true }).click();
-  await expect(dialog.getByLabel('Новый ключ восстановления')).toHaveCount(0);
+  await expect(dialog.getByLabel('Доля 1 из 3')).toHaveCount(0);
   await dialog.getByLabel('Действие').selectOption('verify');
+  await dialog.getByLabel('Способ восстановления').selectOption('key');
   await dialog.getByLabel('Сохранённый ключ восстановления').fill(testKey);
   await fillManagement(dialog);
   await dialog.getByRole('button', { name: 'Проверить ключ', exact: true }).click();
@@ -57,7 +58,7 @@ test('key is shown once after password and TOTP, while verification and revocati
   await fillManagement(dialog);
   await dialog.getByRole('button', { name: 'Отключить ключ' }).click();
   await expect(dialog.getByRole('status')).toHaveText('Восстановление по ключу отключено.');
-  expect(await calls(page, 'CreateRecoveryKey')).toHaveLength(1);
+  expect(await calls(page, 'CreateRecoveryKeyShares')).toHaveLength(1);
   expect(await calls(page, 'VerifyRecoveryKey')).toHaveLength(1);
   expect(await calls(page, 'DisableRecoveryKey')).toHaveLength(1);
 });
@@ -98,11 +99,42 @@ test('invalid key leaves no confirmation, and cancel discards a valid token', as
 test('a late recovery key is never displayed after autoblock', async ({ page }) => {
   const dialog = await openManagement(page, { delayRecoveryKeyCreate: true });
   await fillManagement(dialog);
-  await dialog.getByRole('button', { name: 'Создать ключ' }).click();
+  await dialog.getByRole('button', { name: 'Выпустить три доли' }).click();
   await expect.poll(() => page.evaluate(() => typeof window.mock.resolveRecoveryKeyCreate)).toBe('function');
   await page.evaluate(() => window.mock.locked = true);
   await expect(dialog).toHaveCount(0);
-  await page.evaluate(key => window.mock.resolveRecoveryKeyCreate(key), testKey);
+  await page.evaluate(() => window.mock.resolveRecoveryKeyCreate(['PSRS1-synthetic-share-one', 'PSRS1-synthetic-share-two', 'PSRS1-synthetic-share-three']));
   await expect(page.getByLabel('Мастер-пароль', { exact: true })).toBeVisible();
   await expect(page.locator('.key-display')).toHaveCount(0);
+});
+
+
+test('two shares use the existing confirm and cancel and are cleared after failure and close', async ({ page }) => {
+  const dialog = await openReset(page);
+  await dialog.getByLabel('Способ восстановления').selectOption('shares');
+  const prepare = async () => {
+    await dialog.getByLabel('Первая доля').fill('PSRS1-synthetic-share-one');
+    await dialog.getByLabel('Вторая доля').fill('PSRS1-synthetic-share-two');
+    await dialog.getByLabel('Новый мастер-пароль', { exact: true }).fill(newPassword);
+    await dialog.getByLabel('Повторите новый мастер-пароль').fill(newPassword);
+    await dialog.getByRole('button', { name: 'Проверить и подготовить' }).click();
+  };
+  await page.evaluate(() => window.mock.errors = { PrepareRecoverySharesReset: 'invalid recovery shares' });
+  await prepare();
+  await expect(dialog.getByRole('alert')).toContainText('две разные доли одного комплекта');
+  await expect(dialog.getByLabel('Первая доля')).toHaveValue('');
+  await expect(dialog.getByLabel('Вторая доля')).toHaveValue('');
+  await page.evaluate(() => window.mock.errors = {});
+  await prepare();
+  await expect(dialog.getByLabel('Первая доля')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
+  expect(await calls(page, 'CancelRecoveryKeyReset')).toHaveLength(1);
+  await page.getByRole('button', { name: 'Забыли мастер-пароль? Восстановить по ключу', exact: true }).click();
+  await dialog.getByLabel('Способ восстановления').selectOption('shares');
+  await expect(dialog.getByLabel('Первая доля')).toHaveValue('');
+  await prepare();
+  await dialog.getByRole('button', { name: 'Подтвердить смену пароля' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await calls(page, 'ConfirmRecoveryKeyReset')).toHaveLength(1);
+  expect(await calls(page, 'PrepareRecoveryKeyReset')).toHaveLength(0);
 });

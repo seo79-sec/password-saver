@@ -50,17 +50,43 @@ type recoveryKeyRevision struct {
 // after both encrypted files were verified. It requires fresh password and
 // TOTP authentication even when the current Wails session is unlocked.
 func (a *App) CreateRecoveryKey(password, code string) (string, error) {
-	return a.manageRecoveryKey(password, code, "", recoveryKeyCreate)
+	key, _, err := a.manageRecoveryKey(password, code, "", recoveryKeyCreate)
+	return key, err
 }
 
 func (a *App) VerifyRecoveryKey(password, code, key string) error {
-	_, err := a.manageRecoveryKey(password, code, key, recoveryKeyVerify)
+	_, _, err := a.manageRecoveryKey(password, code, key, recoveryKeyVerify)
 	return err
 }
 
 func (a *App) DisableRecoveryKey(password, code string) error {
-	_, err := a.manageRecoveryKey(password, code, "", recoveryKeyDisable)
+	_, _, err := a.manageRecoveryKey(password, code, "", recoveryKeyDisable)
 	return err
+}
+
+// CreateRecoveryKeyShares replaces the slot only after all three shares and
+// every pair have been verified. Shares are returned once, after disk commit.
+func (a *App) CreateRecoveryKeyShares(password, code string) ([]string, error) {
+	_, shares, err := a.manageRecoveryKey(password, code, "", recoveryKeyCreateShares)
+	return shares, err
+}
+
+func (a *App) VerifyRecoveryKeyShares(password, code, first, second string) error {
+	key, err := cryptov2.CombineRecoveryKeyShares(first, second)
+	if err != nil {
+		return err
+	}
+	return a.VerifyRecoveryKey(password, code, key)
+}
+
+// PrepareRecoverySharesReset delegates to the existing authenticated reset,
+// including backup eligibility, TOTP, file revisions, confirmation and cancel.
+func (a *App) PrepareRecoverySharesReset(first, second, code, password, confirmation string, fromBackup bool) (string, error) {
+	key, err := cryptov2.CombineRecoveryKeyShares(first, second)
+	if err != nil {
+		return "", err
+	}
+	return a.PrepareRecoveryKeyReset(key, code, password, confirmation, fromBackup)
 }
 
 type recoveryKeyOperation uint8
@@ -69,23 +95,24 @@ const (
 	recoveryKeyCreate recoveryKeyOperation = iota
 	recoveryKeyVerify
 	recoveryKeyDisable
+	recoveryKeyCreateShares
 )
 
-func (a *App) manageRecoveryKey(password, code, key string, operation recoveryKeyOperation) (string, error) {
+func (a *App) manageRecoveryKey(password, code, key string, operation recoveryKeyOperation) (string, []string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.v2Session == nil || a.vault == nil || a.isLockedLocked() {
-		return "", errRecoveryKeyLocked
+		return "", nil, errRecoveryKeyLocked
 	}
 	expired := func() bool {
 		return a.idleTimeout > 0 && time.Since(a.lastActivity) >= a.idleTimeout
 	}
 	if expired() {
 		a.logoutLocked()
-		return "", errRecoveryKeyLocked
+		return "", nil, errRecoveryKeyLocked
 	}
 	if err := a.checkTOTPAttemptsLocked(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	var closeSession bool
@@ -99,7 +126,7 @@ func (a *App) manageRecoveryKey(password, code, key string, operation recoveryKe
 	defer session.mu.Unlock()
 	if session.closed || session.crypto == nil || session.engine == nil {
 		closeSession = true
-		return "", errRecoveryKeyLocked
+		return "", nil, errRecoveryKeyLocked
 	}
 	vaultActivationMu.Lock()
 	defer vaultActivationMu.Unlock()
@@ -107,54 +134,66 @@ func (a *App) manageRecoveryKey(password, code, key string, operation recoveryKe
 	defer v2VaultFileMu.Unlock()
 	disk, err := captureRecoveryKeyDisk()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	paths := vaultPaths(disk.directory)
 	if !sameStoragePath(session.path, paths.v2) || !disk.primary.hash.present || disk.primary.hash.digest != session.digest {
 		closeSession = true
-		return "", ErrVaultSessionChanged
+		return "", nil, ErrVaultSessionChanged
 	}
 	plaintext, err := session.engine.Decrypt(password, disk.primary.data)
 	if err != nil {
-		return "", mapV2RecoveryError(err)
+		return "", nil, mapV2RecoveryError(err)
 	}
 	defer wipeBytes(plaintext)
 	if err := a.authenticateRecoveryPayload(plaintext, code); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if expired() {
 		closeSession = true
-		return "", errRecoveryKeyLocked
+		return "", nil, errRecoveryKeyLocked
 	}
 	if operation == recoveryKeyVerify {
 		if err := verifyRecoveryKeyPayload(session.engine, key, disk.primary.data, plaintext); err != nil {
-			return "", err
+			return "", nil, err
 		}
-		return "", disk.check(disk.primary, disk.backup)
+		return "", nil, disk.check(disk.primary, disk.backup)
 	}
 	if operation == recoveryKeyDisable && !session.crypto.HasRecoveryKey() {
-		return "", errRecoveryKeyUnavailable
+		return "", nil, errRecoveryKeyUnavailable
 	}
 
 	var replacement []byte
+	var shares []string
+	released := false
+	defer func() {
+		if !released {
+			clear(shares)
+		}
+	}()
 	if operation == recoveryKeyCreate {
 		replacement, key, err = session.engine.EncryptWithRecoveryKey(password, plaintext)
+	} else if operation == recoveryKeyCreateShares {
+		replacement, shares, err = session.engine.EncryptWithRecoveryShares(password, plaintext)
+		if err == nil {
+			key, err = cryptov2.CombineRecoveryKeyShares(shares[0], shares[1])
+		}
 	} else {
 		replacement, err = session.engine.Encrypt(password, plaintext)
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	replacementSession, verified, err := session.engine.Unlock(password, replacement)
 	defer wipeBytes(verified)
 	if err != nil || !bytes.Equal(verified, plaintext) {
 		replacementSession.Close()
-		return "", ErrVaultV2Corrupt
+		return "", nil, ErrVaultV2Corrupt
 	}
 	defer func() { replacementSession.Close() }()
-	if operation == recoveryKeyCreate {
+	if operation == recoveryKeyCreate || operation == recoveryKeyCreateShares {
 		if err := verifyRecoveryKeyPayload(session.engine, key, replacement, plaintext); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 
@@ -165,12 +204,16 @@ func (a *App) manageRecoveryKey(password, code, key string, operation recoveryKe
 		return nil
 	}); err != nil {
 		closeSession = true
-		return "", err
+		return "", nil, err
 	}
 	session.crypto.Close()
 	session.crypto, replacementSession = replacementSession, nil
 	session.digest = revisionOf(replacement).digest
-	return key, nil
+	if operation == recoveryKeyCreateShares {
+		key = ""
+	}
+	released = true
+	return key, shares, nil
 }
 
 // PrepareRecoveryKeyReset authenticates a snapshot and encrypts it with a new
