@@ -1,0 +1,135 @@
+=== RUN   TestRFC7801
+=== RUN   TestRFC7801/krotos139
+=== RUN   TestRFC7801/maxyotka
+=== RUN   TestRFC7801/pedroalbanese
+=== RUN   TestRFC7801/ruwireguard-gosthopper
+=== RUN   TestRFC7801/tarantool-table
+=== RUN   TestRFC7801/tarantool-CT-block
+--- PASS: TestRFC7801 (0.13s)
+    --- PASS: TestRFC7801/krotos139 (0.00s)
+    --- PASS: TestRFC7801/maxyotka (0.00s)
+    --- PASS: TestRFC7801/pedroalbanese (0.00s)
+    --- PASS: TestRFC7801/ruwireguard-gosthopper (0.06s)
+    --- PASS: TestRFC7801/tarantool-table (0.07s)
+    --- PASS: TestRFC7801/tarantool-CT-block (0.00s)
+=== RUN   TestKeySizeBounds
+=== RUN   TestKeySizeBounds/krotos139
+=== RUN   TestKeySizeBounds/maxyotka
+=== RUN   TestKeySizeBounds/pedroalbanese
+=== RUN   TestKeySizeBounds/ruwireguard-gosthopper
+=== RUN   TestKeySizeBounds/tarantool-table
+=== RUN   TestKeySizeBounds/tarantool-CT-block
+--- PASS: TestKeySizeBounds (0.00s)
+    --- PASS: TestKeySizeBounds/krotos139 (0.00s)
+    --- PASS: TestKeySizeBounds/maxyotka (0.00s)
+    --- PASS: TestKeySizeBounds/pedroalbanese (0.00s)
+    --- PASS: TestKeySizeBounds/ruwireguard-gosthopper (0.00s)
+    --- PASS: TestKeySizeBounds/tarantool-table (0.00s)
+    --- PASS: TestKeySizeBounds/tarantool-CT-block (0.00s)
+=== RUN   TestRFC9058
+=== RUN   TestRFC9058/krotos139
+=== RUN   TestRFC9058/krotos139/A.1.1
+=== RUN   TestRFC9058/krotos139/A.1.2
+=== RUN   TestRFC9058/maxyotka
+=== RUN   TestRFC9058/maxyotka/A.1.1
+=== RUN   TestRFC9058/maxyotka/A.1.2
+=== RUN   TestRFC9058/pedroalbanese
+=== RUN   TestRFC9058/pedroalbanese/A.1.1
+=== RUN   TestRFC9058/pedroalbanese/A.1.2
+=== RUN   TestRFC9058/ruwireguard-gosthopper
+=== RUN   TestRFC9058/ruwireguard-gosthopper/A.1.1
+=== RUN   TestRFC9058/ruwireguard-gosthopper/A.1.2
+=== RUN   TestRFC9058/tarantool-table
+=== RUN   TestRFC9058/tarantool-table/A.1.1
+=== RUN   TestRFC9058/tarantool-table/A.1.2
+=== RUN   TestRFC9058/tarantool-CT-block
+=== RUN   TestRFC9058/tarantool-CT-block/A.1.1
+=== RUN   TestRFC9058/tarantool-CT-block/A.1.2
+--- PASS: TestRFC9058 (0.01s)
+    --- PASS: TestRFC9058/krotos139 (0.00s)
+        --- PASS: TestRFC9058/krotos139/A.1.1 (0.00s)
+        --- PASS: TestRFC9058/krotos139/A.1.2 (0.00s)
+    --- PASS: TestRFC9058/maxyotka (0.00s)
+        --- PASS: TestRFC9058/maxyotka/A.1.1 (0.00s)
+        --- PASS: TestRFC9058/maxyotka/A.1.2 (0.00s)
+    --- PASS: TestRFC9058/pedroalbanese (0.00s)
+        --- PASS: TestRFC9058/pedroalbanese/A.1.1 (0.00s)
+        --- PASS: TestRFC9058/pedroalbanese/A.1.2 (0.00s)
+    --- PASS: TestRFC9058/ruwireguard-gosthopper (0.00s)
+        --- PASS: TestRFC9058/ruwireguard-gosthopper/A.1.1 (0.00s)
+        --- PASS: TestRFC9058/ruwireguard-gosthopper/A.1.2 (0.00s)
+    --- PASS: TestRFC9058/tarantool-table (0.00s)
+        --- PASS: TestRFC9058/tarantool-table/A.1.1 (0.00s)
+        --- PASS: TestRFC9058/tarantool-table/A.1.2 (0.00s)
+    --- PASS: TestRFC9058/tarantool-CT-block (0.00s)
+        --- PASS: TestRFC9058/tarantool-CT-block/A.1.1 (0.00s)
+        --- PASS: TestRFC9058/tarantool-CT-block/A.1.2 (0.00s)
+=== RUN   TestAuthentication
+=== RUN   TestAuthentication/krotos139
+=== RUN   TestAuthentication/krotos139/ciphertext-and-tag
+=== RUN   TestAuthentication/krotos139/aad
+=== RUN   TestAuthentication/krotos139/nonce
+=== RUN   TestAuthentication/maxyotka
+=== RUN   TestAuthentication/maxyotka/ciphertext-and-tag
+=== RUN   TestAuthentication/maxyotka/aad
+=== RUN   TestAuthentication/maxyotka/nonce
+=== RUN   TestAuthentication/pedroalbanese
+=== RUN   TestAuthentication/pedroalbanese/ciphertext-and-tag
+=== RUN   TestAuthentication/pedroalbanese/aad
+=== RUN   TestAuthentication/pedroalbanese/nonce
+=== RUN   TestAuthentication/ruwireguard-gosthopper
+=== RUN   TestAuthentication/ruwireguard-gosthopper/ciphertext-and-tag
+=== RUN   TestAuthentication/ruwireguard-gosthopper/aad
+=== RUN   TestAuthentication/ruwireguard-gosthopper/nonce
+=== NAME  TestAuthentication/ruwireguard-gosthopper
+    providers_test.go:178: KNOWN API LIMITATION: Open panics for ciphertext shorter than tag
+=== RUN   TestAuthentication/tarantool-table
+=== RUN   TestAuthentication/tarantool-table/ciphertext-and-tag
+=== RUN   TestAuthentication/tarantool-table/aad
+=== RUN   TestAuthentication/tarantool-table/nonce
+=== RUN   TestAuthentication/tarantool-CT-block
+=== RUN   TestAuthentication/tarantool-CT-block/ciphertext-and-tag
+=== RUN   TestAuthentication/tarantool-CT-block/aad
+=== RUN   TestAuthentication/tarantool-CT-block/nonce
+--- PASS: TestAuthentication (2.87s)
+    --- PASS: TestAuthentication/krotos139 (0.03s)
+        --- PASS: TestAuthentication/krotos139/ciphertext-and-tag (0.02s)
+        --- PASS: TestAuthentication/krotos139/aad (0.01s)
+        --- PASS: TestAuthentication/krotos139/nonce (0.00s)
+    --- PASS: TestAuthentication/maxyotka (0.29s)
+        --- PASS: TestAuthentication/maxyotka/ciphertext-and-tag (0.17s)
+        --- PASS: TestAuthentication/maxyotka/aad (0.09s)
+        --- PASS: TestAuthentication/maxyotka/nonce (0.03s)
+    --- PASS: TestAuthentication/pedroalbanese (0.90s)
+        --- PASS: TestAuthentication/pedroalbanese/ciphertext-and-tag (0.53s)
+        --- PASS: TestAuthentication/pedroalbanese/aad (0.26s)
+        --- PASS: TestAuthentication/pedroalbanese/nonce (0.11s)
+    --- PASS: TestAuthentication/ruwireguard-gosthopper (0.30s)
+        --- PASS: TestAuthentication/ruwireguard-gosthopper/ciphertext-and-tag (0.18s)
+        --- PASS: TestAuthentication/ruwireguard-gosthopper/aad (0.09s)
+        --- PASS: TestAuthentication/ruwireguard-gosthopper/nonce (0.03s)
+    --- PASS: TestAuthentication/tarantool-table (0.50s)
+        --- PASS: TestAuthentication/tarantool-table/ciphertext-and-tag (0.30s)
+        --- PASS: TestAuthentication/tarantool-table/aad (0.15s)
+        --- PASS: TestAuthentication/tarantool-table/nonce (0.06s)
+    --- PASS: TestAuthentication/tarantool-CT-block (0.84s)
+        --- PASS: TestAuthentication/tarantool-CT-block/ciphertext-and-tag (0.49s)
+        --- PASS: TestAuthentication/tarantool-CT-block/aad (0.24s)
+        --- PASS: TestAuthentication/tarantool-CT-block/nonce (0.11s)
+=== RUN   TestEmptyInputsAndNonceRules
+=== RUN   TestEmptyInputsAndNonceRules/krotos139
+=== RUN   TestEmptyInputsAndNonceRules/maxyotka
+    providers_test.go:213: KNOWN NONCONFORMANCE: Seal accepts both empty P and A (RFC 9058 section 4.1)
+=== RUN   TestEmptyInputsAndNonceRules/pedroalbanese
+=== RUN   TestEmptyInputsAndNonceRules/ruwireguard-gosthopper
+=== RUN   TestEmptyInputsAndNonceRules/tarantool-table
+=== RUN   TestEmptyInputsAndNonceRules/tarantool-CT-block
+--- PASS: TestEmptyInputsAndNonceRules (0.02s)
+    --- PASS: TestEmptyInputsAndNonceRules/krotos139 (0.00s)
+    --- PASS: TestEmptyInputsAndNonceRules/maxyotka (0.00s)
+    --- PASS: TestEmptyInputsAndNonceRules/pedroalbanese (0.01s)
+    --- PASS: TestEmptyInputsAndNonceRules/ruwireguard-gosthopper (0.00s)
+    --- PASS: TestEmptyInputsAndNonceRules/tarantool-table (0.00s)
+    --- PASS: TestEmptyInputsAndNonceRules/tarantool-CT-block (0.00s)
+PASS
+ok  	password-saver-gost-assessment	4.878s
