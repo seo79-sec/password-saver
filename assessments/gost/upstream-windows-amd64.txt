@@ -1,0 +1,10 @@
+ok  	github.com/krotos139/go-gostcrypto/gost3412/kuznyechik	1.374s
+ok  	github.com/krotos139/go-gostcrypto/mgm	1.499s
+ok  	github.com/maxyotka/gost-crypto/gost341215	1.367s
+ok  	github.com/maxyotka/gost-crypto/mgm	1.360s
+ok  	github.com/pedroalbanese/gogost/gost3412128	1.345s
+ok  	github.com/pedroalbanese/gogost/mgm	6.490s
+?   	github.com/bi-zone/ruwireguard-go/crypto/gosthopper	[no test files]
+ok  	github.com/bi-zone/ruwireguard-go/crypto/mgm	7.440s
+ok  	github.com/tarantool/go-gostcrypto/kuznyechik	2.019s
+ok  	github.com/tarantool/go-gostcrypto/mgm	1.542s

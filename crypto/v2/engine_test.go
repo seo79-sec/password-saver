@@ -244,6 +244,8 @@ func TestTamperedVersionAlgorithmSaltAndKDFParameters(t *testing.T) {
 	}{
 		{"version", func(c *Container) { c.Version++ }, ErrUnsupportedFormat},
 		{"algorithm", func(c *Container) { c.AEAD = "future-aead" }, ErrUnsupportedAlgorithm},
+		// Assessment candidates must never enter Standard's registry implicitly.
+		{"unregistered-gost", func(c *Container) { c.AEAD = "kuznyechik-mgm" }, ErrUnsupportedAlgorithm},
 		{"kdf-id", func(c *Container) { c.KDF.ID = "future-kdf" }, ErrUnsupportedFormat},
 		{"salt", func(c *Container) {
 			salt, _ := base64.StdEncoding.DecodeString(c.KDF.Salt)

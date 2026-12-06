@@ -39,6 +39,12 @@ material side-channel or licensing/review limitations; known-answer vectors
 alone do not establish safety for password storage. Standard therefore does
 not include a GOST dependency or provider.
 
+The [2026-12-06 reassessment](V2_KUZNYECHIK_MGM.md) records pinned providers,
+native Windows RFC/negative tests and source-level blockers, including MGM
+with an experimental constant-time block cipher. It does not approve or
+produce a GOST Lab executable. Assessment dependencies live in a separate
+test-only Go module and are not linked into Standard.
+
 If a future provider passes security, licensing, platform, and interoperability
 review, it should implement the existing `AEADAlgorithm` contract and be
 registered only in the GOST Lab engine constructor. It must receive a distinct
