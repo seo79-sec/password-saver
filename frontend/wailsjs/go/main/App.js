@@ -10,6 +10,10 @@ export function BeginCancelV2Preparation() {
   return window['go']['main']['App']['BeginCancelV2Preparation']();
 }
 
+export function BeginPhoneTransfer(arg1) {
+  return window['go']['main']['App']['BeginPhoneTransfer'](arg1);
+}
+
 export function BeginVaultReset() {
   return window['go']['main']['App']['BeginVaultReset']();
 }
@@ -24,6 +28,10 @@ export function CancelExternalV2Restore(arg1) {
 
 export function CancelLegacyStorageSelection(arg1) {
   return window['go']['main']['App']['CancelLegacyStorageSelection'](arg1);
+}
+
+export function CancelPhoneTransfer(arg1) {
+  return window['go']['main']['App']['CancelPhoneTransfer'](arg1);
 }
 
 export function CancelRecoveryKeyReset(arg1) {
@@ -72,6 +80,10 @@ export function ConfirmExternalV2Import(arg1, arg2) {
 
 export function ConfirmExternalV2Restore(arg1) {
   return window['go']['main']['App']['ConfirmExternalV2Restore'](arg1);
+}
+
+export function ConfirmPhoneTransfer(arg1, arg2) {
+  return window['go']['main']['App']['ConfirmPhoneTransfer'](arg1, arg2);
 }
 
 export function ConfirmRecoveryKeyReset(arg1) {
@@ -156,6 +168,14 @@ export function OpenLegacyStorageFolder() {
 
 export function OpenStorageFolder() {
   return window['go']['main']['App']['OpenStorageFolder']();
+}
+
+export function PhoneTransferAddresses() {
+  return window['go']['main']['App']['PhoneTransferAddresses']();
+}
+
+export function PhoneTransferStatus(arg1) {
+  return window['go']['main']['App']['PhoneTransferStatus'](arg1);
 }
 
 export function PrepareExternalV2Restore(arg1, arg2) {

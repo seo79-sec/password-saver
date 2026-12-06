@@ -1,0 +1,7 @@
+/android/.gradle/
+/android/local.properties
+/android/app/build/
+/android/app/libs/*.aar
+/android/app/libs/*-sources.jar
+/android/build/
+/android/build-tools/

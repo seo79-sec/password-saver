@@ -16,6 +16,11 @@ export async function installBridge(page, options = {}) {
     window.mock = state;
     const later = key => new Promise((resolve, reject) => { state[key] = resolve; state['reject' + key.slice(7)] = reject; });
     const methods = {
+      PhoneTransferAddresses: async()=>['192.168.0.106'],
+      BeginPhoneTransfer: async()=> options.delayPhoneBegin ? later('resolvePhoneBegin') : ({id:'synthetic-invitation',qr:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',invitation:'synthetic-public-metadata',expires:Math.floor(Date.now()/1000)+300,count:accounts.length}),
+      PhoneTransferStatus: async()=>({candidates:state.phoneCandidates||[],approved:state.phoneApproved||'',expires:Math.floor(Date.now()/1000)+300,count:accounts.length}),
+      ConfirmPhoneTransfer: async(id,fp)=>{state.phoneApproved=fp;},
+      CancelPhoneTransfer: async()=>{},
       GetStorageLocationStatus:async()=>copy(state.storage),
       GetVaultStatus:async()=>{
         const snapshot = copy(state.vault);
