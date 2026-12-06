@@ -40,7 +40,7 @@ test('light/dark/system, navigation, honest security cards and screenshots', asy
   await nav.getByRole('button',{name:'Мои пароли',exact:true}).click();
   await shot(page,'passwords-dark');
   await nav.getByRole('button',{name:'Устройства',exact:true}).click();
-  await expect(page.getByText('В этой версии нет синхронизации', {exact:false})).toBeVisible();
+  await expect(page.getByText('На телефоне пока нет редактирования и двустороннего обмена.', {exact:false})).toBeVisible();
   await nav.getByRole('button',{name:'Хранилища',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Основное',exact:true})).toBeVisible();
 });

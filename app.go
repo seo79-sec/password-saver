@@ -11,6 +11,7 @@ import (
 	"os"
 	"password-saver/crypto"
 	cryptov2 "password-saver/crypto/v2"
+	"password-saver/internal/qrtransfer"
 	"path/filepath"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ type App struct {
 	pendingExternalRestore     externalRestoreChallenge
 	pendingExternalImport      externalImportChallenge
 	pendingRecoveryKey         recoveryKeyResetChallenge
+	phoneTransfer              *qrtransfer.Session
 	selectedExternalBackup     string
 	backupDialogGeneration     uint64
 	backupDialogOpen           bool
@@ -152,6 +154,10 @@ func (a *App) Logout() {
 }
 
 func (a *App) logoutLocked() {
+	if a.phoneTransfer != nil {
+		a.phoneTransfer.Close()
+		a.phoneTransfer = nil
+	}
 	if a.idleTimer != nil {
 		a.idleTimer.Stop()
 		a.idleTimer = nil

@@ -17,6 +17,7 @@
   import MasterPasswordDialog from './components/MasterPasswordDialog.svelte';
   import ExternalBackupDialog from './components/ExternalBackupDialog.svelte';
   import RecoveryKeyDialog from './components/RecoveryKeyDialog.svelte';
+  import PhoneTransfer from './components/PhoneTransfer.svelte';
   import { validView, getThemeController, auditPasswords, filterAccounts } from './ui.js';
   import {
     Login, LoginV2, CreateV2Vault, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
@@ -1037,7 +1038,7 @@
         on:recoveryKey={() => { if (canChangeMasterPassword) recoveryKeyMode = 'manage'; }}/>
     {:else if activeView === 'devices'}
       <header class="page-heading"><div><h1>Устройства</h1><p>Ваши пароли сейчас доступны на этом устройстве</p></div></header>
-      <section class="panel future-feature"><span class="future-icon"><Icon name="devices" size={45}/></span><span class="edition-badge">PASSWORDSAVER 3.0</span><h2>Ваши устройства. Одно безопасное пространство.</h2><p class="muted">Подключение устройств и телефона по QR-коду появится в PasswordSaver 3.0. В этой версии нет синхронизации, USB-ключей и подключённых мобильных устройств.</p></section>
+      {#if canChangeMasterPassword}<PhoneTransfer/>{:else}<p>Для передачи требуется полностью разблокированное хранилище v2.</p>{/if}
     {/if}
     <svelte:fragment slot="security"><SecurityCenter {totpEnabled} backupPresent={storageStatus.backupPresent} weak={weakCount} reused={reusedCount} on:security={() => navigate('security')} on:vaults={() => navigate('vaults')} on:phone={() => navigate('devices')}/></svelte:fragment>
   </AppShell>
