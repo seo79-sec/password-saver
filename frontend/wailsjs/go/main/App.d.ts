@@ -8,33 +8,51 @@ export function BeginCancelV2Preparation():Promise<string>;
 
 export function BeginVaultReset():Promise<string>;
 
+export function CancelExternalV2Import(arg1:string):Promise<void>;
+
+export function CancelExternalV2Restore(arg1:string):Promise<void>;
+
+export function CancelLegacyStorageSelection(arg1:string):Promise<void>;
+
 export function CancelRecoveryKeyReset(arg1:string):Promise<void>;
+
+export function CancelStorageLocationMigration(arg1:string):Promise<void>;
+
+export function CancelV2VaultRecovery(arg1:string):Promise<void>;
 
 export function CancelVaultRecovery(arg1:string):Promise<void>;
 
 export function CancelVaultReset(arg1:string):Promise<void>;
 
-export function CancelExternalV2Restore(arg1:string):Promise<void>;
-
 export function ChangeMasterPassword(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function CheckInactivity():Promise<boolean>;
 
-export function ConfirmRecoveryKeyReset(arg1:string):Promise<void>;
-
-export function CreateRecoveryKey(arg1:string,arg2:string):Promise<string>;
-
-export function CreateV2Vault(arg1:string):Promise<void>;
+export function CheckSelectedExternalV2Backup(arg1:string,arg2:string,arg3:string):Promise<main.ExternalImportReview>;
 
 export function ConfirmAndEnable2FA(arg1:string,arg2:string):Promise<void>;
 
 export function ConfirmCancelV2Preparation(arg1:string):Promise<void>;
 
+export function ConfirmExternalV2Import(arg1:string,arg2:Array<main.ExternalImportChoice>):Promise<number>;
+
+export function ConfirmExternalV2Restore(arg1:string):Promise<void>;
+
+export function ConfirmRecoveryKeyReset(arg1:string):Promise<void>;
+
+export function ConfirmStorageLocationMigration(arg1:string):Promise<void>;
+
 export function ConfirmV2Migration(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function ConfirmV2VaultRecovery(arg1:string):Promise<boolean>;
 
 export function ConfirmVaultRecovery(arg1:string):Promise<boolean>;
 
-export function ConfirmExternalV2Restore(arg1:string):Promise<void>;
+export function CreateRecoveryKey(arg1:string,arg2:string):Promise<string>;
+
+export function CreateRecoveryKeyShares(arg1:string,arg2:string):Promise<Array<string>>;
+
+export function CreateV2Vault(arg1:string):Promise<void>;
 
 export function DeleteAccount(arg1:string):Promise<void>;
 
@@ -46,21 +64,9 @@ export function Generate2FA():Promise<main.TOTPSetup>;
 
 export function GetAccounts():Promise<Array<main.Account>>;
 
-export function GetVaultStatus():Promise<main.VaultPublicStatus>;
-
 export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
 
-export function OpenStorageFolder():Promise<void>;
-
-export function OpenLegacyStorageFolder():Promise<void>;
-
-export function PrepareRecoveryKeyReset(arg1:string,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<string>;
-
-export function PrepareStorageLocationMigration(arg1:string,arg2:string):Promise<string>;
-
-export function ConfirmStorageLocationMigration(arg1:string):Promise<void>;
-
-export function CancelStorageLocationMigration(arg1:string):Promise<void>;
+export function GetVaultStatus():Promise<main.VaultPublicStatus>;
 
 export function IsLocked():Promise<boolean>;
 
@@ -70,21 +76,33 @@ export function LoginV2(arg1:string):Promise<boolean>;
 
 export function Logout():Promise<void>;
 
+export function OpenLegacyStorageFolder():Promise<void>;
+
+export function OpenStorageFolder():Promise<void>;
+
+export function PrepareExternalV2Restore(arg1:string,arg2:string):Promise<main.ExternalRestorePreview>;
+
+export function PrepareRecoveryKeyReset(arg1:string,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<string>;
+
+export function PrepareRecoverySharesReset(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<string>;
+
+export function PrepareSelectedStorageLocationMigration(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function PrepareStorageLocationMigration(arg1:string,arg2:string):Promise<string>;
+
 export function PrepareV2Migration(arg1:string,arg2:string):Promise<string>;
 
 export function PrepareV2VaultRecovery(arg1:string):Promise<string>;
 
-export function PrepareExternalV2Restore(arg1:string,arg2:string):Promise<main.ExternalRestorePreview>;
-
-export function SelectExternalV2Backup():Promise<string>;
-
-export function ConfirmV2VaultRecovery(arg1:string):Promise<boolean>;
-
-export function CancelV2VaultRecovery(arg1:string):Promise<void>;
-
 export function PrepareVaultRecovery(arg1:string):Promise<string>;
 
 export function ResetVault(arg1:string):Promise<void>;
+
+export function SelectExternalV2Backup():Promise<string>;
+
+export function SelectExternalV2Import(arg1:boolean):Promise<main.ExternalImportSelection>;
+
+export function SelectLegacyStorageDirectory():Promise<main.LegacyStorageSelection>;
 
 export function SetIdleTimeout(arg1:number):Promise<void>;
 
@@ -94,18 +112,6 @@ export function UpdateAccount(arg1:string,arg2:string,arg3:string,arg4:string):P
 
 export function Verify2FA(arg1:string):Promise<void>;
 
-export function SelectLegacyStorageDirectory():Promise<main.LegacyStorageSelection>;
-
-export function PrepareSelectedStorageLocationMigration(arg1:string,arg2:string,arg3:string):Promise<string>;
-
-export function CancelLegacyStorageSelection(arg1:string):Promise<void>;
-
-export function SelectExternalV2Import(arg1:boolean):Promise<main.ExternalImportSelection>;
-
-export function CheckSelectedExternalV2Backup(arg1:string,arg2:string,arg3:string):Promise<main.ExternalImportReview>;
-
-export function ConfirmExternalV2Import(arg1:string,arg2:Array<main.ExternalImportChoice>):Promise<number>;
-
-export function CancelExternalV2Import(arg1:string):Promise<void>;
-
 export function VerifyRecoveryKey(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function VerifyRecoveryKeyShares(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;

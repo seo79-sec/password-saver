@@ -34,6 +34,11 @@ export async function installBridge(page, options = {}) {
       },
       CreateRecoveryKey: async () => options.delayRecoveryKeyCreate
         ? later('resolveRecoveryKeyCreate') : 'PSRK1-synthetic-key-not-a-real-secret',
+      CreateRecoveryKeyShares: async () => options.delayRecoveryKeyCreate
+        ? later('resolveRecoveryKeyCreate') : ['PSRS1-synthetic-share-one', 'PSRS1-synthetic-share-two', 'PSRS1-synthetic-share-three'],
+      VerifyRecoveryKeyShares: async () => {},
+      PrepareRecoverySharesReset: async () => options.delayRecoveryKeyReset
+        ? later('resolveRecoveryKeyReset') : 'synthetic-key-confirmation',
       VerifyRecoveryKey: async () => {},
       DisableRecoveryKey: async () => {},
       PrepareRecoveryKeyReset: async () => options.delayRecoveryKeyReset
