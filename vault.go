@@ -15,11 +15,12 @@ import (
 
 // Account — это структура одной записи (одного сохраненного пароля)
 type Account struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Login     string `json:"login"`
-	Password  string `json:"password"`
-	UpdatedAt int64  `json:"updatedAt"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Login       string `json:"login"`
+	Password    string `json:"password"`
+	UpdatedAt   int64  `json:"updatedAt"`
+	SyncVersion string `json:"syncVersion,omitempty"` // UI causal parent; cleared before persistence/export.
 }
 
 // Vault — это наше хранилище, массив аккаунтов

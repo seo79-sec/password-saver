@@ -33,6 +33,9 @@ func (a *App) ChangeMasterPassword(currentPassword, newPassword, confirmation, t
 	if a.v2Session == nil {
 		return errPasswordChangeRequiresV2
 	}
+	if a.deviceWorkspaceExistsLocked() {
+		return errDeviceRekey
+	}
 	lockSession := false
 	defer func() {
 		if lockSession {

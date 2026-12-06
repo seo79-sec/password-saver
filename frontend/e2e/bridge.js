@@ -9,13 +9,29 @@ export const demoAccounts = [
 export async function installBridge(page, options = {}) {
   await page.addInitScript(({ accounts, options }) => {
     const copy = value => JSON.parse(JSON.stringify(value));
-    const state = { accounts, locked:true, pending:false, calls:[], totp: options.totp ?? true,
+    const state = { accounts, devices:options.devices, locked:true, pending:false, calls:[], totp: options.totp ?? true,
       vault:{state:'v2-active', v2ContainerPresent:true,v2BackupPresent:true,preparationFresh:false, ...options.vault},
       storage:{ state:'ready',path:'C:\\Users\\Test\\AppData\\Local\\PasswordSaver\\vaults\\default',legacyPaths:[],format:'v2',algorithm:'AES-256-GCM',backupPresent:true,temporaryFiles:0,diagnostic:'', ...options.storage },
     };
     window.mock = state;
     const later = key => new Promise((resolve, reject) => { state[key] = resolve; state['reject' + key.slice(7)] = reject; });
     const methods = {
+      GetDevicesStatus: async()=>copy(state.devices||{state:'local-v2',peers:[],conflicts:[]}),
+      PrepareV3Devices: async()=>options.delayDevicePrepare?later('resolveDevicePrepare'):{token:'synthetic-device-preview',count:accounts.length,sourceSHA256:'a'.repeat(64)},
+      CancelV3DevicesPreparation: async()=>{},
+      ConfirmV3Devices: async()=>{state.devices={state:'owner',fingerprint:'b'.repeat(64),peers:[],conflicts:[]};},
+      OpenV3Devices: async()=>{state.devices={...state.devices,state:'ready',enabled:false,paused:false};},
+      SetV3ExchangeEnabled: async(sessionID,enabled)=>{state.devices.enabled=enabled;},
+      RunV3Exchange: async()=>{if(options.delayDeviceRun)return later('resolveDeviceRun');state.devices.queue=0;state.devices.cursor++;},
+      PauseV3Exchange: async(sessionID,paused)=>{state.devices.paused=paused;if(state.rejectDeviceRun)state.rejectDeviceRun(Error('exchange paused'));},
+      ReadV3ConflictVersion: async()=>({id:'synthetic-record',title:'Synthetic variant',login:'synthetic@example.test',password:'Synthetic-variant-secret',updatedAt:1}),
+      DisconnectV3Exchange: async()=>{state.devices.state='disconnected';state.devices.enabled=false;},
+      ResolveV3Conflict: async()=>{state.devices.conflicts=[];state.devices.queue++;},
+      RevokeV3Device: async()=>{state.devices.peers=state.devices.peers.filter(p=>p.owner);state.devices.enabled=false;state.devices.canRevoke=false;},
+      ExportV3AndReturnLocal: async()=>{state.devices.state='local-v2-copy';return 'C:\\Synthetic\\verified-v3.v2.enc';},
+      ExportV3LocalBackup: async()=> 'C:\\Synthetic\\local-v2.enc',
+      UpdateV3RelayAccess: async()=>{state.devices.enabled=false;},
+      CancelV3DeviceSetup: async()=>{state.devices={state:'local-v2',peers:[],conflicts:[]};},
       PhoneTransferAddresses: async()=>['192.168.0.106'],
       BeginPhoneTransfer: async()=> options.delayPhoneBegin ? later('resolvePhoneBegin') : ({id:'synthetic-invitation',qr:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',invitation:'synthetic-public-metadata',expires:Math.floor(Date.now()/1000)+300,count:accounts.length}),
       PhoneTransferStatus: async()=>({candidates:state.phoneCandidates||[],approved:state.phoneApproved||'',expires:Math.floor(Date.now()/1000)+300,count:accounts.length}),

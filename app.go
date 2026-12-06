@@ -37,6 +37,8 @@ type App struct {
 	pendingExternalImport      externalImportChallenge
 	pendingRecoveryKey         recoveryKeyResetChallenge
 	phoneTransfer              *qrtransfer.Session
+	devices                    *deviceWorkspace
+	deviceMigration            *deviceMigrationChallenge
 	selectedExternalBackup     string
 	backupDialogGeneration     uint64
 	backupDialogOpen           bool
@@ -154,6 +156,14 @@ func (a *App) Logout() {
 }
 
 func (a *App) logoutLocked() {
+	if a.devices != nil {
+		a.devices.close()
+		a.devices = nil
+	}
+	if a.deviceMigration != nil {
+		cleanupDeviceCandidate(a.deviceMigration.candidate)
+		a.deviceMigration = nil
+	}
 	if a.phoneTransfer != nil {
 		a.phoneTransfer.Close()
 		a.phoneTransfer = nil
@@ -325,10 +335,22 @@ func (a *App) GetAccounts() ([]Account, error) {
 	if a.isLockedLocked() {
 		return nil, errors.New("хранилище заблокировано")
 	}
+	if a.devices != nil {
+		return a.devices.accounts(context.Background())
+	}
+	if a.deviceWorkspaceExistsLocked() {
+		return nil, errDeviceWorkspaceClosed
+	}
 	return append([]Account(nil), a.vault.Accounts...), nil
 }
 
 func (a *App) updateVault(change func(*Vault)) error {
+	if a.devices != nil {
+		return a.updateDeviceVaultLocked(change)
+	}
+	if a.deviceWorkspaceExistsLocked() {
+		return errDeviceWorkspaceClosed
+	}
 	before := cloneVault(a.vault)
 	change(a.vault)
 	if a.v2Session != nil {
@@ -401,6 +423,9 @@ func (a *App) DeleteAccount(id string) error {
 	if a.isLockedLocked() {
 		return errors.New("хранилище заблокировано")
 	}
+	if a.devices != nil && a.devices.config.Confirmed != nil && !a.devices.config.Local {
+		return errors.New("Обновите список: удаление v3 требует показанной причинной версии")
+	}
 
 	for i, acc := range a.vault.Accounts {
 		if acc.ID == id {
@@ -416,6 +441,9 @@ func (a *App) UpdateAccount(id string, title string, login string, password stri
 	defer a.mu.Unlock()
 	if a.isLockedLocked() {
 		return errors.New("хранилище заблокировано")
+	}
+	if a.devices != nil && a.devices.config.Confirmed != nil && !a.devices.config.Local {
+		return errors.New("Обновите список: правка v3 требует показанной причинной версии")
 	}
 
 	index := -1
@@ -743,6 +771,9 @@ type TOTPSetup struct {
 func (a *App) Generate2FA() (*TOTPSetup, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.deviceWorkspaceExistsLocked() {
+		return nil, errDeviceRekey
+	}
 	if a.isLockedLocked() {
 		return nil, errors.New("хранилище заблокировано")
 	}

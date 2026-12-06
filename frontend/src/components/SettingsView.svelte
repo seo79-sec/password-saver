@@ -1,5 +1,6 @@
 <script>
-  import { version } from '../../package.json';
+  import { version as productVersion, releaseCandidate } from '../../package.json';
+  const version = `${productVersion}-${releaseCandidate}`;
   import ThemeSelector from './ThemeSelector.svelte';
   import { createEventDispatcher } from 'svelte';
   import { IDLE_MINUTES, CLIPBOARD_SECONDS } from '../security.js';

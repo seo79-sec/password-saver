@@ -85,6 +85,12 @@ func scanVaultDirectoryDetails(directory string, kind storageDirectoryKind) (vau
 			return out, err
 		}
 		for _, entry := range entries {
+			if entry.Name() == "v3-workspace" {
+				if err := validateDeviceDirectory(filepath.Join(directory, entry.Name()), false); err != nil {
+					return out, err
+				}
+				continue
+			}
 			if _, known := limits[entry.Name()]; known {
 				continue
 			}

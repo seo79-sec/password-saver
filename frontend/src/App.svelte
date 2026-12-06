@@ -1,5 +1,6 @@
 <script>
-  import { version } from '../package.json';
+  import { version as productVersion, releaseCandidate } from '../package.json';
+  const version = `${productVersion}-${releaseCandidate}`;
   import { onMount } from 'svelte';
   import AppShell from './components/AppShell.svelte';
   import Icon from './components/Icon.svelte';
@@ -18,6 +19,7 @@
   import ExternalBackupDialog from './components/ExternalBackupDialog.svelte';
   import RecoveryKeyDialog from './components/RecoveryKeyDialog.svelte';
   import PhoneTransfer from './components/PhoneTransfer.svelte';
+  import DevicesView from './components/DevicesView.svelte';
   import { validView, getThemeController, auditPasswords, filterAccounts } from './ui.js';
   import {
     Login, LoginV2, CreateV2Vault, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
@@ -25,6 +27,8 @@
     SelectLegacyStorageDirectory, PrepareSelectedStorageLocationMigration, CancelLegacyStorageSelection,
     PrepareV2Migration, ConfirmV2Migration, BeginCancelV2Preparation, ConfirmCancelV2Preparation,
     Logout, GetAccounts, AddAccount, DeleteAccount, ResetVault, UpdateAccount, ChangeMasterPassword,
+    UpdateV3Account, DeleteV3Account,
+    GetDevicesStatus,
     BeginVaultReset, CancelVaultReset, PrepareVaultRecovery, ConfirmVaultRecovery, CancelVaultRecovery,
     PrepareV2VaultRecovery, ConfirmV2VaultRecovery, CancelV2VaultRecovery,
     ExportEncryptedV2Backup, SelectExternalV2Backup, PrepareExternalV2Restore, ConfirmExternalV2Restore, CancelExternalV2Restore,
@@ -69,9 +73,13 @@
   let externalRestoreTOTP = '';
   let externalRestorePreview = null;
   let externalRestoreError = '';
-  $: canChangeMasterPassword = isLoggedIn && storageStatus.state === 'ready' && vaultStatus.state === 'v2-active';
+  $: canChangeMasterPassword = !workspaceActive && isLoggedIn && storageStatus.state === 'ready' && vaultStatus.state === 'v2-active';
 
   let accounts = [];
+  let workspaceState='local-v2';
+  let workspaceConflicts=0;
+  $: workspaceActive=!['local-v2','loading'].includes(workspaceState);
+  $: displayedStorage=workspaceActive?{...storageStatus,format:workspaceState==='closed'?'копия (не открыта)':workspaceState==='local-v2-copy'?'v2 (локальная копия)':'v3 / SQLite',algorithm:workspaceState==='closed'?'не определён':'AES-256-GCM',backupPresent:false}:storageStatus;
 
   let newTitle = '';
   let newLogin = '';
@@ -79,6 +87,7 @@
   let visiblePasswordIDs = new Set();
   let selectedCategory = 'Общие';
   let editingId = null;
+  let editingVersion = '';
 
   let showAbout = false;
 
@@ -220,7 +229,7 @@
     sessionGeneration.invalidate();
     cancelBreachCheck();
     totpEnabled = false; editorOpen = false; editorBusy = false; authBusy = false; breachState = 'idle'; activeView = 'passwords'; riskFilter = 'all';
-    isLoggedIn = false; accounts = []; masterPassword = ''; newPass = ''; twoFACode = '';
+    isLoggedIn = false; accounts = []; workspaceState='local-v2'; workspaceConflicts=0; masterPassword = ''; newPass = ''; twoFACode = '';
     setupCode = ''; totpSecret = ''; totpQRCode = ''; show2FASetupModal = false;
     show2FAInput = false; visiblePasswordIDs = new Set();
     showAbout = false; dialog = { show: false, type: 'alert', title: '', message: '', onConfirm: null, onCancel: null };
@@ -615,8 +624,13 @@
         cancelBreachCheck(); breachState = 'idle';
         accounts = result || []; breachedCount = 0;
       });
+      if(!sessionGeneration.isCurrent(token)||!isLoggedIn)return;
+      try { const metadata=await GetDevicesStatus(); if(sessionGeneration.isCurrent(token)&&isLoggedIn){workspaceState=metadata.state;workspaceConflicts=metadata.conflicts?.length||0;} } catch (_) {}
     } catch (err) {
-      if (sessionGeneration.isCurrent(token) && isLoggedIn) await reportBackendFailure(err);
+      if (sessionGeneration.isCurrent(token) && isLoggedIn) {
+        if(String(err).includes('рабочую копию v3')) { accounts=[]; activeView='devices'; }
+        await reportBackendFailure(err);
+      }
     }
   }
 
@@ -640,7 +654,7 @@
     editorBusy = true;
     const combinedTitle = `${newTitle}|||${selectedCategory}`;
     try {
-      if (editingId) { await UpdateAccount(editingId, combinedTitle, newLogin, newPass); }
+      if (editingId) { if(editingVersion) await UpdateV3Account(editingId, combinedTitle, newLogin, newPass, editingVersion); else await UpdateAccount(editingId, combinedTitle, newLogin, newPass); }
       else { await AddAccount(combinedTitle, newLogin, newPass); }
       if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
       editorOpen = false; cancelEdit(); loadAccounts(); await refreshVaultStatus();
@@ -649,6 +663,7 @@
   }
 
   function startEdit(acc) {
+    editingVersion=acc.syncVersion||'';
     editingId = acc.id; const [title, category] = acc.title.split('|||');
     newTitle = title; newLogin = acc.login; newPass = acc.password; selectedCategory = category || 'Общие';
 
@@ -658,7 +673,7 @@
   function addRecord() { cancelEdit(); editorOpen = true; }
   function closeEditor() { editorOpen = false; cancelEdit(); }
 
-  function cancelEdit() { editingId = null; newTitle = ''; newLogin = ''; newPass = ''; selectedCategory = 'Общие'; }
+  function cancelEdit() { editingId = null; editingVersion=''; newTitle = ''; newLogin = ''; newPass = ''; selectedCategory = 'Общие'; }
 
   function togglePassword(id) {
     visiblePasswordIDs = toggleSecretVisibility(visiblePasswordIDs, id);
@@ -668,9 +683,10 @@
 
   async function handleDelete(id) {
     const generation = sessionGeneration.capture();
+    const parent=accounts.find(a=>a.id===id)?.syncVersion||'';
     showConfirm("Удаление", "Удалить эту запись безвозвратно?", async () => {
       if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
-      try { await DeleteAccount(id); if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return; if(editingId === id) cancelEdit(); loadAccounts(); } catch (err) { await reportBackendFailure(err); }
+      try { if(parent) await DeleteV3Account(id,parent); else await DeleteAccount(id); if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return; if(editingId === id) cancelEdit(); loadAccounts(); } catch (err) { await reportBackendFailure(err); }
     });
   }
 
@@ -1017,30 +1033,31 @@
     {#if activeView === 'passwords'}
       <div class="password-page">
         <header class="page-heading"><div><h1>Мои пароли</h1><p>{accounts.length} записей в хранилище «Основное»</p></div><button class="primary-button" on:click={addRecord}><Icon name="plus" size={19}/>Добавить</button></header>
+        {#if workspaceActive}<p class="risk-summary">{workspaceState==='local-v2-copy'?'Открыта локальная копия v2':'Открыта рабочая копия v3'}. Конфликтов: {workspaceConflicts}. <button class="text-button" on:click={()=>navigate('devices')}>Устройства и обмен</button></p>{/if}
         <SearchAndFilters {accounts} bind:query={searchQuery} bind:category={activeFilter} bind:risk={riskFilter}/>
         {#if riskFilter !== 'all'}<div class="risk-summary"><span>Фильтр безопасности: {{ weak:'слабые', reused:'повторяющиеся', old:'старше 180 дней', breached:'найденные в утечках' }[riskFilter]}</span><button class="text-button" on:click={() => riskFilter = 'all'}>Сбросить</button></div>{/if}
         <PasswordList accounts={filteredAccounts} total={accounts.length} visibleIDs={visiblePasswordIDs} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)}/>
-        <StorageStatusBar storage={storageStatus} on:click={() => handleLogout('Хранилище заблокировано')}/>
+        <StorageStatusBar storage={displayedStorage} on:click={() => handleLogout('Хранилище заблокировано')}/>
       </div>
     {:else if activeView === 'vaults'}
-      <StorageView storage={storageStatus} vault={vaultStatus} {exportBusy} on:click={() => openVaultFolder(false)} on:export={exportEncryptedBackup}
+      <StorageView storage={displayedStorage} vault={vaultStatus} {workspaceActive} {exportBusy} on:click={() => openVaultFolder(false)} on:export={exportEncryptedBackup}
         on:checkCopy={event => externalBackupMode = event.detail ? 'import' : 'verify'}>
         {#if vaultStatus.state === 'v1-active' || vaultStatus.state === 'v1-prepared'}
           <div class="button-row"><button class="primary-button" disabled={migrationBusy || (vaultStatus.state === 'v1-prepared' && !vaultStatus.v2ContainerPresent)} on:click={openMigrationModal}>Подготовить переход на v2</button>{#if vaultStatus.state === 'v1-prepared'}<button class="secondary-button" disabled={migrationBusy} on:click={beginCancelV2Preparation}>Отменить подготовку v2</button>{/if}</div>
         {/if}
       </StorageView>
     {:else if activeView === 'security'}
-      <SecurityView {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} format={storageStatus.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
+      <SecurityView {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
     {:else if activeView === 'settings'}
       <SettingsView {theme} {idleMinutes} {clipboardSeconds} {canChangeMasterPassword} vaultState={vaultStatus.state}
         on:theme={e => setTheme(e.detail)} on:idle={e => setIdlePreference(e.detail)} on:clipboard={e => setClipboardPreference(e.detail)} on:about={() => showAbout = true}
         on:changePassword={() => { if (canChangeMasterPassword) passwordChangeOpen = true; }}
         on:recoveryKey={() => { if (canChangeMasterPassword) recoveryKeyMode = 'manage'; }}/>
     {:else if activeView === 'devices'}
-      <header class="page-heading"><div><h1>Устройства</h1><p>Ваши пароли сейчас доступны на этом устройстве</p></div></header>
+      <DevicesView on:change={e=>{workspaceState=e.detail.state;workspaceConflicts=e.detail.conflicts?.length||0;loadAccounts();}} on:records={()=>{activeView='passwords';loadAccounts();}}/>
       {#if canChangeMasterPassword}<PhoneTransfer/>{:else}<p>Для передачи требуется полностью разблокированное хранилище v2.</p>{/if}
     {/if}
-    <svelte:fragment slot="security"><SecurityCenter {totpEnabled} backupPresent={storageStatus.backupPresent} weak={weakCount} reused={reusedCount} on:security={() => navigate('security')} on:vaults={() => navigate('vaults')} on:phone={() => navigate('devices')}/></svelte:fragment>
+    <svelte:fragment slot="security"><SecurityCenter {totpEnabled} backupPresent={displayedStorage.backupPresent} weak={weakCount} reused={reusedCount} on:security={() => navigate('security')} on:vaults={() => navigate('vaults')} on:phone={() => navigate('devices')}/></svelte:fragment>
   </AppShell>
 {/if}
 {#if passwordChangeOpen && isLoggedIn}

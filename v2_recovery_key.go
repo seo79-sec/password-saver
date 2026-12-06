@@ -101,6 +101,9 @@ const (
 func (a *App) manageRecoveryKey(password, code, key string, operation recoveryKeyOperation) (string, []string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.deviceWorkspaceExistsLocked() {
+		return "", nil, errDeviceRekey
+	}
 	if a.v2Session == nil || a.vault == nil || a.isLockedLocked() {
 		return "", nil, errRecoveryKeyLocked
 	}
@@ -329,6 +332,9 @@ func (a *App) clearRecoveryKeyResetLocked() {
 }
 
 func (a *App) requireRecoveryKeyResetLocked() error {
+	if dir, err := activeVaultStorageDirectory(); err == nil && deviceWorkspaceOnDisk(dir) {
+		return errDeviceRekey
+	}
 	if a.cm != nil || a.v2Session != nil || a.vault != nil || a.twoFAVerified ||
 		a.pendingRecover.cm != nil || a.pendingV2Recover.session != nil || a.pendingExternalRestore.token != "" ||
 		a.backupDialogOpen || a.selectedExternalBackup != "" || a.storageSelectionDialogOpen ||

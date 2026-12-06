@@ -6,6 +6,7 @@ export namespace main {
 	    login: string;
 	    password: string;
 	    updatedAt: number;
+	    syncVersion?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Account(source);
@@ -18,7 +19,147 @@ export namespace main {
 	        this.login = source["login"];
 	        this.password = source["password"];
 	        this.updatedAt = source["updatedAt"];
+	        this.syncVersion = source["syncVersion"];
 	    }
+	}
+	export class DeviceVersion {
+	    id: string;
+	    deleted: boolean;
+	    title: string;
+	    login: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceVersion(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.deleted = source["deleted"];
+	        this.title = source["title"];
+	        this.login = source["login"];
+	    }
+	}
+	export class DeviceConflict {
+	    recordID: string;
+	    versions: DeviceVersion[];
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceConflict(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.recordID = source["recordID"];
+	        this.versions = this.convertValues(source["versions"], DeviceVersion);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DeviceMigrationPreview {
+	    token: string;
+	    count: number;
+	    sourceSHA256: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceMigrationPreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.count = source["count"];
+	        this.sourceSHA256 = source["sourceSHA256"];
+	    }
+	}
+	export class DevicePeer {
+	    id: string;
+	    owner: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new DevicePeer(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.owner = source["owner"];
+	    }
+	}
+
+	export class DevicesStatus {
+	    sessionID: string;
+	    state: string;
+	    fingerprint: string;
+	    requestFingerprint: string;
+	    deviceID: string;
+	    peers: DevicePeer[];
+	    queue: number;
+	    pending: number;
+	    cursor: number;
+	    generation: number;
+	    enabled: boolean;
+	    paused: boolean;
+	    conflicts: DeviceConflict[];
+	    canRevoke: boolean;
+	    relayURL: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DevicesStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionID = source["sessionID"];
+	        this.state = source["state"];
+	        this.fingerprint = source["fingerprint"];
+	        this.requestFingerprint = source["requestFingerprint"];
+	        this.deviceID = source["deviceID"];
+	        this.peers = this.convertValues(source["peers"], DevicePeer);
+	        this.queue = source["queue"];
+	        this.pending = source["pending"];
+	        this.cursor = source["cursor"];
+	        this.generation = source["generation"];
+	        this.enabled = source["enabled"];
+	        this.paused = source["paused"];
+	        this.conflicts = this.convertValues(source["conflicts"], DeviceConflict);
+	        this.canRevoke = source["canRevoke"];
+	        this.relayURL = source["relayURL"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class ExternalImportChoice {
 	    index: number;
