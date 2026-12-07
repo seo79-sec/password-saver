@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -49,8 +50,12 @@ var (
 	ErrAuthentication       = errors.New("v2 authentication failed")
 	ErrInvalidParameters    = errors.New("invalid v2 cryptographic parameters")
 	ErrInputTooLarge        = errors.New("v2 input exceeds size limit")
-	ErrPasswordTooShort     = errors.New("master password must contain at least 12 bytes")
+	ErrPasswordTooShort     = errors.New("master password must contain at least 12 characters")
 )
+
+func validNewPasswordLength(password string) bool {
+	return utf8.ValidString(password) && utf8.RuneCountInString(password) >= 12
+}
 
 // AEADAlgorithm describes a registered authenticated-encryption algorithm.
 // Implementations must return a fresh cipher.AEAD from New for each operation.
@@ -217,7 +222,7 @@ func (e *Engine) encrypt(masterPassword string, plaintext, recoveryKey []byte) (
 	if len(plaintext) > MaxPlaintextSize {
 		return nil, ErrInputTooLarge
 	}
-	if len(masterPassword) < 12 {
+	if !validNewPasswordLength(masterPassword) {
 		return nil, ErrPasswordTooShort
 	}
 	algorithm := e.algorithms[e.algorithmID]
@@ -306,6 +311,8 @@ func (e *Engine) Decrypt(masterPassword string, serialized []byte) ([]byte, erro
 	if len(serialized) > MaxContainerSize {
 		return nil, ErrInputTooLarge
 	}
+	// Legacy containers created before rune-count enforcement may use 6-11
+	// multi-byte UTF-8 characters (>=12 bytes); keep opening them readable.
 	if len(masterPassword) < 12 {
 		return nil, ErrPasswordTooShort
 	}
@@ -324,7 +331,7 @@ func (e *Engine) ChangeMasterPassword(serialized []byte, currentPassword, newPas
 	if e == nil {
 		return nil, ErrInvalidParameters
 	}
-	if len(newPassword) < 12 {
+	if !validNewPasswordLength(newPassword) {
 		return nil, ErrPasswordTooShort
 	}
 	opened, err := e.openContainer(currentPassword, serialized)

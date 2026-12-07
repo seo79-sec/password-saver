@@ -115,7 +115,7 @@ func (d *deviceWorkspace) close() {
 		d.adminCancel()
 	}
 	if d.session != nil {
-		d.session.SetAccess(false, false)
+		d.session.Close()
 	}
 	if d.store != nil {
 		d.store.Close()
@@ -299,10 +299,12 @@ func (a *App) PrepareV3Devices(password, code string) (DeviceMigrationPreview, e
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err = a.deviceAuthLocked(password, code); err != nil {
+		cleanupDeviceCandidate(c)
 		return DeviceMigrationPreview{}, err
 	}
 	token, err := newChallengeToken()
 	if err != nil {
+		cleanupDeviceCandidate(c)
 		return DeviceMigrationPreview{}, err
 	}
 	if a.deviceMigration != nil {
@@ -337,29 +339,43 @@ func (a *App) ConfirmV3Devices(token, password, code string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.deviceMigration != p {
+		_ = os.Remove(filepath.Join(p.candidate.profile, v3MarkerFile))
 		return ErrVaultSessionChanged
 	}
 	if err := a.deviceAuthLocked(password, code); err != nil {
+		_ = os.Remove(filepath.Join(p.candidate.profile, v3MarkerFile))
 		return err
 	}
 	dir := a.deviceDirLocked()
 	if err := os.Mkdir(dir, 0700); err != nil {
+		_ = os.Remove(filepath.Join(p.candidate.profile, v3MarkerFile))
 		return err
 	}
-	if err := secureStorageDirectory(dir); err != nil {
-		return err
+	var retErr error
+	committed := false
+	defer func() {
+		if !committed && !errors.Is(retErr, errVaultCommitUncertain) {
+			_ = os.RemoveAll(dir)
+			_ = os.Remove(filepath.Join(p.candidate.profile, v3MarkerFile))
+		}
+	}()
+	if retErr = secureStorageDirectory(dir); retErr != nil {
+		return retErr
 	}
 	for _, name := range []string{"replica.sqlite", v3MarkerFile, v3SourceFile} {
 		data, err := readV2File(filepath.Join(p.candidate.profile, name))
 		if err != nil {
+			retErr = err
 			return err
 		}
 		if err = writeFileAtomicNoReplaceChecked(filepath.Join(dir, name), data, func() error { return nil }); err != nil {
+			retErr = err
 			return err
 		}
 	}
 	initial, fp, keys, err := syncpair.NewSpace()
 	if err != nil {
+		retErr = err
 		return err
 	}
 	defer keys.Close()
@@ -369,9 +385,10 @@ func (a *App) ConfirmV3Devices(token, password, code string) error {
 	defer clear(controller)
 	d := &deviceWorkspace{dir: dir, meta: a.v2Session.crypto, config: deviceConfig{Version: 1, Role: "owner", ID: p.candidate.id, WrappedKey: p.candidate.wrappedKey, Fingerprint: fp, Initial: initial, Membership: initial, Seed: seed, Exchange: exchange, Controller: controller}}
 	// Use a separately owned crypto session after authenticating the new metadata.
-	if err = d.save(); err != nil {
-		return err
+	if retErr = d.save(); retErr != nil {
+		return retErr
 	}
+	committed = true
 	a.deviceMigration = nil
 	cleanupDeviceCandidate(p.candidate)
 	return a.openDevicesLocked(password)
@@ -492,15 +509,23 @@ func (d *deviceWorkspace) initializeExchange() error {
 	return d.store.CommitExchange(context.Background(), *d.config.Confirmed, v.Generation, nil, 0, 0)
 }
 func (d *deviceWorkspace) relayClient() (*syncrelay.Client, error) {
-	pool, err := x509.SystemCertPool()
-	if err != nil {
+	var pool *x509.CertPool
+	if d.config.CAPEM != "" {
+		// Pin exclusively to the operator-supplied CA instead of merging system roots.
 		pool = x509.NewCertPool()
-	}
-	if d.config.CAPEM != "" && !pool.AppendCertsFromPEM([]byte(d.config.CAPEM)) {
-		return nil, errors.New("Не удалось прочитать сертификат доверия TLS")
+		if !pool.AppendCertsFromPEM([]byte(d.config.CAPEM)) {
+			return nil, errors.New("Не удалось прочитать сертификат доверия TLS")
+		}
+	} else {
+		var err error
+		pool, err = x509.SystemCertPool()
+		if err != nil {
+			pool = x509.NewCertPool()
+		}
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	t.Proxy = nil
+	t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}
 	return syncrelay.NewClient(d.config.RelayURL, d.config.Token, &http.Client{Transport: t, Timeout: 15 * time.Second})
 }
 func (d *deviceWorkspace) restoreSession() error {
@@ -508,8 +533,12 @@ func (d *deviceWorkspace) restoreSession() error {
 	if e != nil {
 		return e
 	}
-	d.session, e = syncsession.NewStoredSession(context.Background(), d.store, *d.config.Confirmed, c)
+	next, e := syncsession.NewStoredSession(context.Background(), d.store, *d.config.Confirmed, c)
 	if e == nil {
+		if d.session != nil {
+			d.session.Close()
+		}
+		d.session = next
 		d.authID, e = newChallengeToken()
 		d.enabled = false
 		d.paused = false
@@ -753,13 +782,21 @@ func (a *App) PauseV3Exchange(sessionID string, paused bool) error {
 	if d != nil && !challengeMatches(d.authID, sessionID) {
 		return syncsession.ErrSessionChanged
 	}
-	if d == nil || d.session == nil {
+	if d == nil {
+		return errDeviceWorkspaceClosed
+	}
+	cancelledAdmin := false
+	if paused && d.adminCancel != nil {
+		d.adminCancel()
+		cancelledAdmin = true
+	}
+	if d.session == nil {
+		if cancelledAdmin {
+			return nil
+		}
 		return errDeviceWorkspaceClosed
 	}
 	d.paused = paused
-	if paused && d.adminCancel != nil {
-		d.adminCancel()
-	}
 	d.session.SetPaused(paused)
 	return nil
 }
@@ -822,6 +859,7 @@ func (a *App) DisconnectV3Exchange(sessionID string) error {
 		}
 	}
 	d.enabled = false
+	d.paused = false
 	d.closing = true
 	return d.session.Disconnect(context.Background())
 }

@@ -106,7 +106,11 @@ export function hasStorageBackup(status) {
 
 export function friendlyBackendError(error) {
   const message = String(error?.message ?? error ?? '').toLowerCase();
-  if (/relay returned http status 401/.test(message)) return 'Доступ к реле отклонён. Проверьте текущий токен и состав устройств; повторное подключение не подтверждено.';
+  if (/relay returned http status 401|relay unauthorized/.test(message)) return 'Доступ к реле отклонён. Проверьте текущий токен и состав устройств; повторное подключение не подтверждено.';
+  if (/exchange session is paused/.test(message)) return 'Обмен приостановлен. Снимите паузу и повторите действие.';
+  if (/сначала отключите обмен и экспортируйте рабочую копию v3/.test(message)) return 'Операция недоступна при активной рабочей копии v3. Сначала отключите обмен и экспортируйте копию через «Устройства».';
+  if (/двухфакторная аутентификация уже включена/.test(message)) return 'Двухфакторная аутентификация уже включена для этого хранилища.';
+  if (/сессия настройки 2fa не найдена или истекла/.test(message)) return 'Сессия настройки 2FA истекла. Сгенерируйте новый QR-код и повторите подтверждение.';
   if (/replica generation changed|exchange session changed|invalid replica reconnect confirmation/.test(message)) return 'Сверка устарела. Нажмите «Сверить с HTTPS-реле» снова и проверьте новый результат.';
   if (/relay log does not match|invalid relay response|x509|tls|certificate/.test(message)) return 'Не удалось проверить HTTPS-реле или полный префикс журнала. Проверьте доступ и повторите сверку.';
   if (/checkpoint differs from the verified relay prefix|снимок содержит правки сверх проверенного курсора/.test(message)) return 'Снимок содержит правки сверх проверенного курсора. Сначала завершите штатный обмен и повторите экспорт.';

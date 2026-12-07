@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"unicode/utf8"
 
 	cryptov2 "password-saver/crypto/v2"
 )
@@ -35,7 +36,7 @@ func (a *App) CreateV2Vault(masterPassword string) error {
 	if err != nil {
 		return err
 	}
-	if len(masterPassword) < 12 {
+	if !utf8.ValidString(masterPassword) || utf8.RuneCountInString(masterPassword) < 12 {
 		return cryptov2.ErrPasswordTooShort
 	}
 

@@ -47,6 +47,9 @@ func (a *App) BeginPhoneTransfer(host string) (PhoneTransferInvitation, error) {
 	if _, err := a.replicaKeySessionLocked(); err != nil {
 		return PhoneTransferInvitation{}, err
 	}
+	if a.deviceWorkspaceExistsLocked() {
+		return PhoneTransferInvitation{}, errDeviceRekey
+	}
 	allowed := host == "127.0.0.1"
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {

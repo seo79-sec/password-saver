@@ -3,6 +3,7 @@ package syncsession
 import (
 	"context"
 	"crypto/sha256"
+	"net/url"
 	"strings"
 
 	"password-saver/internal/replicastore"
@@ -20,6 +21,16 @@ type reconnectSourceID struct {
 	https *syncrelay.Client
 }
 
+func normalizedBindingOrigin(raw string) string {
+	trimmed := strings.TrimSuffix(raw, "/")
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil ||
+		parsed.Path != "" || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return trimmed
+	}
+	return parsed.Scheme + "://" + parsed.Host
+}
+
 func reconnectSource(source ReconnectLog, binding replicastore.ExchangeBinding) (reconnectSourceID, error) {
 	switch source := source.(type) {
 	case *syncrelay.Log:
@@ -27,7 +38,7 @@ func reconnectSource(source ReconnectLog, binding replicastore.ExchangeBinding) 
 			return reconnectSourceID{local: source}, nil
 		}
 	case *syncrelay.Client:
-		if source != nil && source.Origin() == strings.TrimSuffix(binding.RelayURL, "/") {
+		if source != nil && source.Origin() == normalizedBindingOrigin(binding.RelayURL) {
 			return reconnectSourceID{https: source}, nil
 		}
 	}

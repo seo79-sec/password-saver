@@ -7,30 +7,57 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"password-saver/internal/replicastore"
 	"password-saver/internal/syncpair"
+	"password-saver/internal/syncrelay"
 	"password-saver/internal/syncsession"
 	"time"
 )
 
 func (d *deviceWorkspace) recoverRemoval() error {
+	return d.finishRemoval(nil)
+}
+
+func (d *deviceWorkspace) finishRemoval(activated *replicastore.ExchangeContext) error {
 	active, err := d.store.ReadActivatedRemoval(context.Background())
 	if err != nil || active == nil {
+		if activated != nil {
+			clear(activated.EpochKey)
+			clear(activated.Checkpoint)
+		}
 		return err
 	}
 	if d.config.Confirmed.Binding != active.Previous {
+		if activated != nil {
+			clear(activated.EpochKey)
+			clear(activated.Checkpoint)
+		}
 		return nil
 	}
 	if d.config.NextToken == "" {
+		if activated != nil {
+			clear(activated.EpochKey)
+			clear(activated.Checkpoint)
+		}
 		return errors.New("Сохраните профиль: нет подготовленного доступа новой эпохи")
 	}
-	keys, err := syncpair.RestoreSpaceKeys(d.config.Seed, d.config.Exchange, d.config.Controller)
-	if err != nil {
-		return err
+	var next replicastore.ExchangeContext
+	if activated != nil {
+		next = *activated
+	} else {
+		keys, err := syncpair.RestoreSpaceKeys(d.config.Seed, d.config.Exchange, d.config.Controller)
+		if err != nil {
+			return err
+		}
+		defer keys.Close()
+		next, err = syncsession.ActivateRemoval(context.Background(), d.store, *d.config.Confirmed, active.PreviousMembership, d.config.Fingerprint, keys)
+		if err != nil {
+			return err
+		}
 	}
-	defer keys.Close()
-	next, err := syncsession.ActivateRemoval(context.Background(), d.store, *d.config.Confirmed, active.PreviousMembership, d.config.Fingerprint, keys)
-	if err != nil {
-		return err
+	if d.session != nil {
+		d.session.Close()
+		d.session = nil
 	}
 	clear(d.config.Confirmed.EpochKey)
 	clear(d.config.Confirmed.Checkpoint)
@@ -42,9 +69,9 @@ func (d *deviceWorkspace) recoverRemoval() error {
 	return d.save()
 }
 
-func (a *App) RevokeV3Device(sessionID, id string) error {
+func (a *App) RevokeV3Device(sessionID, password, code, id string) error {
 	a.mu.Lock()
-	if _, err := a.replicaKeySessionLocked(); err != nil {
+	if err := a.deviceAuthLocked(password, code); err != nil {
 		a.mu.Unlock()
 		return err
 	}
@@ -64,6 +91,7 @@ func (a *App) RevokeV3Device(sessionID, id string) error {
 	}
 	var removed [16]byte
 	copy(removed[:], b)
+	canonicalID := hex.EncodeToString(removed[:])
 	keys, err := syncpair.RestoreSpaceKeys(d.config.Seed, d.config.Exchange, d.config.Controller)
 	if err != nil {
 		a.mu.Unlock()
@@ -109,6 +137,7 @@ func (a *App) RevokeV3Device(sessionID, id string) error {
 		d.config.NextToken = base64.RawURLEncoding.EncodeToString(raw[:])
 		clear(raw[:])
 		if err = d.save(); err != nil {
+			d.config.NextToken = ""
 			a.mu.Unlock()
 			return err
 		}
@@ -137,9 +166,15 @@ func (a *App) RevokeV3Device(sessionID, id string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	d.adminCancel = cancel
 	a.mu.Unlock()
-	err = oldClient.Revoke(ctx, id, transition, nextHash)
-	if err != nil {
-		err = nextClient.Revoke(ctx, id, transition, nextHash)
+	err = oldClient.Revoke(ctx, canonicalID, transition, nextHash)
+	if errors.Is(err, syncrelay.ErrUnauthorized) {
+		err = nextClient.Revoke(ctx, canonicalID, transition, nextHash)
+	} else if errors.Is(err, syncrelay.ErrRelayInterrupted) {
+		if retryErr := nextClient.Revoke(ctx, canonicalID, transition, nextHash); retryErr == nil {
+			err = nil
+		} else if !errors.Is(retryErr, syncrelay.ErrUnauthorized) {
+			err = retryErr
+		}
 	}
 	cancel()
 	a.mu.Lock()
@@ -151,10 +186,11 @@ func (a *App) RevokeV3Device(sessionID, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err = syncsession.ActivateRemoval(context.Background(), d.store, *d.config.Confirmed, d.config.Membership, d.config.Fingerprint, keys); err != nil {
+	next, err := syncsession.ActivateRemoval(context.Background(), d.store, *d.config.Confirmed, d.config.Membership, d.config.Fingerprint, keys)
+	if err != nil {
 		return err
 	}
-	if err = d.recoverRemoval(); err != nil {
+	if err = d.finishRemoval(&next); err != nil {
 		a.logoutLocked()
 		return err
 	}

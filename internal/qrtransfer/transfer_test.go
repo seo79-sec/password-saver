@@ -227,3 +227,17 @@ func TestInvitationAndCancellation(t *testing.T) {
 		t.Fatal("cancelled session delivered snapshot")
 	}
 }
+
+func TestInvitationClockSkewAndExactHostBind(t *testing.T) {
+	s, _ := fixture(t)
+	now := time.Unix(s.Invitation().Expires, 0).Add(-Lifetime)
+	if _, err := ParseInvitation(s.Invitation().Encode(), now.Add(-MaxClockSkew)); err != nil {
+		t.Fatalf("invitation within clock skew rejected: %v", err)
+	}
+	if _, err := ParseInvitation(s.Invitation().Encode(), now.Add(-MaxClockSkew-time.Second)); err == nil {
+		t.Fatal("invitation beyond clock skew accepted")
+	}
+	if _, err := ParseInvitation(s.Invitation().Encode(), time.Unix(s.Invitation().Expires, 0)); err == nil {
+		t.Fatal("expired invitation accepted")
+	}
+}

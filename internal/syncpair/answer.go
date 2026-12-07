@@ -13,7 +13,8 @@ import (
 const (
 	answerVersion         = 1
 	maxCheckpointSize     = 8 << 20
-	maxAnswerSize         = maxCheckpointSize + (4 << 10)
+	MaxAnswerSize         = maxCheckpointSize + (4 << 10)
+	maxAnswerSize         = MaxAnswerSize
 	answerHPKEDomain      = "PasswordSaver/sync/pair/answer/hpke/v1"
 	answerSignatureDomain = "PasswordSaver/sync/pair/answer/sign/v1"
 )

@@ -21,6 +21,8 @@ const (
 var (
 	ErrRelayResponseTooLarge = errors.New("relay response exceeds size limit")
 	ErrInvalidRelayResponse  = errors.New("invalid relay response")
+	ErrUnauthorized          = errors.New("relay unauthorized")
+	ErrRelayInterrupted      = errors.New("relay retirement interrupted; retry the same removal")
 )
 
 // Client sends and receives opaque envelopes for one relay space.
@@ -52,9 +54,12 @@ func (c *Client) Revoke(ctx context.Context, device string, transition, nextHash
 	r.Header.Set("Content-Type", "application/json")
 	response, err := c.transport.Do(r)
 	if err != nil {
-		return errors.New("relay retirement interrupted; retry the same removal")
+		return ErrRelayInterrupted
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("%w: relay retirement returned HTTP %d; retry or check owner access", ErrUnauthorized, response.StatusCode)
+	}
 	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("relay retirement returned HTTP %d; retry or check owner access", response.StatusCode)
 	}
@@ -71,6 +76,7 @@ func NewClient(origin, token string, httpClient *http.Client) (*Client, error) {
 		return nil, errors.New("relay URL must be an HTTPS origin")
 	}
 	var rawToken [32]byte
+	defer clear(rawToken[:])
 	if len(token) != relayTokenEncoding.EncodedLen(len(rawToken)) {
 		return nil, errors.New("invalid relay bearer token")
 	}

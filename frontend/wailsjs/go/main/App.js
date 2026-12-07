@@ -306,8 +306,8 @@ export function ReviewV3Reconnect(arg1) {
   return window['go']['main']['App']['ReviewV3Reconnect'](arg1);
 }
 
-export function RevokeV3Device(arg1, arg2) {
-  return window['go']['main']['App']['RevokeV3Device'](arg1, arg2);
+export function RevokeV3Device(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['RevokeV3Device'](arg1, arg2, arg3, arg4);
 }
 
 export function RunV3Exchange(arg1) {

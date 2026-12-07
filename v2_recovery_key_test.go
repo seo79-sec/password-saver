@@ -220,8 +220,11 @@ func TestRecoveryKeyBackupRepairsOnlyExplicitlyAndPreservesDamage(t *testing.T) 
 func TestRecoveryKeyBackupUsesTheExplicitlySelectedSnapshotsTOTP(t *testing.T) {
 	app, engine, original := passwordChangeFixture(t, false)
 	key := createTestRecoveryKey(t, app, "")
-	secret := "KRUGS4ZANFZSAYJA"
-	if err := app.ConfirmAndEnable2FA(secret, currentCode(t, secret)); err != nil {
+	setup, err := app.Generate2FA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ConfirmAndEnable2FA(setup.Secret, currentCode(t, setup.Secret)); err != nil {
 		t.Fatal(err)
 	}
 	app.Logout()

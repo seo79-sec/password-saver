@@ -86,6 +86,10 @@ func (a *App) SelectExternalV2Import(forImport bool) (ExternalImportSelection, e
 		a.mu.Unlock()
 		return ExternalImportSelection{}, err
 	}
+	if forImport && a.deviceWorkspaceExistsLocked() {
+		a.mu.Unlock()
+		return ExternalImportSelection{}, errDeviceRekey
+	}
 	if a.backupDialogOpen || a.pendingExternalImport.token != "" {
 		a.mu.Unlock()
 		return ExternalImportSelection{}, errors.New("закройте текущую операцию с копией")
@@ -104,6 +108,9 @@ func (a *App) SelectExternalV2Import(forImport bool) (ExternalImportSelection, e
 	a.backupDialogOpen = false
 	if err := a.requireExternalImportSessionLocked(); err != nil || a.v2Session != session {
 		return ExternalImportSelection{}, errExternalImportLocked
+	}
+	if forImport && a.deviceWorkspaceExistsLocked() {
+		return ExternalImportSelection{}, errDeviceRekey
 	}
 	if dialogErr != nil || path == "" {
 		return ExternalImportSelection{}, dialogErr
@@ -137,6 +144,9 @@ func (a *App) CheckSelectedExternalV2Backup(token, password, code string) (Exter
 	a.clearExternalImportLocked()
 	if !time.Now().Before(selected.expires) {
 		return ExternalImportReview{}, errExternalImportExpired
+	}
+	if selected.forImport && a.deviceWorkspaceExistsLocked() {
+		return ExternalImportReview{}, errDeviceRekey
 	}
 	if err := a.checkTOTPAttemptsLocked(); err != nil {
 		return ExternalImportReview{}, err
@@ -212,6 +222,9 @@ func (a *App) ConfirmExternalV2Import(token string, choices []ExternalImportChoi
 	defer a.mu.Unlock()
 	if err := a.requireExternalImportSessionLocked(); err != nil {
 		return 0, err
+	}
+	if a.deviceWorkspaceExistsLocked() {
+		return 0, errDeviceRekey
 	}
 	pending := a.pendingExternalImport
 	if pending.session != a.v2Session || pending.sourceInfo == nil || !challengeMatches(pending.token, token) {

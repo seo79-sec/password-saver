@@ -160,8 +160,11 @@ func ParseRequest(wire []byte, now time.Time) (Request, [sha256.Size]byte, error
 	if h.Version != requestVersion || h.RequestID == [16]byte{} || h.DeviceID == [16]byte{} {
 		return Request{}, [sha256.Size]byte{}, errors.New("invalid pairing request version or IDs")
 	}
+	// Tolerate modest cross-device clock skew on IssuedAt while keeping exact
+	// request lifetime (10 minutes) and strict expiration.
+	const maxRequestClockSkewSeconds = 60
 	if h.IssuedAt < 0 || h.ExpiresAt <= h.IssuedAt || h.ExpiresAt-h.IssuedAt != requestLifetimeSeconds ||
-		now.Unix() < h.IssuedAt || now.Unix() >= h.ExpiresAt {
+		now.Unix()+maxRequestClockSkewSeconds < h.IssuedAt || now.Unix() >= h.ExpiresAt {
 		return Request{}, [sha256.Size]byte{}, errors.New("pairing request is outside its validity interval")
 	}
 	message, err := requestSignatureInput(h)
