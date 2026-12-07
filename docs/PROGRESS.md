@@ -1,3 +1,19 @@
+## 3.0 — исследование и прототип восстановления с аутентификатором (`authenticator-recovery-research`), 2026-12-07
+
+Ветка `authenticator-recovery-research` начата от актуального `origin/main` `ddb394e`.
+
+- **Отчёт о совместимости и архитектуре ([AUTHENTICATOR_RECOVERY_RESEARCH.md](AUTHENTICATOR_RECOVERY_RESEARCH.md)):**
+  - Проанализированы платформы и типы аутентификаторов: WebAuthn PRF (`hmac-secret`) через Win32 `webauthn.dll` для внешних FIDO2 CTAP2.1 ключей (YubiKey 5 fw ≥ 5.2, Nitrokey 3, Solo2, Token2, Feitian) и для Windows Hello на Windows 11 24H2/25H2/26H2 с обновлениями 2026 года (API v8/v9), Windows TPM 2.0 CNG (`Microsoft Platform Crypto Provider`), API без ключевого материала (`Microsoft Passport KSP`, `UserConsentVerifier`, WebAuthn без PRF) и резервный вариант с Android-компаньоном (Android Keystore `BiometricPrompt.CryptoObject` + `unlockedDeviceRequired`, протокол подтверждения по QR/LAN и анализ потери/кражи телефона).
+  - Проверена совместимость с активной v3-копией (`v3_replica_key.go`, `v3_devices.go`): из-за шифрования `workspace.v2.enc` мастер-паролем и обёртки `WrappedKey` на v2-DEK первая версия интеграции ограничена локальным v2 (с сохранением `errDeviceRekey` для v3 до отдельного редизайна иерархии ключей v3).
+- **Прототип Этапа 1 (`internal/authrecovery`, `cmd/auth-recovery-probe`):**
+  - `wrapper.go`: версионированная обёртка (`passwordsaver-auth-recovery`, v1) с AES-256-GCM AAD привязкой к `profileID`, `method`, `authenticatorID`, `credentialID` и солям; совместимость с `crypto/v2` без хранения мастер-пароля, TOTP или сырого вывода PRF; явный запрет использования 6-значного TOTP в качестве ключевого материала.
+  - `webauthn_windows.go` (точный ABI `10.0.26100.0\um\webauthn.h` API v6–v9): неинтерактивная диагностика (`ProbeWebAuthn`), регистрация (`RegisterWebAuthnPRF`, `bEnablePrf=TRUE`, `pPRFGlobalEval`, `UV=REQUIRED`) и проверка (`AssertWebAuthnPRF`, `pHmacSecretSaltValues`, проверка флага UV).
+  - `tpm_windows.go` и CLI `cmd/auth-recovery-probe`: межпроцессный прототип на физическом AMD TPM 2.0 (`register` → выход → `open` в новом процессе → `revoke` → отказ), с честной фиксацией ограничений модели угроз (нет аппаратной UV по умолчанию).
+- **Фактический статус и гейт Этапа 2:**
+  - На физическом Windows 11 Pro `26H2` (`Build 26300`, `webauthn.dll 10.0.26100.9278` API v9, AMD fTPM 2.0 `6.33.0.6`, Windows Hello `08987058-cadc-4b81-b6e1-30de50dcbe96`) подтверждены `API v9`, `UVPA = true`, `extension:prf = true`, отказ `Microsoft Passport KSP` на создание RSA-ключа (`0x80090027`) и полный 4-процессный цикл TPM 2.0 (`TestPhysicalWindowsWebAuthnProbeAndCrossProcessTPMPrototype`).
+  - Интеграция Этапа 2 (изменение продуктового контейнера `crypto/v2` и `RecoveryKeyDialog.svelte`) намеренно вынесена в отдельный следующий PR после живого прохождения человеком системного диалога Windows Hello PIN / касания FIDO2 в `cmd/auth-recovery-probe webauthn-prf register/open`.
+- **Проверки:** `go vet ./...` — PASS; `go test -race ./internal/authrecovery ./cmd/auth-recovery-probe ./crypto/v2` — PASS; регрессия Шамира, одиночного ключа и TOTP (`go test -race . -run 'TestRecovery|TestV2Recovery|TestTOTP'`) — PASS.
+
 ## 3.0 — подсказка к мастер-паролю (`master-password-hint`), 2026-12-07
 
 Ветка `master-password-hint` начата от актуального `origin/main` `b44f387` (после слияния PR #79 и PR #80).
