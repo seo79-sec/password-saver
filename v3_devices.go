@@ -103,9 +103,14 @@ type deviceWorkspace struct {
 	enabled, paused bool
 	request         []byte
 	adminCancel     context.CancelFunc
+	reconnect       *deviceReconnect
 }
 
 func (d *deviceWorkspace) close() {
+	if d.reconnect != nil {
+		clear(d.reconnect.point.Wire)
+		d.reconnect = nil
+	}
 	if d.adminCancel != nil {
 		d.adminCancel()
 	}

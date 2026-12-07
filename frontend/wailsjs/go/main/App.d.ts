@@ -87,6 +87,8 @@ export function ExportV3AndReturnLocal(arg1:string,arg2:string):Promise<string>;
 
 export function ExportV3LocalBackup():Promise<string>;
 
+export function ExportV3ReconnectCheckpoint(arg1:string,arg2:string,arg3:string):Promise<string>;
+
 export function Generate2FA():Promise<main.TOTPSetup>;
 
 export function GetAccounts():Promise<Array<main.Account>>;
@@ -96,6 +98,8 @@ export function GetDevicesStatus():Promise<main.DevicesStatus>;
 export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
 
 export function GetVaultStatus():Promise<main.VaultPublicStatus>;
+
+export function ImportV3ReconnectCheckpoint(arg1:string):Promise<main.DeviceReconnectPreview>;
 
 export function IsLocked():Promise<boolean>;
 

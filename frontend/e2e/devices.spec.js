@@ -2,6 +2,52 @@ import {test,expect} from '@playwright/test';
 import {installBridge,unlock} from './bridge.js';
 const ready={state:'ready',sessionID:'synthetic-desktop-session',fingerprint:'b'.repeat(64),deviceID:'1'.repeat(32),relayURL:'https://localhost:8443',queue:2,pending:0,cursor:4,generation:31,enabled:false,paused:false,peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],canRevoke:true,conflicts:[]};
 const calls=(page,name)=>page.evaluate(name=>window.mock.calls.filter(c=>c.name===name),name);
+
+test('checkpoint export requires opt-in and reports ahead snapshot without running exchange',async({page})=>{
+ await devices(page,{devices:ready});
+ const exportPoint=page.getByRole('button',{name:'Экспортировать подписанную контрольную точку',exact:true});
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await expect(exportPoint).toBeDisabled();
+ await page.getByLabel('Разрешаю обмен с этим реле в текущей разблокированной сессии').check();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.evaluate(()=>window.mock.errors={ExportV3ReconnectCheckpoint:'Снимок содержит правки сверх проверенного курсора. Сначала завершите штатный обмен и повторите экспорт'});
+ await exportPoint.click();await expect(page.getByRole('alert')).toContainText('Сначала завершите штатный обмен');
+ expect((await calls(page,'ExportV3ReconnectCheckpoint'))[0].args).toEqual(['synthetic-desktop-session','Synthetic-master!42','']);
+ expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+ await page.evaluate(()=>window.mock.errors={});
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await exportPoint.click();await expect(page.getByRole('status')).toContainText('reconnect-checkpoint.cbor');
+ expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+});
+
+test('offline checkpoint import shows signed cursor without applying or reconnecting',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'}});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ await expect(page.getByRole('status')).toContainText('Подпись проверена. Курсор: 9. Снимки различаются.');
+ await expect(page.getByRole('status')).toContainText('Локальных отправок: 2');
+ expect((await calls(page,'ImportV3ReconnectCheckpoint'))[0].args).toEqual(['synthetic-desktop-session']);
+ expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+ expect(await calls(page,'SetV3ExchangeEnabled')).toHaveLength(0);
+ await expect(page.getByRole('heading',{name:'Обмен отключён',exact:true})).toBeVisible();
+});
+
+test('cancelled checkpoint dialog does not report a verified signature',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'},cancelReconnectImport:true});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true})).toBeEnabled();
+ await expect(page.getByText('Подпись проверена.',{exact:false})).toHaveCount(0);
+ expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+});
+
+test('late checkpoint verification cannot appear after lock',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'},delayReconnectImport:true});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>typeof window.mock.resolveReconnectImport)).toBe('function');
+ await page.getByRole('button',{name:'Заблокировать',exact:true}).click();
+ await page.evaluate(()=>window.mock.resolveReconnectImport({cursor:9,checkpointSHA256:'c'.repeat(64),comparison:'match',unsent:0,pending:0}));
+ await expect(page.getByText('Подпись проверена.',{exact:false})).toHaveCount(0);
+ expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+});
 async function devices(page,options={}){await installBridge(page,options);await page.goto('/');await unlock(page);await page.getByRole('navigation').getByRole('button',{name:'Устройства',exact:true}).click();await expect(page.getByRole('button',{name:'Обновить состояние'})).toBeEnabled();}
 
 test('exchange is explicit and pause never starts a run',async({page})=>{

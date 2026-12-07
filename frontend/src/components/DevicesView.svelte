@@ -2,13 +2,15 @@
  import {onMount,onDestroy,createEventDispatcher} from 'svelte';
  import {GetDevicesStatus,PrepareV3Devices,ConfirmV3Devices,CancelV3DevicesPreparation,OpenV3Devices,BeginV3DeviceRequest,SaveV3DeviceRequest,ReviewV3DeviceRequest,IssueV3DeviceAnswer,AcceptV3DeviceAnswer,ConfigureV3Relay,SetV3ExchangeEnabled,RunV3Exchange,PauseV3Exchange,DisconnectV3Exchange,ResolveV3Conflict,RevokeV3Device,ExportV3AndReturnLocal,ExportV3LocalBackup,UpdateV3RelayAccess,CancelV3DeviceSetup,ReadV3ConflictVersion} from '../../wailsjs/go/main/App.js';
  import {friendlyBackendError} from '../security.js';
+ import {ExportV3ReconnectCheckpoint,ImportV3ReconnectCheckpoint} from '../../wailsjs/go/main/App.js';
  const dispatch=createEventDispatcher();
  let state={state:'loading',peers:[],conflicts:[]},error='',message='',busy=false,alive=true;
  let password='',code='',fingerprint='',relay='https://localhost:8443',token='',ca='';
  let inspected=null,showVariantPassword=false;
+ let reconnectReview=null;
  let preview=null,migrationChecked=false,fingerprintChecked=false,disconnectChecked=false,revokeChecked=false,cancelChecked=false;
  const labels={'local-v2':'Локальное хранилище v2',closed:'Рабочая копия закрыта',owner:'Подключение: владелец',recipient:'Подключение: второе устройство',ready:'Обмен настроен',disconnected:'Обмен отключён','disconnect-pending':'Завершите отключение','removal-pending':'Завершите отзыв','local-v2-copy':'Локальная копия v2'};
- async function refresh(){const next=await GetDevicesStatus();if(alive){if(next.generation!==state.generation){if(inspected)inspected.password='';inspected=null;showVariantPassword=false;}state=next;}}
+ async function refresh(){const next=await GetDevicesStatus();if(alive){if(next.generation!==state.generation||next.sessionID!==state.sessionID){if(inspected)inspected.password='';inspected=null;showVariantPassword=false;reconnectReview=null;}state=next;}}
  async function inspect(record,version){await action(async()=>{const value=await ReadV3ConflictVersion(record,version,state.generation);if(alive){if(inspected)inspected.password='';inspected=value;showVariantPassword=false;}});}
  async function action(fn,done=''){
   if(busy)return;busy=true;error='';message='';
@@ -69,6 +71,8 @@
   {#if state.state==='ready'}
    <label class="check"><input type="checkbox" checked={state.enabled} disabled={busy} on:change={e=>{const enabled=e.currentTarget.checked;action(()=>SetV3ExchangeEnabled(state.sessionID,enabled));}}/>Разрешаю обмен с этим реле в текущей разблокированной сессии</label>
    <div class="button-row"><button class="primary-button" disabled={busy||!state.enabled||state.paused} on:click={()=>action(()=>RunV3Exchange(state.sessionID),'Один цикл завершён. Очередь и курсор перечитаны из SQLite.')}>Выполнить обмен</button><button class="secondary-button" on:click={pause}>{state.paused?'Снять паузу':'Приостановить обмен'}</button></div>
+   <h3>Контрольная точка для отключённого устройства</h3><p>Экспорт сверит снимок с журналом реле до текущего курсора. Файл зашифрован и подписан ключом этого устройства. При новых локальных правках сначала завершите обмен.</p>
+   <button class="secondary-button" disabled={busy||!password||!state.enabled||state.paused||state.pending>0} on:click={()=>action(()=>ExportV3ReconnectCheckpoint(state.sessionID,password,code))}>Экспортировать подписанную контрольную точку</button>
    <details><summary>Исправить доступ или доверие TLS для этого реле</summary><p>Адрес и журнал сохраняются. Сетевой проверки нет; потребуется новое согласие на обмен.</p><label>Новый токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={token}/></label><label>Доверенный CA (PEM)<textarea rows="3" bind:value={ca}/></label><button class="secondary-button" disabled={busy||!password||!token} on:click={()=>action(()=>UpdateV3RelayAccess(password,code,token,ca),'Доступ обновлён. Разрешите и запустите обмен отдельно.')}>Обновить доступ к реле</button></details>
    <label class="check"><input type="checkbox" bind:checked={disconnectChecked}/>Хочу отключить обмен с сохранением записей и очереди</label><button class="secondary-button" disabled={busy||!disconnectChecked||state.conflicts?.length>0} on:click={()=>action(()=>DisconnectV3Exchange(state.sessionID),'Обмен отключён. Сохранённая очередь не отправляется.')}>Отключить обмен</button>
   {:else if state.state==='disconnect-pending'}
@@ -76,7 +80,10 @@
   {:else if state.state==='removal-pending'}
    <p>Отзыв сохранён, обмен и локальные правки приостановлены. Восстановите сеть и повторите отзыв того же устройства ниже. После потери ответа доступ на реле уже мог быть отозван.</p>
   {:else}
-   <p>В этом кандидате повторное подключение с очередью ещё недоступно. Сохраните экспорт v2 или дождитесь обновления. Очередь не отправляется автоматически.</p>
+   <h3>Сверка с подключённым устройством</h3><p>Выберите подписанную контрольную точку. Проверка выполняется по уже доверенному составу устройств без обращения к реле. Импорт только готовит сверку; применение и повторное подключение выполняются отдельно.</p>
+   <button class="secondary-button" disabled={busy} on:click={()=>action(async()=>{const value=await ImportV3ReconnectCheckpoint(state.sessionID);if(alive&&value?.checkpointSHA256)reconnectReview=value;})}>Проверить файл контрольной точки</button>
+   {#if reconnectReview}<div role="status"><p>Подпись проверена. Курсор: {reconnectReview.cursor}. {reconnectReview.comparison==='match'?'Снимки совпадают.':reconnectReview.comparison==='mismatch'?'Снимки различаются.':'Сверка отложена: есть неразрешённые зависимости.'}</p><p>Локальных отправок: {reconnectReview.unsent}; ожидающих изменений: {reconnectReview.pending}.</p><p class="fingerprint">SHA-256: {reconnectReview.checkpointSHA256}</p></div>{/if}
+   <p>Для локального продолжения доступен экспорт v2. Интерфейс применения и возобновления очереди будет подключён отдельно.</p>
    <button class="primary-button" disabled={busy||!password||state.conflicts?.length>0} on:click={()=>action(()=>ExportV3AndReturnLocal(password,code),'Проверенный экспорт сохранён. Открыта локальная копия v2 без сетевой сессии.')}>Экспортировать v2 и продолжить локально</button>
   {/if}
   {#if state.conflicts?.length}<h3>Конфликты ({state.conflicts.length})</h3><p>Выбор учитывает все версии, включая удаление. До решения конфликт не попадает в обычный список или экспорт.</p>{#each state.conflicts as conflict}<fieldset disabled={busy||state.state!=='ready'}><legend>Запись {conflict.recordID}</legend>{#each conflict.versions as v}<div class="conflict"><span>{v.deleted?'Удалено':v.title} {v.login||''}</span><small class="fingerprint">{v.id}</small>{#if !v.deleted}<button class="secondary-button" on:click={()=>inspect(conflict.recordID,v.id)}>Посмотреть вариант</button>{/if}<button class="secondary-button" on:click={()=>action(()=>ResolveV3Conflict(conflict.recordID,v.id,state.generation),'Решение сохранено в очереди; запустите обмен отдельно.')}>Оставить {v.deleted?'удаление':'этот вариант'}</button></div>{/each}</fieldset>{/each}{/if}

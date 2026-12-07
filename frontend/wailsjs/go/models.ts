@@ -102,6 +102,26 @@ export namespace main {
 	        this.owner = source["owner"];
 	    }
 	}
+	export class DeviceReconnectPreview {
+	    cursor: number;
+	    checkpointSHA256: string;
+	    comparison: string;
+	    unsent: number;
+	    pending: number;
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceReconnectPreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cursor = source["cursor"];
+	        this.checkpointSHA256 = source["checkpointSHA256"];
+	        this.comparison = source["comparison"];
+	        this.unsent = source["unsent"];
+	        this.pending = source["pending"];
+	    }
+	}
 
 	export class DevicesStatus {
 	    sessionID: string;

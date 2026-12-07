@@ -106,6 +106,8 @@ export function hasStorageBackup(status) {
 
 export function friendlyBackendError(error) {
   const message = String(error?.message ?? error ?? '').toLowerCase();
+  if (/checkpoint differs from the verified relay prefix|снимок содержит правки сверх проверенного курсора/.test(message)) return 'Снимок содержит правки сверх проверенного курсора. Сначала завершите штатный обмен и повторите экспорт.';
+  if (/invalid reconnect checkpoint/.test(message)) return 'Контрольная точка не прошла проверку подписи или текущего состава устройств. Выберите новый файл с доверенного подключённого устройства.';
   if (/выбранная копия уже совпадает/.test(message)) return 'Эта копия уже совпадает с основным хранилищем.';
   if (/target file already exists|уже существует|file exists/.test(message)) return 'Файл уже существует. Выберите новое имя; существующая копия не перезаписывается.';
   if (/результат восстановления не подтверждён/.test(message)) return 'Результат восстановления не подтверждён. Проверьте основной файл и резервную копию перед повторной попыткой.';

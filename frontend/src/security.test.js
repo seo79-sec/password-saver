@@ -109,6 +109,9 @@ test('backend errors are rendered as safe actionable messages', () => {
   assert.match(friendlyBackendError('master password must be at least 12 characters'), /12 символов/);
   assert.match(friendlyBackendError('different vault files exist in both locations'), /ничего не перезаписало/);
   assert.doesNotMatch(friendlyBackendError('unexpected secret-bearing error'), /unexpected secret-bearing error/);
+  assert.match(friendlyBackendError('checkpoint differs from the verified relay prefix; complete normal exchange before exporting'), /Сначала завершите штатный обмен/);
+  assert.match(friendlyBackendError('Снимок содержит правки сверх проверенного курсора. Сначала завершите штатный обмен и повторите экспорт'), /Сначала завершите штатный обмен/);
+  assert.match(friendlyBackendError('invalid reconnect checkpoint: invalid reconnect checkpoint signature'), /не прошла проверку подписи/);
 });
 
 test('password visibility is hidden initially and toggles per record', () => {

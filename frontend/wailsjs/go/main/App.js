@@ -170,6 +170,10 @@ export function ExportV3LocalBackup() {
   return window['go']['main']['App']['ExportV3LocalBackup']();
 }
 
+export function ExportV3ReconnectCheckpoint(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ExportV3ReconnectCheckpoint'](arg1, arg2, arg3);
+}
+
 export function Generate2FA() {
   return window['go']['main']['App']['Generate2FA']();
 }
@@ -188,6 +192,10 @@ export function GetStorageLocationStatus() {
 
 export function GetVaultStatus() {
   return window['go']['main']['App']['GetVaultStatus']();
+}
+
+export function ImportV3ReconnectCheckpoint(arg1) {
+  return window['go']['main']['App']['ImportV3ReconnectCheckpoint'](arg1);
 }
 
 export function IsLocked() {
