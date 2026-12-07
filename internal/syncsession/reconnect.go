@@ -22,7 +22,9 @@ var (
 	ErrReconnectCheckpoint = errors.New("invalid reconnect checkpoint")
 )
 
-// ReconnectCheckpoint carries checkpoint bytes and metadata authenticated by the caller.
+// ReconnectCheckpoint carries authenticated checkpoint bytes and metadata.
+// Use ImportReconnectCheckpoint for files received from another device;
+// other callers must authenticate these fields before entering the reconnect flow.
 type ReconnectCheckpoint struct {
 	SpaceID        [16]byte
 	Epoch          uint64

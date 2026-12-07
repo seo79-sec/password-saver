@@ -30,6 +30,8 @@ export async function installBridge(page, options = {}) {
       RevokeV3Device: async()=>{state.devices.peers=state.devices.peers.filter(p=>p.owner);state.devices.enabled=false;state.devices.canRevoke=false;},
       ExportV3AndReturnLocal: async()=>{state.devices.state='local-v2-copy';return 'C:\\Synthetic\\verified-v3.v2.enc';},
       ExportV3LocalBackup: async()=> 'C:\\Synthetic\\local-v2.enc',
+      ExportV3ReconnectCheckpoint: async()=> 'reconnect-checkpoint.cbor',
+      ImportV3ReconnectCheckpoint: async()=>options.cancelReconnectImport?({cursor:0,checkpointSHA256:'',comparison:'',unsent:0,pending:0}):options.delayReconnectImport?later('resolveReconnectImport'):({cursor:9,checkpointSHA256:'c'.repeat(64),comparison:'mismatch',unsent:2,pending:0}),
       UpdateV3RelayAccess: async()=>{state.devices.enabled=false;},
       CancelV3DeviceSetup: async()=>{state.devices={state:'local-v2',peers:[],conflicts:[]};},
       PhoneTransferAddresses: async()=>['192.168.0.106'],
