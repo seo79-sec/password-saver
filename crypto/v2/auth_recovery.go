@@ -36,29 +36,31 @@ var (
 // vault profile and a registered WebAuthn PRF authenticator. It coexists with
 // RecoverySlot (PSRK1 / Shamir PSRS1) inside Container rev 4.
 type AuthRecoverySlot struct {
-	Version         uint16 `json:"version"`
-	Method          string `json:"method"`
-	ProfileID       string `json:"profileID"`
-	AuthenticatorID string `json:"authenticatorID,omitempty"`
-	CredentialID    string `json:"credentialID"`
-	Label           string `json:"label,omitempty"`
-	PRFSalt         string `json:"prfSalt"`
-	Salt            string `json:"salt"`
-	Nonce           string `json:"nonce"`
-	WrappedDEK      string `json:"wrappedDEK"`
+	Version            uint16 `json:"version"`
+	Method             string `json:"method"`
+	ProfileID          string `json:"profileID"`
+	AuthenticatorID    string `json:"authenticatorID,omitempty"`
+	CredentialID       string `json:"credentialID"`
+	Label              string `json:"label,omitempty"`
+	PRFSalt            string `json:"prfSalt"`
+	Salt               string `json:"salt"`
+	Nonce              string `json:"nonce"`
+	WrappedDEK         string `json:"wrappedDEK"`
+	WindowsHelloDevice string `json:"windowsHelloDevice,omitempty"`
 }
 
 // AuthRecoveryInput carries the authenticator metadata and transient 32-byte
 // PRF output required to wrap the vault DEK into an AuthRecoverySlot.
 // Callers must wipe PRFOutput immediately after SetAuthRecoverySlot returns.
 type AuthRecoveryInput struct {
-	Method          string
-	ProfileID       string
-	AuthenticatorID string
-	CredentialID    []byte
-	Label           string
-	PRFSalt         []byte
-	PRFOutput       []byte
+	Method             string
+	ProfileID          string
+	AuthenticatorID    string
+	CredentialID       []byte
+	Label              string
+	PRFSalt            []byte
+	PRFOutput          []byte
+	WindowsHelloDevice string
 }
 
 // InspectAuthRecoverySlot validates a serialized v2 container and returns a
@@ -295,45 +297,66 @@ func (e *Engine) RemoveAuthRecoverySlot(serialized []byte, masterPassword string
 // DecryptWithAuthRecovery opens a rev 4 container using the 32-byte PRF output
 // from the registered authenticator and verifies binding to expectedProfileID.
 func (e *Engine) DecryptWithAuthRecovery(prfOutput []byte, expectedProfileID string, serialized []byte) ([]byte, error) {
+	opened, err := e.openWithAuthRecovery(prfOutput, expectedProfileID, serialized, "")
+	if err != nil {
+		return nil, err
+	}
+	wipe(opened.dek)
+	return opened.plaintext, nil
+}
+
+// UnlockWithWindowsHello uses the same opaque DEK session as password login.
+func (e *Engine) UnlockWithWindowsHello(prfOutput []byte, expectedProfileID, device string, serialized []byte) (*Session, []byte, error) {
+	if !validLowerHex(device, 64) {
+		return nil, nil, ErrAuthRecoveryInvalid
+	}
+	opened, err := e.openWithAuthRecovery(prfOutput, expectedProfileID, serialized, device)
+	if err != nil {
+		return nil, nil, err
+	}
+	return e.sessionFromOpened(opened)
+}
+
+func (e *Engine) openWithAuthRecovery(prfOutput []byte, expectedProfileID string, serialized []byte, loginDevice string) (openedContainer, error) {
 	if e == nil {
-		return nil, ErrInvalidParameters
+		return openedContainer{}, ErrInvalidParameters
 	}
 	if len(prfOutput) != DEKSize || !validLowerHex(expectedProfileID, authRecoveryProfileIDHexLen) {
-		return nil, ErrAuthRecoveryInvalid
+		return openedContainer{}, ErrAuthRecoveryInvalid
 	}
 	v, err := e.validateContainer(serialized)
 	if err != nil {
-		return nil, err
+		return openedContainer{}, err
 	}
 	slot := v.container.AuthRecovery
-	if slot == nil {
-		return nil, ErrAuthRecoveryUnavailable
+	if slot == nil || (loginDevice != "" && slot.WindowsHelloDevice != loginDevice) {
+		return openedContainer{}, ErrAuthRecoveryUnavailable
 	}
 	if subtle.ConstantTimeCompare([]byte(slot.ProfileID), []byte(expectedProfileID)) != 1 {
-		return nil, ErrAuthRecoveryInvalid
+		return openedContainer{}, ErrAuthRecoveryInvalid
 	}
 	prfSalt, salt, nonce, wrapped, err := authRecoverySlotFields(slot, v.algorithm)
 	if err != nil {
-		return nil, err
+		return openedContainer{}, err
 	}
 	kek, err := hkdf.Key(sha256.New, prfOutput, salt, authRecoveryKeyDomain, DEKSize)
 	if err != nil {
-		return nil, err
+		return openedContainer{}, err
 	}
 	defer wipe(kek)
 
 	dek, err := openAEAD(v.algorithm, kek, nonce, wrapped, authRecoveryWrapAAD(v.container, slot, prfSalt, salt, nonce))
 	if err != nil || len(dek) != DEKSize {
 		wipe(dek)
-		return nil, ErrAuthRecoveryInvalid
+		return openedContainer{}, ErrAuthRecoveryInvalid
 	}
-	defer wipe(dek)
 
 	plaintext, err := v.openPayload(dek)
 	if err != nil {
-		return nil, errors.Join(ErrAuthRecoveryPayload, err)
+		wipe(dek)
+		return openedContainer{}, errors.Join(ErrAuthRecoveryPayload, err)
 	}
-	return plaintext, nil
+	return openedContainer{container: v.container, dek: dek, plaintext: plaintext}, nil
 }
 
 func (e *Engine) wrapAuthRecovery(container Container, algorithm AEADAlgorithm, dek []byte, input AuthRecoveryInput) (*AuthRecoverySlot, error) {
@@ -352,15 +375,16 @@ func (e *Engine) wrapAuthRecovery(container Container, algorithm AEADAlgorithm, 
 	defer wipe(kek)
 
 	slot := &AuthRecoverySlot{
-		Version:         AuthRecoverySlotVersion,
-		Method:          input.Method,
-		ProfileID:       input.ProfileID,
-		AuthenticatorID: input.AuthenticatorID,
-		CredentialID:    base64.RawURLEncoding.EncodeToString(input.CredentialID),
-		Label:           input.Label,
-		PRFSalt:         base64.StdEncoding.EncodeToString(input.PRFSalt),
-		Salt:            base64.StdEncoding.EncodeToString(salt),
-		Nonce:           base64.StdEncoding.EncodeToString(nonce),
+		Version:            AuthRecoverySlotVersion,
+		Method:             input.Method,
+		ProfileID:          input.ProfileID,
+		AuthenticatorID:    input.AuthenticatorID,
+		CredentialID:       base64.RawURLEncoding.EncodeToString(input.CredentialID),
+		Label:              input.Label,
+		PRFSalt:            base64.StdEncoding.EncodeToString(input.PRFSalt),
+		Salt:               base64.StdEncoding.EncodeToString(salt),
+		Nonce:              base64.StdEncoding.EncodeToString(nonce),
+		WindowsHelloDevice: input.WindowsHelloDevice,
 	}
 	wrapped, err := sealAEAD(algorithm, kek, nonce, dek, authRecoveryWrapAAD(container, slot, input.PRFSalt, salt, nonce))
 	if err != nil {
@@ -386,6 +410,9 @@ func validateAuthRecoveryInput(input AuthRecoveryInput) error {
 	if !validAuthRecoveryLabel(input.Label) {
 		return fmt.Errorf("%w: invalid authenticator label", ErrInvalidParameters)
 	}
+	if input.WindowsHelloDevice != "" && !validLowerHex(input.WindowsHelloDevice, 64) {
+		return ErrInvalidParameters
+	}
 	if len(input.PRFSalt) != SaltSize || len(input.PRFOutput) != DEKSize {
 		return fmt.Errorf("%w: invalid PRF material length", ErrInvalidParameters)
 	}
@@ -405,7 +432,7 @@ func authRecoverySlotFields(slot *AuthRecoverySlot, algorithm AEADAlgorithm) (pr
 	if slot.AuthenticatorID != "" && !validLowerHex(slot.AuthenticatorID, authRecoveryProfileIDHexLen) {
 		return nil, nil, nil, nil, ErrInvalidContainer
 	}
-	if !validAuthRecoveryLabel(slot.Label) {
+	if !validAuthRecoveryLabel(slot.Label) || (slot.WindowsHelloDevice != "" && !validLowerHex(slot.WindowsHelloDevice, 64)) {
 		return nil, nil, nil, nil, ErrInvalidContainer
 	}
 	credID, credErr := decodeCanonicalRawURLBase64(slot.CredentialID, authRecoveryMaxCredentialSize)
@@ -440,6 +467,10 @@ func authRecoveryWrapAAD(container Container, slot *AuthRecoverySlot, prfSalt, s
 	writeField(&buffer, prfSalt)
 	writeField(&buffer, salt)
 	writeField(&buffer, nonce)
+	// Existing recovery-only slots keep their original AEAD associated data.
+	if slot.WindowsHelloDevice != "" {
+		writeField(&buffer, []byte(slot.WindowsHelloDevice))
+	}
 	return buffer.Bytes()
 }
 

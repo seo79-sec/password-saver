@@ -77,6 +77,7 @@ export namespace main {
 	    label?: string;
 	    method?: string;
 	    authenticatorID?: string;
+	    windowsHelloLogin?: boolean;
 	    v3Blocked?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -94,6 +95,7 @@ export namespace main {
 	        this.label = source["label"];
 	        this.method = source["method"];
 	        this.authenticatorID = source["authenticatorID"];
+	        this.windowsHelloLogin = source["windowsHelloLogin"];
 	        this.v3Blocked = source["v3Blocked"];
 	    }
 	}
@@ -885,6 +887,7 @@ export namespace main {
 	    masterPasswordHint?: string;
 	    authRecoveryConfigured?: boolean;
 	    authRecoveryLabel?: string;
+	    windowsHelloLogin?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new VaultPublicStatus(source);
@@ -899,6 +902,7 @@ export namespace main {
 	        this.masterPasswordHint = source["masterPasswordHint"];
 	        this.authRecoveryConfigured = source["authRecoveryConfigured"];
 	        this.authRecoveryLabel = source["authRecoveryLabel"];
+	        this.windowsHelloLogin = source["windowsHelloLogin"];
 	    }
 	}
 	export class WindowsHelloStatus {

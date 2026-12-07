@@ -79,11 +79,19 @@ func ownsWindow(hwnd windows.HWND) bool {
 func Check(ctx context.Context) error { return consent(ctx, 0, "") }
 
 func Verify(ctx context.Context, message string) error {
+	hwnd, err := WindowHandle()
+	if err != nil {
+		return err
+	}
+	return consent(ctx, windows.HWND(hwnd), message)
+}
+
+func WindowHandle() (uintptr, error) {
 	hwnd := windows.GetForegroundWindow()
 	if !ownsWindow(hwnd) {
-		return errors.New("Переключитесь в окно PasswordSaver и повторите подтверждение")
+		return 0, errors.New("Переключитесь в окно PasswordSaver и повторите подтверждение")
 	}
-	return consent(ctx, hwnd, message)
+	return uintptr(hwnd), nil
 }
 
 func consent(ctx context.Context, hwnd windows.HWND, message string) error {

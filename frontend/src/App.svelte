@@ -23,7 +23,7 @@
   import DevicesView from './components/DevicesView.svelte';
   import { validView, getThemeController, auditPasswords, filterAccounts } from './ui.js';
   import {
-    Login, LoginV2, CreateV2Vault, CreateV2VaultWithHint, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
+    Login, LoginV2, LoginV2WithWindowsHello, CreateV2Vault, CreateV2VaultWithHint, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
     PrepareStorageLocationMigration, ConfirmStorageLocationMigration, CancelStorageLocationMigration,
     SelectLegacyStorageDirectory, PrepareSelectedStorageLocationMigration, CancelLegacyStorageSelection,
     PrepareV2Migration, ConfirmV2Migration, BeginCancelV2Preparation, ConfirmCancelV2Preparation,
@@ -44,6 +44,7 @@
   let editorOpen = false;
   let editorBusy = false;
   let authBusy = false;
+  let helloLoginBusy = false;
   let totpEnabled = false;
   let riskFilter = 'all';
   let breachState = 'idle';
@@ -233,7 +234,7 @@
   function clearSensitiveState(reason = '') {
     sessionGeneration.invalidate();
     cancelBreachCheck();
-    totpEnabled = false; editorOpen = false; editorBusy = false; authBusy = false; breachState = 'idle'; activeView = 'passwords'; riskFilter = 'all';
+    totpEnabled = false; editorOpen = false; editorBusy = false; authBusy = false; helloLoginBusy = false; breachState = 'idle'; activeView = 'passwords'; riskFilter = 'all';
     isLoggedIn = false; accounts = []; workspaceState='local-v2'; workspaceConflicts=0; masterPassword = ''; newPass = ''; twoFACode = '';
     setupCode = ''; totpSecret = ''; totpQRCode = ''; show2FASetupModal = false;
     show2FAInput = false; visiblePasswordIDs = new Set();
@@ -292,7 +293,7 @@
       document.removeEventListener('visibilitychange', checkOnReturn);
       window.removeEventListener('focus', checkOnReturn);
       sessionGeneration.invalidate();
-      if (passwordChangeBusy) Logout().catch(() => {});
+      if (passwordChangeBusy || helloLoginBusy) Logout().catch(() => {});
       closeStorageMigrationModal();
       closeMasterPasswordChange();
     masterHintOpen = false;
@@ -521,6 +522,26 @@
       if (sessionGeneration.isCurrent(generation)) { errorMessage = friendlyBackendError(err); await refreshVaultStatus(); }
     } finally {
       if (sessionGeneration.isCurrent(generation)) setupBusy = false;
+    }
+  }
+
+  async function handleHelloLogin() {
+    if (authBusy || !vaultStatus.windowsHelloLogin) return;
+    const generation = sessionGeneration.capture();
+    authBusy = helloLoginBusy = true;
+    errorMessage = ''; masterPassword = '';
+    try {
+      const needsTOTP = await LoginV2WithWindowsHello();
+      if (!sessionGeneration.isCurrent(generation)) return;
+      totpEnabled = needsTOTP;
+      show2FAInput = needsTOTP;
+      if (!needsTOTP) {
+        sessionGeneration.advance(); isLoggedIn = true; lockReason = ''; loadAccounts();
+      }
+    } catch (error) {
+      if (sessionGeneration.isCurrent(generation)) errorMessage = friendlyBackendError(error);
+    } finally {
+      if (sessionGeneration.isCurrent(generation) || isLoggedIn) authBusy = helloLoginBusy = false;
     }
   }
 
@@ -1029,6 +1050,13 @@
         <div class="input-group">
           <input type="password" bind:value={masterPassword} aria-label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="current-password" on:keydown={(e) => e.key === 'Enter' && handleLogin()}/>
           <button class="btn-primary" disabled={authBusy || vaultStatus.state === 'loading' || (vaultStatus.state === 'v2-active' && !vaultStatus.v2ContainerPresent)} on:click={handleLogin}>Разблокировать</button>
+          {#if vaultStatus.windowsHelloLogin}
+            {#if helloLoginBusy}
+              <button class="btn-secondary" on:click={() => handleLogout('')}>Отменить вход через Windows Hello</button>
+            {:else}
+              <button class="btn-secondary" disabled={authBusy || recoveryBusy || externalRestoreBusy} on:click={handleHelloLogin}>Войти через Windows Hello</button>
+            {/if}
+          {/if}
         </div>
       {:else if storageStatus.state === 'ready' && show2FAInput}
         <div class="input-group">
@@ -1114,7 +1142,7 @@
     on:close={() => setupHintOpen = false}/>
 {/if}
 {#if (recoveryKeyMode === 'recover' && !isLoggedIn && !show2FAInput) || (recoveryKeyMode === 'manage' && isLoggedIn)}
-  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)} on:close={() => recoveryKeyMode = null}
+  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)} on:close={() => recoveryKeyMode = null} on:changed={refreshVaultStatus}
     on:reset={() => { errorMessage = ''; clearSensitiveState('Мастер-пароль изменён. Войдите с новым паролем. Для будущего восстановления создайте новый ключ.'); refreshVaultStatus(); }}
     on:locked={event => clearSensitiveState('Сессия закрыта. ' + event.detail)}/>
 {/if}

@@ -4,6 +4,7 @@ package authrecovery
 
 // WebAuthnRegistration contains the credential and optional initial PRF output.
 type WebAuthnRegistration struct {
+	DeviceBound   bool
 	CredentialID  []byte
 	AAGUIDHex     string
 	UsedTransport uint32
@@ -20,5 +21,9 @@ func RegisterWebAuthnPRF(hwnd uintptr, rpID, userDisplayName string, userID, prf
 }
 
 func AssertWebAuthnPRF(hwnd uintptr, rpID string, credentialID, prfSalt []byte) ([]byte, error) {
+	return nil, ErrPlatformUnsupported
+}
+
+func AssertWindowsHelloPRF(hwnd uintptr, rpID string, credentialID, prfSalt []byte) ([]byte, error) {
 	return nil, ErrPlatformUnsupported
 }

@@ -170,6 +170,8 @@ export function Login(arg1:string):Promise<boolean>;
 
 export function LoginV2(arg1:string):Promise<boolean>;
 
+export function LoginV2WithWindowsHello():Promise<boolean>;
+
 export function Logout():Promise<void>;
 
 export function LookupManagedV3Pairing(arg1:string):Promise<string>;
@@ -219,6 +221,8 @@ export function ReadV3ConflictVersion(arg1:string,arg2:string,arg3:number):Promi
 export function RefreshV3LANPeerAddress(arg1:string):Promise<string>;
 
 export function RegisterAuthRecovery(arg1:string,arg2:string,arg3:string):Promise<main.AuthRecoveryStatus>;
+
+export function RegisterWindowsHelloLogin(arg1:string,arg2:string,arg3:string):Promise<main.AuthRecoveryStatus>;
 
 export function ResetVault(arg1:string):Promise<void>;
 
