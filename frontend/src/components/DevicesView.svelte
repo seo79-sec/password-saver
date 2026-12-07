@@ -190,6 +190,10 @@
   <label class="check"><input type="checkbox" bind:checked={cancelChecked}/>Отменить настройку и удалить только эту неподключённую копию. Исходный v2 сохранён; уже выданный снимок может остаться у получателя.</label>
   <button class="secondary-button" disabled={busy||!password||!cancelChecked} on:click={()=>securedAction(async()=>{await CancelV3DeviceSetup(password,code);if(alive)clearSetupUI();},'Настройка отменена. Открыт исходный v2 без сетевых запросов.')}>Отменить настройку устройства</button>
  {:else if ['ready','disconnected','disconnect-pending','removal-pending'].includes(state.state)}
+  {#if state.answerPrepared && state.peers?.length===2 && state.state==='ready'}
+   <p>Если ответ ещё не перенесён на второй ПК, сохраните подготовленный passwordsaver-answer.cbor на флешку и откройте его там.</p>
+   <button class="secondary-button" disabled={busy} on:click={()=>saveFile(SaveV3DeviceAnswer,'Ответ сохранён. Откройте passwordsaver-answer.cbor на втором ПК')}>Сохранить подготовленный ответ</button>
+  {/if}
   <dl>
    <dt>ID этого устройства</dt><dd class="fingerprint">{state.deviceID}</dd>
    <dt>Реле</dt><dd>{state.relayURL}</dd>

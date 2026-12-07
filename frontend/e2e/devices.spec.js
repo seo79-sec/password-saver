@@ -361,3 +361,10 @@ test('changing role with an imported invitation requires confirmation before dis
  await page.getByRole('button',{name:'Подтвердить смену роли',exact:true}).click();
  await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue('owner');
 });
+
+test('prepared answer remains savable after relay setup without new password',async({page})=>{
+ await devices(page,{devices:{...ready,role:'owner',answerPrepared:true}});
+ await page.getByRole('button',{name:'Сохранить подготовленный ответ',exact:true}).click();
+ await expect(page.locator('p[role="status"]')).toContainText('Ответ сохранён');
+ expect((await calls(page,'SaveV3DeviceAnswer'))[0].args).toEqual([]);
+});

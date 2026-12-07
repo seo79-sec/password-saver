@@ -247,7 +247,6 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 	s.SessionID = d.authID
 	s.State = c.Role
 	s.Role = c.Role
-	s.AnswerPrepared = len(d.answer) > 0
 	s.Fingerprint = hex.EncodeToString(c.Fingerprint[:])
 	s.Enabled = d.enabled
 	s.Paused = d.paused
@@ -269,6 +268,7 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 			s.Peers = append(s.Peers, DevicePeer{hex.EncodeToString(p.DeviceID[:]), p.DeviceID == m.Header.OwnerID})
 		}
 		s.CanRevoke = c.Role == "owner" && len(m.Header.Members) == 2
+		s.AnswerPrepared = c.Role == "owner" && len(d.answer) > 0 && len(m.Header.Members) == 2
 	}
 	if c.Confirmed != nil {
 		v, err := d.store.ReadExchange(context.Background(), *c.Confirmed)
@@ -527,7 +527,7 @@ func (a *App) openDevicesLocked(password string) error {
 			d.request = append([]byte{}, state.Pending.Request...)
 		}
 	}
-	if d.config.Role == "owner" && d.config.Confirmed == nil {
+	if d.config.Role == "owner" {
 		d.request = bytes.Clone(d.config.Request)
 		profile, e := openV3PairingProfile(filepath.Join(dir, "pairing"), a.v2Session.engine)
 		if e == nil {
@@ -535,9 +535,13 @@ func (a *App) openDevicesLocked(password string) error {
 			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 				return readErr
 			}
-			d.answer = bytes.Clone(state.IssuedAnswer)
 			if state.OwnerAccepted != nil {
-				d.config.Membership = bytes.Clone(state.OwnerAccepted.Membership)
+				if d.config.Confirmed == nil {
+					d.config.Membership = bytes.Clone(state.OwnerAccepted.Membership)
+				}
+				if bytes.Equal(d.config.Membership, state.OwnerAccepted.Membership) {
+					d.answer = bytes.Clone(state.IssuedAnswer)
+				}
 			}
 			state.wipe()
 		} else if !errors.Is(e, os.ErrNotExist) {

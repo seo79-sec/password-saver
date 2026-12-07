@@ -197,7 +197,12 @@ func (a *App) CreateAndSaveV3DeviceRequest(password, code, fingerprint string) (
 func (a *App) SaveV3DeviceAnswer() (string, error) {
 	a.mu.Lock()
 	d := a.devices
-	if d == nil || len(d.answer) == 0 {
+	if d == nil || d.config.Role != "owner" || d.config.Local || len(d.answer) == 0 {
+		a.mu.Unlock()
+		return "", errV3PairingState
+	}
+	m, err := syncpair.VerifySignedMembership(d.config.Membership, d.config.Fingerprint)
+	if err != nil || len(m.Header.Members) != 2 {
 		a.mu.Unlock()
 		return "", errV3PairingState
 	}

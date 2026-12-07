@@ -122,6 +122,15 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 	rawOwner, rawRecipient := bytes.Repeat([]byte{0x41}, 32), bytes.Repeat([]byte{0x42}, 32)
 	deviceCheck(t, owner.ConfigureV3Relay(migrationTestPassword, code, server.URL, base64.RawURLEncoding.EncodeToString(rawOwner), ca))
 	deviceCheck(t, recipient.ConfigureV3Relay(migrationTestPassword, "", server.URL, base64.RawURLEncoding.EncodeToString(rawRecipient), ca))
+	// Relay setup and reopening must not strand an answer whose save was cancelled.
+	deviceCheck(t, owner.OpenV3Devices(migrationTestPassword, code))
+	answerRetry := filepath.Join(transfer, "answer-after-relay.cbor")
+	deviceSaveFile = func(context.Context, string) (string, error) { return answerRetry, nil }
+	_, err = owner.SaveV3DeviceAnswer()
+	deviceCheck(t, err)
+	if !bytes.Equal(readPasswordChangeTestFile(t, answer), readPasswordChangeTestFile(t, answerRetry)) {
+		t.Fatal("relay setup changed prepared answer")
+	}
 	// Signed malformed app data must not consume a relay cursor, even when
 	// the envelope is waiting for a writer-chain predecessor.
 	beforeInvalid, e := owner.devices.store.ReadExchange(t.Context(), *owner.devices.config.Confirmed)
@@ -302,6 +311,9 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 		t.Fatal("revocation accepted wrong TOTP")
 	}
 	deviceCheck(t, owner.RevokeV3Device(owner.devices.authID, migrationTestPassword, code, recipientState.DeviceID))
+	if _, err = owner.SaveV3DeviceAnswer(); err == nil {
+		t.Fatal("revoked device could still receive its old answer")
+	}
 	if err = recipient.RunV3Exchange(recipient.devices.authID); err == nil {
 		t.Fatal("revoked recipient kept relay access")
 	}
