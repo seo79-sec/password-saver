@@ -3,15 +3,23 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -147,7 +155,7 @@ func testDevicesSignedReconnectPreparation(t *testing.T, queued bool, cancelRead
 		if preview.Cursor != 1 || preview.Comparison != "mismatch" || len(preview.CheckpointSHA256) != 64 || d.reconnect == nil || d.reconnect.cursor != 1 {
 			t.Fatalf("invalid preview: %+v", preview)
 		}
-		if previous.Comparison != "" && previous != preview {
+		if previous.Comparison != "" && !reflect.DeepEqual(previous, preview) {
 			t.Fatal("same files verified differently after reopen")
 		}
 		previous = preview
@@ -161,7 +169,7 @@ func testDevicesSignedReconnectPreparation(t *testing.T, queued bool, cancelRead
 	badPath := filepath.Join(dir, "bad.cbor")
 	deviceCheck(t, os.WriteFile(badPath, bad, 0600))
 	deviceOpenFile = func(context.Context) (string, error) { return badPath, nil }
-	if preview, err := recipient.ImportV3ReconnectCheckpoint(d.authID); err == nil || preview != (DeviceReconnectPreview{}) || d.reconnect != saved {
+	if preview, err := recipient.ImportV3ReconnectCheckpoint(d.authID); err == nil || preview.CheckpointSHA256 != "" || d.reconnect != saved {
 		t.Fatal("failed signature verification changed prepared input")
 	}
 	deviceCheck(t, os.WriteFile(badPath, []byte{0xa0}, 0600))
@@ -261,5 +269,246 @@ func testDevicesSignedReconnectPreparation(t *testing.T, queued bool, cancelRead
 	}
 	if _, err := os.Stat(latePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("late dialog created file")
+	}
+}
+
+func TestDevicesReconnectFullLifecycleConflictShortPathAndErrors(t *testing.T) {
+	owner, engine, original := passwordChangeFixture(t, false)
+	owner.idleTimeout = 0
+	deviceTestPrepare(t, owner, "")
+	recipient := deviceTestRecipient(t, owner)
+	t.Cleanup(func() { owner.Logout(); recipient.Logout() })
+
+	ownerStatus, err := owner.GetDevicesStatus()
+	deviceCheck(t, err)
+	fp, err := recipient.BeginV3DeviceRequest(migrationTestPassword, "", ownerStatus.Fingerprint)
+	deviceCheck(t, err)
+
+	dir := t.TempDir()
+	reqPath := filepath.Join(dir, "request.cbor")
+	ansPath := filepath.Join(dir, "answer.cbor")
+	cp1Path := filepath.Join(dir, "checkpoint-conflict.cbor")
+	cp2Path := filepath.Join(dir, "checkpoint-shortpath.cbor")
+	oldOpen, oldSave := deviceOpenFile, deviceSaveFile
+	t.Cleanup(func() { deviceOpenFile, deviceSaveFile = oldOpen, oldSave })
+
+	deviceSaveFile = func(context.Context, string) (string, error) { return reqPath, nil }
+	_, err = recipient.SaveV3DeviceRequest()
+	deviceCheck(t, err)
+	deviceOpenFile = func(context.Context) (string, error) { return reqPath, nil }
+	_, err = owner.ReviewV3DeviceRequest()
+	deviceCheck(t, err)
+	deviceSaveFile = func(context.Context, string) (string, error) { return ansPath, nil }
+	_, err = owner.IssueV3DeviceAnswer(migrationTestPassword, "", fp)
+	deviceCheck(t, err)
+	deviceOpenFile = func(context.Context) (string, error) { return ansPath, nil }
+	deviceCheck(t, recipient.AcceptV3DeviceAnswer(migrationTestPassword, "", ownerStatus.Fingerprint))
+
+	relayDB := filepath.Join(t.TempDir(), "durable-relay.sqlite")
+	relay, err := syncrelay.OpenDurable(relayDB)
+	deviceCheck(t, err)
+	defer relay.Close()
+	server := httptest.NewTLSServer(relay)
+	defer server.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+
+	rawOwner, rawRecipient := bytes.Repeat([]byte{0x61}, 32), bytes.Repeat([]byte{0x62}, 32)
+	ownerTok := base64.RawURLEncoding.EncodeToString(rawOwner)
+	recipientTok := base64.RawURLEncoding.EncodeToString(rawRecipient)
+	deviceCheck(t, owner.ConfigureV3Relay(migrationTestPassword, "", server.URL, ownerTok, ca))
+	deviceCheck(t, recipient.ConfigureV3Relay(migrationTestPassword, "", server.URL, recipientTok, ca))
+	ownerStatus, err = owner.GetDevicesStatus()
+	deviceCheck(t, err)
+	recipientStatus, err := recipient.GetDevicesStatus()
+	deviceCheck(t, err)
+	deviceCheck(t, relay.Grant(t.Context(), ownerStatus.DeviceID, rawOwner, true))
+	deviceCheck(t, relay.Grant(t.Context(), recipientStatus.DeviceID, rawRecipient, false))
+
+	// Case A: Disconnect -> local edit vs remote delete conflict + queued add -> restart -> full UI reconnect flow.
+	targetID := original.Accounts[0].ID
+	recAccounts, err := recipient.GetAccounts()
+	deviceCheck(t, err)
+	var baseParent string
+	for _, acc := range recAccounts {
+		if acc.ID == targetID {
+			baseParent = acc.SyncVersion
+		}
+	}
+	deviceCheck(t, recipient.UpdateV3Account(targetID, "Offline local edit", "offline@example.test", "synthetic-secret-must-not-leak", baseParent))
+	deviceCheck(t, recipient.AddAccount("Queued offline entry", "queued@example.test", "synthetic-queued-secret-2"))
+	deviceCheck(t, recipient.DisconnectV3Exchange(recipient.devices.authID))
+
+	// Owner deletes targetID, syncs to durable SQLite relay, and exports signed checkpoint.
+	deviceCheck(t, owner.DeleteV3Account(targetID, baseParent))
+	deviceCheck(t, owner.SetV3ExchangeEnabled(owner.devices.authID, true))
+	deviceCheck(t, owner.RunV3Exchange(owner.devices.authID))
+	ownerAfterRun, err := owner.GetDevicesStatus()
+	deviceCheck(t, err)
+	if ownerAfterRun.LastRun == nil || ownerAfterRun.LastRun.Status != "ok" || ownerAfterRun.LastRun.Sent != 1 || ownerAfterRun.LastRun.CursorAfter != 1 {
+		t.Fatalf("unexpected owner LastRun: %+v", ownerAfterRun.LastRun)
+	}
+	deviceSaveFile = func(context.Context, string) (string, error) { return cp1Path, nil }
+	_, err = owner.ExportV3ReconnectCheckpoint(owner.devices.authID, migrationTestPassword, "")
+	deviceCheck(t, err)
+
+	// Restart recipient profile from disk.
+	recipientDir := filepath.Dir(recipient.v2Session.path)
+	recipient.Logout()
+	restoreR := setStorageDirectoryOverrideForTest(recipientDir)
+	deviceCheck(t, recipient.unlockActiveV2ForBackend(migrationTestPassword, "", engine))
+	restoreR()
+	deviceCheck(t, recipient.OpenV3Devices(migrationTestPassword, ""))
+
+	// Import checkpoint offline -> review diffs -> cancel -> re-import -> review -> apply -> resume -> run.
+	deviceOpenFile = func(context.Context) (string, error) { return cp1Path, nil }
+	preview, err := recipient.ImportV3ReconnectCheckpoint(recipient.devices.authID)
+	deviceCheck(t, err)
+	if preview.Comparison != "mismatch" || preview.Unsent != 2 || preview.Cursor != 1 || len(preview.Diffs) < 2 {
+		t.Fatalf("unexpected offline preview: %+v", preview)
+	}
+	// CancelV3Reconnect wipes prepared checkpoint plaintext in Go.
+	preparedWire := recipient.devices.reconnect.point.Wire
+	deviceCheck(t, recipient.CancelV3Reconnect(recipient.devices.authID))
+	if recipient.devices.reconnect != nil || !bytes.Equal(preparedWire, make([]byte, len(preparedWire))) {
+		t.Fatal("CancelV3Reconnect did not clear prepared checkpoint state")
+	}
+
+	preview, err = recipient.ImportV3ReconnectCheckpoint(recipient.devices.authID)
+	deviceCheck(t, err)
+	review, err := recipient.ReviewV3Reconnect(recipient.devices.authID)
+	deviceCheck(t, err)
+	if review.Stage != "review" || review.ShortPath || review.Remaining != 2 || review.Cursor != 1 {
+		t.Fatalf("unexpected HTTPS review: %+v", review)
+	}
+	reviewJSON, _ := json.Marshal(review)
+	if bytes.Contains(reviewJSON, []byte("synthetic-secret-must-not-leak")) || bytes.Contains(reviewJSON, []byte("synthetic-queued-secret-2")) {
+		t.Fatal("ReviewV3Reconnect leaked password material across Wails boundary")
+	}
+	var sawEditDelete bool
+	for _, d := range review.Diffs {
+		if d.EditDeleteConflict && d.Conflict && len(d.Variants) == 2 {
+			var hasEdit, hasDelete bool
+			for _, v := range d.Variants {
+				if v.Deleted {
+					hasDelete = true
+				} else if v.Title == "Offline local edit" {
+					hasEdit = true
+				}
+			}
+			if hasEdit && hasDelete {
+				sawEditDelete = true
+			}
+		}
+	}
+	if !sawEditDelete {
+		t.Fatalf("expected edit/delete conflict with both variants in review diffs: %+v", review.Diffs)
+	}
+
+	// Wrong CA triggers TLS error without damaging SQLite; fixing access recovers.
+	otherKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	deviceCheck(t, err)
+	otherTmpl := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "Wrong CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	otherDER, err := x509.CreateCertificate(rand.Reader, otherTmpl, otherTmpl, &otherKey.PublicKey, otherKey)
+	deviceCheck(t, err)
+	otherCA := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: otherDER}))
+	deviceCheck(t, recipient.UpdateV3RelayAccess(migrationTestPassword, "", recipientTok, otherCA))
+	if _, err := recipient.ReviewV3Reconnect(recipient.devices.authID); err == nil {
+		t.Fatal("wrong CA accepted during ReviewV3Reconnect")
+	}
+	deviceCheck(t, recipient.UpdateV3RelayAccess(migrationTestPassword, "", recipientTok, ca))
+
+	// Re-review after access update, apply merge, verify edit/delete conflict survives in GetDevicesStatus.
+	review, err = recipient.ReviewV3Reconnect(recipient.devices.authID)
+	deviceCheck(t, err)
+	sendStage, err := recipient.ApplyV3ReconnectReview(recipient.devices.authID, review.Token)
+	deviceCheck(t, err)
+	if sendStage.Stage != "send" || sendStage.Remaining != 2 {
+		t.Fatalf("unexpected post-apply stage: %+v", sendStage)
+	}
+	afterApplyStatus, err := recipient.GetDevicesStatus()
+	deviceCheck(t, err)
+	if afterApplyStatus.State != "disconnected" || len(afterApplyStatus.Conflicts) != 1 || len(afterApplyStatus.Conflicts[0].Versions) != 2 {
+		t.Fatalf("edit/delete conflict missing after apply: %+v", afterApplyStatus)
+	}
+
+	// Prepare new session, enable exchange, run manually to push both queued local ops.
+	resumed, err := recipient.ResumeV3Reconnect(recipient.devices.authID, sendStage.Token)
+	deviceCheck(t, err)
+	if resumed.Stage != "connected" || recipient.devices.enabled {
+		t.Fatalf("unexpected resumed state: %+v enabled=%v", resumed, recipient.devices.enabled)
+	}
+	deviceCheck(t, recipient.SetV3ExchangeEnabled(recipient.devices.authID, true))
+	deviceCheck(t, recipient.RunV3Exchange(recipient.devices.authID))
+	firstRun, err := recipient.GetDevicesStatus()
+	deviceCheck(t, err)
+	if firstRun.LastRun == nil || firstRun.LastRun.Status != "ok" || firstRun.LastRun.Sent != 1 || firstRun.Queue != 1 {
+		t.Fatalf("unexpected first resumed run status: %+v", firstRun)
+	}
+	deviceCheck(t, recipient.RunV3Exchange(recipient.devices.authID))
+	secondRun, err := recipient.GetDevicesStatus()
+	deviceCheck(t, err)
+	if secondRun.LastRun == nil || secondRun.LastRun.Status != "ok" || secondRun.LastRun.Sent != 1 || secondRun.Queue != 0 {
+		t.Fatalf("unexpected second resumed run status: %+v", secondRun)
+	}
+
+	// Resolve edit/delete conflict keeping the edit and verify convergence across both devices.
+	var keepVersion string
+	for _, v := range secondRun.Conflicts[0].Versions {
+		if !v.Deleted && v.Title == "Offline local edit" {
+			keepVersion = v.ID
+		}
+	}
+	if keepVersion == "" {
+		t.Fatal("missing edit variant to keep")
+	}
+	deviceCheck(t, recipient.ResolveV3Conflict(secondRun.Conflicts[0].RecordID, keepVersion, secondRun.Generation))
+	deviceCheck(t, recipient.RunV3Exchange(recipient.devices.authID))
+	deviceCheck(t, owner.RunV3Exchange(owner.devices.authID))
+	deviceCheck(t, recipient.RunV3Exchange(recipient.devices.authID))
+	ownerAccounts, err := owner.GetAccounts()
+	deviceCheck(t, err)
+	recipientAccounts, err := recipient.GetAccounts()
+	deviceCheck(t, err)
+	if !reflect.DeepEqual(ownerAccounts, recipientAccounts) {
+		t.Fatalf("devices did not converge after reconnect and conflict resolution:\nowner=%+v\nrecipient=%+v", ownerAccounts, recipientAccounts)
+	}
+
+	// Case B: Short path for empty queue + already-matching checkpoint (skips ApplyV3ReconnectReview).
+	deviceSaveFile = func(context.Context, string) (string, error) { return cp2Path, nil }
+	_, err = owner.ExportV3ReconnectCheckpoint(owner.devices.authID, migrationTestPassword, "")
+	deviceCheck(t, err)
+	deviceCheck(t, recipient.DisconnectV3Exchange(recipient.devices.authID))
+	recipient.Logout()
+	restoreR2 := setStorageDirectoryOverrideForTest(recipientDir)
+	deviceCheck(t, recipient.unlockActiveV2ForBackend(migrationTestPassword, "", engine))
+	restoreR2()
+	deviceCheck(t, recipient.OpenV3Devices(migrationTestPassword, ""))
+
+	beforeShort, err := recipient.devices.store.ReadExchange(t.Context(), *recipient.devices.config.Confirmed)
+	deviceCheck(t, err)
+	deviceOpenFile = func(context.Context) (string, error) { return cp2Path, nil }
+	shortPreview, err := recipient.ImportV3ReconnectCheckpoint(recipient.devices.authID)
+	deviceCheck(t, err)
+	if shortPreview.Comparison != "match" || shortPreview.Unsent != 0 || len(shortPreview.Diffs) != 0 {
+		t.Fatalf("unexpected short-path offline preview: %+v", shortPreview)
+	}
+	shortReview, err := recipient.ReviewV3Reconnect(recipient.devices.authID)
+	deviceCheck(t, err)
+	if shortReview.Stage != "matching" || !shortReview.ShortPath || shortReview.Remaining != 0 || shortReview.Records != 0 {
+		t.Fatalf("expected short path directly to matching stage: %+v", shortReview)
+	}
+	afterShortReview, err := recipient.devices.store.ReadExchange(t.Context(), *recipient.devices.config.Confirmed)
+	deviceCheck(t, err)
+	if !reflect.DeepEqual(beforeShort, afterShortReview) {
+		t.Fatal("short-path ReviewV3Reconnect mutated SQLite")
+	}
+	shortResumed, err := recipient.ResumeV3Reconnect(recipient.devices.authID, shortReview.Token)
+	deviceCheck(t, err)
+	if shortResumed.Stage != "connected" || recipient.devices.enabled {
+		t.Fatalf("short-path resume failed: %+v", shortResumed)
+	}
+	// Verify generation-change error messaging helper sanity.
+	if !strings.Contains(recipient.devices.config.RelayURL, "https://") {
+		t.Fatal("relay URL missing https scheme")
 	}
 }

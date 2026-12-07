@@ -199,7 +199,10 @@ test('unsafe filesystem objects fail closed without exposing paths or offering r
 test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA setup errors', () => {
   assert.match(friendlyBackendError('Сначала отключите обмен и экспортируйте рабочую копию v3; изменение...'), /активной рабочей копии v3/i);
   assert.match(friendlyBackendError('exchange session is paused'), /приостановлен/i);
-  assert.match(friendlyBackendError('relay unauthorized: HTTP 401'), /Доступ к реле отклонён/i);
+  assert.match(friendlyBackendError('relay unauthorized: HTTP 401'), /Доступ к реле отклонён.*Исправить доступ.*Сверить с HTTPS-реле/i);
+  assert.match(friendlyBackendError('x509: certificate signed by unknown authority'), /TLS-сертификат.*Исправить доступ.*Сверить с HTTPS-реле/i);
+  assert.match(friendlyBackendError('unexpected EOF'), /Соединение с HTTPS-реле прервано.*повторите текущий шаг/i);
+  assert.match(friendlyBackendError('replica generation changed'), /Поколение реплики.*Сверить с HTTPS-реле/i);
   assert.match(friendlyBackendError('двухфакторная аутентификация уже включена'), /уже включена/i);
   assert.match(friendlyBackendError('сессия настройки 2FA не найдена или истекла'), /истекла/i);
 });

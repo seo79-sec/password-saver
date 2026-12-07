@@ -66,6 +66,10 @@ export function CancelV3DevicesPreparation(arg1) {
   return window['go']['main']['App']['CancelV3DevicesPreparation'](arg1);
 }
 
+export function CancelV3Reconnect(arg1) {
+  return window['go']['main']['App']['CancelV3Reconnect'](arg1);
+}
+
 export function CancelVaultRecovery(arg1) {
   return window['go']['main']['App']['CancelVaultRecovery'](arg1);
 }

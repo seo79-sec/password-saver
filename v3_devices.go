@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -54,22 +55,33 @@ type DeviceVersion struct {
 	Title   string `json:"title"`
 	Login   string `json:"login"`
 }
+type DeviceExchangeResult struct {
+	Status       string `json:"status"`
+	CursorBefore uint64 `json:"cursorBefore"`
+	CursorAfter  uint64 `json:"cursorAfter"`
+	QueueBefore  int    `json:"queueBefore"`
+	QueueAfter   int    `json:"queueAfter"`
+	Sent         int    `json:"sent"`
+	Received     int    `json:"received"`
+	Summary      string `json:"summary"`
+}
 type DevicesStatus struct {
-	SessionID          string           `json:"sessionID"`
-	State              string           `json:"state"`
-	Fingerprint        string           `json:"fingerprint"`
-	RequestFingerprint string           `json:"requestFingerprint"`
-	DeviceID           string           `json:"deviceID"`
-	Peers              []DevicePeer     `json:"peers"`
-	Queue              int              `json:"queue"`
-	Pending            int              `json:"pending"`
-	Cursor             uint64           `json:"cursor"`
-	Generation         int64            `json:"generation"`
-	Enabled            bool             `json:"enabled"`
-	Paused             bool             `json:"paused"`
-	Conflicts          []DeviceConflict `json:"conflicts"`
-	CanRevoke          bool             `json:"canRevoke"`
-	RelayURL           string           `json:"relayURL"`
+	SessionID          string                `json:"sessionID"`
+	State              string                `json:"state"`
+	Fingerprint        string                `json:"fingerprint"`
+	RequestFingerprint string                `json:"requestFingerprint"`
+	DeviceID           string                `json:"deviceID"`
+	Peers              []DevicePeer          `json:"peers"`
+	Queue              int                   `json:"queue"`
+	Pending            int                   `json:"pending"`
+	Cursor             uint64                `json:"cursor"`
+	Generation         int64                 `json:"generation"`
+	Enabled            bool                  `json:"enabled"`
+	Paused             bool                  `json:"paused"`
+	Conflicts          []DeviceConflict      `json:"conflicts"`
+	CanRevoke          bool                  `json:"canRevoke"`
+	RelayURL           string                `json:"relayURL"`
+	LastRun            *DeviceExchangeResult `json:"lastRun,omitempty"`
 }
 
 // Every secret field stays behind the Go boundary in an authenticated container.
@@ -104,9 +116,11 @@ type deviceWorkspace struct {
 	request         []byte
 	adminCancel     context.CancelFunc
 	reconnect       *deviceReconnect
+	lastRun         *DeviceExchangeResult
 }
 
 func (d *deviceWorkspace) close() {
+	d.lastRun = nil
 	if d.reconnect != nil {
 		clear(d.reconnect.point.Wire)
 		d.reconnect = nil
@@ -256,6 +270,10 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 		s.Cursor = v.State.Cursor
 		s.Pending = len(v.Pending)
 		s.DeviceID = hex.EncodeToString(c.Confirmed.Binding.DeviceID[:])
+		if d.lastRun != nil {
+			copyRun := *d.lastRun
+			s.LastRun = &copyRun
+		}
 		for _, e := range v.State.Journal {
 			if e.Sequence > v.State.SentSequence {
 				s.Queue++
@@ -815,6 +833,18 @@ func (a *App) RunV3Exchange(sessionID string) error {
 		a.mu.Unlock()
 		return errDeviceWorkspaceClosed
 	}
+	var beforeCursor uint64
+	var beforeQueue int
+	if d.config.Confirmed != nil && d.store != nil {
+		if beforeView, readErr := d.store.ReadExchange(context.Background(), *d.config.Confirmed); readErr == nil && beforeView.State != nil {
+			beforeCursor = beforeView.State.Cursor
+			for _, e := range beforeView.State.Journal {
+				if e.Sequence > beforeView.State.SentSequence {
+					beforeQueue++
+				}
+			}
+		}
+	}
 	s := d.session
 	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -825,6 +855,46 @@ func (a *App) RunV3Exchange(sessionID string) error {
 	if a.devices != d || a.isLockedLocked() {
 		return errors.Join(err, ErrVaultSessionClosed)
 	}
+	afterCursor, afterQueue := beforeCursor, beforeQueue
+	if d.config.Confirmed != nil && d.store != nil {
+		if afterView, readErr := d.store.ReadExchange(context.Background(), *d.config.Confirmed); readErr == nil && afterView.State != nil {
+			afterCursor = afterView.State.Cursor
+			afterQueue = 0
+			for _, e := range afterView.State.Journal {
+				if e.Sequence > afterView.State.SentSequence {
+					afterQueue++
+				}
+			}
+		}
+	}
+	sent := 0
+	if beforeQueue > afterQueue {
+		sent = beforeQueue - afterQueue
+	}
+	received := 0
+	if afterCursor > beforeCursor {
+		received = int(afterCursor - beforeCursor)
+	}
+	result := &DeviceExchangeResult{
+		CursorBefore: beforeCursor,
+		CursorAfter:  afterCursor,
+		QueueBefore:  beforeQueue,
+		QueueAfter:   afterQueue,
+		Sent:         sent,
+		Received:     received,
+	}
+	switch {
+	case err == nil:
+		result.Status = "ok"
+		result.Summary = fmt.Sprintf("Успешно: отправлено %d, получено до курсора %d, в очереди %d.", sent, afterCursor, afterQueue)
+	case errors.Is(err, syncrelay.ErrQuotaExceeded):
+		result.Status = "quota"
+		result.Summary = fmt.Sprintf("Квота реле заполнена: чтение до курсора %d, в очереди %d.", afterCursor, afterQueue)
+	default:
+		result.Status = "error"
+		result.Summary = fmt.Sprintf("Запуск не завершён: курсор %d, в очереди %d.", afterCursor, afterQueue)
+	}
+	d.lastRun = result
 	return errors.Join(err, a.refreshDeviceAccountsLocked())
 }
 func (a *App) DisconnectV3Exchange(sessionID string) error {
@@ -861,6 +931,7 @@ func (a *App) DisconnectV3Exchange(sessionID string) error {
 	d.enabled = false
 	d.paused = false
 	d.closing = true
+	d.lastRun = nil
 	return d.session.Disconnect(context.Background())
 }
 

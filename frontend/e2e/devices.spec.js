@@ -15,10 +15,11 @@ for(const empty of [false,true])test(`HTTPS reconnect requires review, applicati
  const resume=page.getByRole('button',{name:'Подготовить повторное подключение',exact:true});await expect(resume).toBeDisabled();
  await page.getByLabel(empty?'Подтверждаю совпавшую контрольную точку для повторного подключения':'Отдельно согласен отправить показанную очередь после включения и запуска обмена').check();await resume.click();
  expect((await calls(page,'ResumeV3Reconnect'))[0].args).toEqual(['synthetic-desktop-session','consent-capability']);
- const run=page.getByRole('button',{name:'Выполнить обмен',exact:true});await expect(run).toBeDisabled();
+ const run=page.getByRole('button',{name:'Запустить обмен',exact:true});await expect(run).toBeDisabled();
  expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
  await page.getByLabel('Разрешаю обмен с этим реле в текущей разблокированной сессии').check();await run.click();
  expect((await calls(page,'RunV3Exchange'))[0].args).toEqual(['resumed-desktop-session']);
+ await expect(page.getByText('Успешно: отправлено', {exact:false})).toBeVisible();
 });
 
 test('locking cancels display of a late HTTPS review',async({page})=>{
@@ -82,10 +83,11 @@ async function devices(page,options={}){await installBridge(page,options);await 
 test('exchange is explicit and pause never starts a run',async({page})=>{
  await devices(page,{devices:ready});
  expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
- const run=page.getByRole('button',{name:'Выполнить обмен',exact:true});await expect(run).toBeDisabled();
+ const run=page.getByRole('button',{name:'Запустить обмен',exact:true});await expect(run).toBeDisabled();
  await page.getByLabel('Разрешаю обмен с этим реле в текущей разблокированной сессии').check();await expect(run).toBeEnabled();
  expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
  await run.click();await expect(page.getByRole('status')).toContainText('Один цикл завершён');
+ await expect(page.getByText('Успешно: отправлено 1, получено до курсора 5, в очереди 1.')).toBeVisible();
  expect(await calls(page,'RunV3Exchange')).toHaveLength(1);expect((await calls(page,'RunV3Exchange'))[0].args).toEqual(['synthetic-desktop-session']);
  await page.getByRole('button',{name:'Приостановить обмен',exact:true}).click();await expect(run).toBeDisabled();
  await page.getByRole('button',{name:'Снять паузу',exact:true}).click();await expect(run).toBeEnabled();
@@ -95,7 +97,7 @@ test('exchange is explicit and pause never starts a run',async({page})=>{
 test('pause can cancel a busy exchange and fields disappear on lock',async({page})=>{
  await devices(page,{devices:{...ready,enabled:true},delayDeviceRun:true});
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
- await page.getByRole('button',{name:'Выполнить обмен',exact:true}).click();
+ await page.getByRole('button',{name:'Запустить обмен',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>typeof window.mock.resolveDeviceRun)).toBe('function');
  await page.getByRole('button',{name:'Приостановить обмен',exact:true}).click();await expect(page.getByRole('button',{name:'Снять паузу'})).toBeVisible();
  await page.getByRole('button',{name:'Заблокировать',exact:true}).click();
@@ -127,7 +129,7 @@ test('late migration preparation is cancelled after lock',async({page})=>{
 
 test('disconnected copy offers verified local export without reconnecting',async({page})=>{
  await devices(page,{devices:{...ready,state:'disconnected'}});
- await expect(page.getByRole('button',{name:'Выполнить обмен',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Запустить обмен',exact:true})).toHaveCount(0);
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByRole('button',{name:'Экспортировать v2 и продолжить локально',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Локальная копия v2',exact:true})).toBeVisible();
@@ -164,4 +166,84 @@ test('active v3 workspace hides v2 export/import and TOTP setup in Storage and S
  await expect(page.getByRole('button',{name:'Импортировать записи из копии',exact:true})).toHaveCount(0);
  await page.getByRole('navigation').getByRole('button',{name:'Безопасность',exact:true}).click();
  await expect(page.getByRole('button',{name:'Настроить TOTP',exact:true})).toHaveCount(0);
+});
+
+test('empty queue with matching checkpoint uses short path directly to session confirmation',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected',queue:0},shortPathReconnect:true});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await expect(page.getByText('Короткий путь: контрольная точка совпала', {exact:false})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Применить проверенную сверку',exact:true})).toHaveCount(0);
+ const resume=page.getByRole('button',{name:'Подготовить повторное подключение',exact:true});
+ await expect(resume).toBeDisabled();
+ await page.getByLabel('Подтверждаю совпавшую контрольную точку для повторного подключения').check();
+ await resume.click();
+ expect(await calls(page,'ApplyV3ReconnectReview')).toHaveLength(0);
+ expect((await calls(page,'ResumeV3Reconnect'))[0].args).toEqual(['synthetic-desktop-session','review-capability']);
+ await expect(page.getByRole('button',{name:'Запустить обмен',exact:true})).toBeDisabled();
+});
+
+test('reconnect review displays per-record diffs and both variants of edit/delete conflict until resolved',async({page})=>{
+ const variants=[
+  {id:'4'.repeat(64),deleted:false,title:'Локальная правка',login:'local@example.test'},
+  {id:'5'.repeat(64),deleted:true,title:'',login:''},
+ ];
+ const diffs=[{
+  recordID:'3'.repeat(32),side:'merged',localVersions:1,localDeletions:0,mergedVersions:2,mergedDeletions:1,
+  conflict:true,editDeleteConflict:true,variants,
+ }];
+ const conflicts=[{recordID:'3'.repeat(32),versions:variants}];
+ await devices(page,{devices:{...ready,state:'disconnected'},reconnectDiffs:diffs,reconnectConflictAfterApply:conflicts});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await expect(page.getByText('Конфликт правки и удаления', {exact:false})).toBeVisible();
+ await expect(page.getByText('Локальная правка', {exact:false})).toBeVisible();
+ await expect(page.getByText('Удалено', {exact:false})).toBeVisible();
+ await page.getByLabel('Согласен применить показанную сверку, сохранив обмен выключенным').check();
+ await page.getByRole('button',{name:'Применить проверенную сверку',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Конфликты (1)'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Оставить этот вариант',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Оставить удаление',exact:true})).toBeDisabled();
+ await page.getByLabel('Отдельно согласен отправить показанную очередь после включения и запуска обмена').check();
+ await page.getByRole('button',{name:'Подготовить повторное подключение',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Оставить этот вариант',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Оставить удаление',exact:true})).toBeEnabled();
+});
+
+test('cancel reconnect resets pending UI state and calls Go CancelV3Reconnect',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'}});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Применить проверенную сверку',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Отменить сверку',exact:true}).click();
+ expect((await calls(page,'CancelV3Reconnect'))[0].args).toEqual(['synthetic-desktop-session']);
+ await expect(page.getByRole('button',{name:'Применить проверенную сверку',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true})).toHaveCount(0);
+});
+
+test('reconnect errors show actionable step guidance for TLS, expired access, network drop and generation change',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'}});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+
+ await page.evaluate(()=>window.mock.errors={ReviewV3Reconnect:'x509: certificate signed by unknown authority'});
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('TLS-сертификат');
+ await expect(page.getByRole('alert')).toContainText('Исправить доступ или доверие TLS');
+
+ await page.evaluate(()=>window.mock.errors={ReviewV3Reconnect:'relay returned HTTP status 401'});
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('Доступ к реле отклонён или истёк');
+ await expect(page.getByRole('alert')).toContainText('Сверить с HTTPS-реле');
+
+ await page.evaluate(()=>window.mock.errors={ReviewV3Reconnect:'unexpected EOF'});
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('Соединение с HTTPS-реле прервано');
+
+ await page.evaluate(()=>window.mock.errors={});
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await page.getByLabel('Согласен применить показанную сверку, сохранив обмен выключенным').check();
+ await page.evaluate(()=>window.mock.errors={ApplyV3ReconnectReview:'replica generation changed'});
+ await page.getByRole('button',{name:'Применить проверенную сверку',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Применить проверенную сверку',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('alert').first()).toContainText('Сверить с HTTPS-реле');
 });

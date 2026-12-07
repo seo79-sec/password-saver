@@ -22,7 +22,24 @@ export async function installBridge(page, options = {}) {
       ConfirmV3Devices: async()=>{state.devices={state:'owner',fingerprint:'b'.repeat(64),peers:[],conflicts:[]};},
       OpenV3Devices: async()=>{state.devices={...state.devices,state:'ready',enabled:false,paused:false};},
       SetV3ExchangeEnabled: async(sessionID,enabled)=>{state.devices.enabled=enabled;},
-      RunV3Exchange: async()=>{if(options.delayDeviceRun)return later('resolveDeviceRun');state.devices.queue=0;state.devices.cursor++;},
+      RunV3Exchange: async()=>{
+        if(options.delayDeviceRun)return later('resolveDeviceRun');
+        const beforeQueue = state.devices.queue || 0;
+        const beforeCursor = state.devices.cursor || 0;
+        const sent = beforeQueue > 0 ? 1 : 0;
+        state.devices.queue = Math.max(0, beforeQueue - sent);
+        state.devices.cursor = beforeCursor + 1;
+        state.devices.lastRun = {
+          status:'ok',
+          cursorBefore:beforeCursor,
+          cursorAfter:state.devices.cursor,
+          queueBefore:beforeQueue,
+          queueAfter:state.devices.queue,
+          sent,
+          received:1,
+          summary:`Успешно: отправлено ${sent}, получено до курсора ${state.devices.cursor}, в очереди ${state.devices.queue}.`,
+        };
+      },
       PauseV3Exchange: async(sessionID,paused)=>{state.devices.paused=paused;if(state.rejectDeviceRun)state.rejectDeviceRun(Error('exchange paused'));},
       ReadV3ConflictVersion: async()=>({id:'synthetic-record',title:'Synthetic variant',login:'synthetic@example.test',password:'Synthetic-variant-secret',updatedAt:1}),
       DisconnectV3Exchange: async()=>{state.devices.state='disconnected';state.devices.enabled=false;},
@@ -31,10 +48,44 @@ export async function installBridge(page, options = {}) {
       ExportV3AndReturnLocal: async()=>{state.devices.state='local-v2-copy';return 'C:\\Synthetic\\verified-v3.v2.enc';},
       ExportV3LocalBackup: async()=> 'C:\\Synthetic\\local-v2.enc',
       ExportV3ReconnectCheckpoint: async()=> 'reconnect-checkpoint.cbor',
-      ImportV3ReconnectCheckpoint: async()=>options.cancelReconnectImport?({cursor:0,checkpointSHA256:'',comparison:'',unsent:0,pending:0}):options.delayReconnectImport?later('resolveReconnectImport'):({cursor:9,checkpointSHA256:'c'.repeat(64),comparison:'mismatch',unsent:2,pending:0}),
-      ReviewV3Reconnect: async()=>options.delayReconnectReview?later('resolveReconnectReview'):({token:'review-capability',generation:state.devices.generation,stage:'review',cursor:9,remaining:options.emptyReconnectQueue?0:2,records:1}),
-      ApplyV3ReconnectReview: async()=>{state.devices.generation++;state.devices.cursor=9;return {token:'consent-capability',generation:state.devices.generation,stage:options.emptyReconnectQueue?'matching':'send',cursor:9,remaining:options.emptyReconnectQueue?0:2,records:1};},
-      ResumeV3Reconnect: async()=>{state.devices={...state.devices,state:'ready',generation:state.devices.generation+1,sessionID:'resumed-desktop-session',enabled:false,paused:false};return {token:'connected',generation:state.devices.generation,stage:'connected',cursor:9,remaining:2,records:1};},
+      CancelV3Reconnect: async()=>{},
+      ImportV3ReconnectCheckpoint: async()=>options.cancelReconnectImport?({generation:0,cursor:0,checkpointSHA256:'',comparison:'',unsent:0,pending:0,diffs:[]}):options.delayReconnectImport?later('resolveReconnectImport'):({
+        generation:state.devices.generation,
+        cursor:options.shortPathReconnect?state.devices.cursor:9,
+        checkpointSHA256:'c'.repeat(64),
+        comparison:options.shortPathReconnect?'match':'mismatch',
+        unsent:options.emptyReconnectQueue||options.shortPathReconnect?0:2,
+        pending:0,
+        diffs:options.offlineDiffs||[],
+      }),
+      ReviewV3Reconnect: async()=>options.delayReconnectReview?later('resolveReconnectReview'):({
+        token:'review-capability',
+        generation:state.devices.generation,
+        stage:options.shortPathReconnect?'matching':'review',
+        cursor:options.shortPathReconnect?state.devices.cursor:9,
+        remaining:options.emptyReconnectQueue||options.shortPathReconnect?0:2,
+        records:options.shortPathReconnect?0:(options.reconnectDiffs?.length||1),
+        shortPath:Boolean(options.shortPathReconnect),
+        diffs:options.reconnectDiffs||[],
+      }),
+      ApplyV3ReconnectReview: async()=>{
+        state.devices.generation++;
+        state.devices.cursor=9;
+        if(options.reconnectConflictAfterApply){
+          state.devices.conflicts=copy(options.reconnectConflictAfterApply);
+        }
+        return {
+          token:'consent-capability',
+          generation:state.devices.generation,
+          stage:options.emptyReconnectQueue?'matching':'send',
+          cursor:9,
+          remaining:options.emptyReconnectQueue?0:2,
+          records:options.reconnectDiffs?.length||1,
+          shortPath:false,
+          diffs:options.reconnectDiffs||[],
+        };
+      },
+      ResumeV3Reconnect: async()=>{state.devices={...state.devices,state:'ready',generation:state.devices.generation+1,sessionID:'resumed-desktop-session',enabled:false,paused:false,lastRun:null};return {token:'connected',generation:state.devices.generation,stage:'connected',cursor:state.devices.cursor,remaining:state.devices.queue||0,records:0,shortPath:false,diffs:[]};},
       UpdateV3RelayAccess: async()=>{state.devices.enabled=false;},
       CancelV3DeviceSetup: async()=>{state.devices={state:'local-v2',peers:[],conflicts:[]};},
       PhoneTransferAddresses: async()=>['192.168.0.106'],

@@ -12,12 +12,14 @@ import (
 
 // DeviceReconnectReview carries an opaque capability for the displayed action.
 type DeviceReconnectReview struct {
-	Generation int64  `json:"generation"`
-	Token      string `json:"token"`
-	Stage      string `json:"stage"`
-	Cursor     uint64 `json:"cursor"`
-	Remaining  int    `json:"remaining"`
-	Records    int    `json:"records"`
+	Generation int64                       `json:"generation"`
+	Token      string                      `json:"token"`
+	Stage      string                      `json:"stage"`
+	Cursor     uint64                      `json:"cursor"`
+	Remaining  int                         `json:"remaining"`
+	Records    int                         `json:"records"`
+	ShortPath  bool                        `json:"shortPath"`
+	Diffs      []DeviceReconnectRecordDiff `json:"diffs"`
 }
 
 // ReviewV3Reconnect explicitly permits only bounded HTTPS reads while unlocked,
@@ -28,7 +30,7 @@ func (a *App) ReviewV3Reconnect(sessionID string) (DeviceReconnectReview, error)
 		if err != nil {
 			return nil, err
 		}
-		d.review, d.send, d.proof = nil, nil, nil
+		d.review, d.send, d.proof, d.shortPath, d.diffs = nil, nil, nil, false, []DeviceReconnectRecordDiff{}
 		if replicastore.CheckReconnectMerge(view, c) == nil && view.State.ReconnectMergeReceipt.CheckpointHash == d.point.CheckpointHash && view.State.Cursor == d.cursor {
 			send, err := syncsession.PrepareReconnectSend(ctx, store, c, d.client)
 			if err != nil {
@@ -47,11 +49,25 @@ func (a *App) ReviewV3Reconnect(sessionID string) (DeviceReconnectReview, error)
 			d.stage = "matching"
 			return nil, nil
 		}
-		review, err := syncsession.ReviewReconnect(ctx, store, c, d.point, d.client, d.cursor)
+		review, snapshot, err := syncsession.ReviewReconnectWithSnapshot(ctx, store, c, d.point, d.client, d.cursor)
 		if err != nil {
 			return nil, err
 		}
+		diffs := mergeReconnectDiffs(review.Records, snapshot)
+		for i := range snapshot {
+			for j := range snapshot[i].Versions {
+				clear(snapshot[i].Versions[j].Data)
+			}
+		}
 		d.review = &review
+		d.diffs = diffs
+		// Empty queue with an already-matching checkpoint uses the short path
+		// directly to matching-point confirmation without a no-op merge step.
+		if review.Unsent == 0 && !review.Advances() && len(review.Records) == 0 {
+			d.shortPath = true
+			d.stage = "matching"
+			return nil, nil
+		}
 		d.stage = "review"
 		return nil, nil
 	})
@@ -103,6 +119,17 @@ func (a *App) ResumeV3Reconnect(sessionID, token string) (DeviceReconnectReview,
 			}
 			session, err = syncsession.NewReviewedMergeHTTPSSession(ctx, store, c, d.client, d.send.Confirmation())
 		case "matching":
+			if d.shortPath && d.review != nil {
+				view, e := store.ReadExchange(ctx, c)
+				if e != nil {
+					return nil, e
+				}
+				if view.State != nil && view.State.ReconnectConfirmation == nil {
+					if e := syncsession.ConfirmReviewedReconnect(ctx, store, c, d.point, d.client, *d.review); e != nil {
+						return nil, e
+					}
+				}
+			}
 			proof, e := syncsession.VerifyReconnectRelayLog(ctx, store, c, d.client)
 			if e != nil {
 				return nil, e
@@ -190,20 +217,32 @@ func (a *App) deviceReconnectNetwork(sessionID, token string, work func(context.
 	}
 	d.adminCancel = nil
 	if err != nil {
+		if d.reconnect == saved && (errors.Is(err, replicastore.ErrGeneration) || errors.Is(err, replicastore.ErrReconnectConfirmation) || errors.Is(err, syncsession.ErrSessionChanged)) {
+			saved.review, saved.send, saved.proof = nil, nil, nil
+			saved.stage, saved.token, saved.shortPath = "", "", false
+			saved.diffs = nil
+		}
 		return DeviceReconnectReview{}, err
 	}
 	if d.reconnect != saved || !challengeMatches(d.authID, sessionID) {
 		return DeviceReconnectReview{}, syncsession.ErrSessionChanged
 	}
-	result := DeviceReconnectReview{Token: nextToken, Stage: copy.stage, Cursor: copy.cursor}
+	diffs := copy.diffs
+	if diffs == nil {
+		diffs = []DeviceReconnectRecordDiff{}
+	}
+	result := DeviceReconnectReview{Token: nextToken, Stage: copy.stage, Cursor: copy.cursor, ShortPath: copy.shortPath, Diffs: diffs}
 	view, err := d.store.ReadExchange(context.Background(), *d.config.Confirmed)
 	if err != nil {
 		return DeviceReconnectReview{}, err
 	}
 	if d.config.Confirmed.Binding != c.Binding || (token == "" && view.Generation != initial.Generation) {
+		saved.review, saved.send, saved.proof = nil, nil, nil
+		saved.stage, saved.token, saved.shortPath = "", "", false
+		saved.diffs = nil
 		return DeviceReconnectReview{}, syncsession.ErrSessionChanged
 	}
-	saved.client, saved.review, saved.send, saved.proof, saved.stage, saved.token = copy.client, copy.review, copy.send, copy.proof, copy.stage, nextToken
+	saved.client, saved.review, saved.send, saved.proof, saved.stage, saved.token, saved.shortPath, saved.diffs = copy.client, copy.review, copy.send, copy.proof, copy.stage, nextToken, copy.shortPath, diffs
 	result.Generation = view.Generation
 	if copy.review != nil {
 		result.Remaining = copy.review.Unsent
@@ -223,6 +262,7 @@ func (a *App) deviceReconnectNetwork(sessionID, token string, work func(context.
 		d.session = nextSession
 		d.authID = nextSessionID
 		d.enabled, d.paused, d.closing = false, false, false
+		d.lastRun = nil
 		clear(saved.point.Wire)
 		d.reconnect = nil
 	}
