@@ -38,6 +38,10 @@ export function BeginVaultReset() {
   return window['go']['main']['App']['BeginVaultReset']();
 }
 
+export function BeginWindowsHello(arg1, arg2, arg3) {
+  return window['go']['main']['App']['BeginWindowsHello'](arg1, arg2, arg3);
+}
+
 export function CancelExternalV2Import(arg1) {
   return window['go']['main']['App']['CancelExternalV2Import'](arg1);
 }
@@ -94,6 +98,10 @@ export function CancelVaultReset(arg1) {
   return window['go']['main']['App']['CancelVaultReset'](arg1);
 }
 
+export function CancelWindowsHello(arg1) {
+  return window['go']['main']['App']['CancelWindowsHello'](arg1);
+}
+
 export function ChangeMasterPassword(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['ChangeMasterPassword'](arg1, arg2, arg3, arg4);
 }
@@ -116,6 +124,10 @@ export function CheckSelectedExternalV2Backup(arg1, arg2, arg3) {
 
 export function ClaimManagedV3Pairing(arg1, arg2, arg3) {
   return window['go']['main']['App']['ClaimManagedV3Pairing'](arg1, arg2, arg3);
+}
+
+export function CommitWindowsHello(arg1) {
+  return window['go']['main']['App']['CommitWindowsHello'](arg1);
 }
 
 export function CompleteV3LANJoin(arg1, arg2, arg3) {
@@ -222,6 +234,10 @@ export function DisableRecoveryKey(arg1, arg2) {
   return window['go']['main']['App']['DisableRecoveryKey'](arg1, arg2);
 }
 
+export function DisableWindowsHello() {
+  return window['go']['main']['App']['DisableWindowsHello']();
+}
+
 export function DisconnectV3Exchange(arg1) {
   return window['go']['main']['App']['DisconnectV3Exchange'](arg1);
 }
@@ -280,6 +296,10 @@ export function GetV3LANInvitationStatus(arg1) {
 
 export function GetVaultStatus() {
   return window['go']['main']['App']['GetVaultStatus']();
+}
+
+export function GetWindowsHelloStatus() {
+  return window['go']['main']['App']['GetWindowsHelloStatus']();
 }
 
 export function ImportV3ReconnectCheckpoint(arg1) {
@@ -540,4 +560,8 @@ export function VerifyRecoveryKey(arg1, arg2, arg3) {
 
 export function VerifyRecoveryKeyShares(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['VerifyRecoveryKeyShares'](arg1, arg2, arg3, arg4);
+}
+
+export function VerifyWindowsHello(arg1) {
+  return window['go']['main']['App']['VerifyWindowsHello'](arg1);
 }

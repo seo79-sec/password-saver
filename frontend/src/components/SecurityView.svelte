@@ -1,6 +1,8 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import Icon from './Icon.svelte';
+  import WindowsHelloPanel from './WindowsHelloPanel.svelte';
+  export let hasHint = false;
   export let audit = { weak: 0, reused: 0, old: 0 };
   export let total = 0;
   export let breached = 0;
@@ -16,6 +18,7 @@
     <button class="audit-card" on:click={() => dispatch('risk', item.id)}><span class="audit-icon" class:attention={item.value > 0}><Icon name={item.icon}/></span><strong class="audit-number">{item.value}</strong><span>{item.label}</span><small>Посмотреть записи <Icon name="chevron" size={14}/></small></button>
   {/each}
 </div>
+<WindowsHelloPanel {hasHint} {totpEnabled} on:changed on:masterHint/>
 <section class="panel security-section">
   <div class="section-heading"><span class="item-icon"><Icon name="shield"/></span><div><h2>Пароли в утечках</h2><p class="muted">Сетевая проверка Have I Been Pwned</p></div><strong class="breach-number">{['complete','partial'].includes(breachState) ? breached : '—'}</strong></div>
   <p>Проверка выполняется только с вашего согласия. На сервер отправляются первые 5 символов SHA-1 хеша, вычисленного на устройстве. Открытые пароли не отправляются.</p>

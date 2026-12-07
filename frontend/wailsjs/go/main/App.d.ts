@@ -22,6 +22,8 @@ export function BeginV3DeviceRequest(arg1:string,arg2:string,arg3:string):Promis
 
 export function BeginVaultReset():Promise<string>;
 
+export function BeginWindowsHello(arg1:string,arg2:string,arg3:string):Promise<string>;
+
 export function CancelExternalV2Import(arg1:string):Promise<void>;
 
 export function CancelExternalV2Restore(arg1:string):Promise<void>;
@@ -50,6 +52,8 @@ export function CancelVaultRecovery(arg1:string):Promise<void>;
 
 export function CancelVaultReset(arg1:string):Promise<void>;
 
+export function CancelWindowsHello(arg1:string):Promise<void>;
+
 export function ChangeMasterPassword(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function ChangeMasterPasswordWithHint(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string):Promise<void>;
@@ -61,6 +65,8 @@ export function CheckManagedV3Pairing():Promise<main.ManagedPairingView>;
 export function CheckSelectedExternalV2Backup(arg1:string,arg2:string,arg3:string):Promise<main.ExternalImportReview>;
 
 export function ClaimManagedV3Pairing(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function CommitWindowsHello(arg1:string):Promise<void>;
 
 export function CompleteV3LANJoin(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -114,6 +120,8 @@ export function DisableAuthRecovery(arg1:string,arg2:string):Promise<void>;
 
 export function DisableRecoveryKey(arg1:string,arg2:string):Promise<void>;
 
+export function DisableWindowsHello():Promise<void>;
+
 export function DisconnectV3Exchange(arg1:string):Promise<void>;
 
 export function DiscoverV3LANPeers():Promise<Array<lansync.DiscoveredPeer>>;
@@ -143,6 +151,8 @@ export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
 export function GetV3LANInvitationStatus(arg1:string):Promise<main.LANInvitationView>;
 
 export function GetVaultStatus():Promise<main.VaultPublicStatus>;
+
+export function GetWindowsHelloStatus():Promise<main.WindowsHelloStatus>;
 
 export function ImportV3ReconnectCheckpoint(arg1:string):Promise<main.DeviceReconnectPreview>;
 
@@ -273,3 +283,5 @@ export function Verify2FA(arg1:string):Promise<void>;
 export function VerifyRecoveryKey(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function VerifyRecoveryKeyShares(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function VerifyWindowsHello(arg1:string):Promise<void>;

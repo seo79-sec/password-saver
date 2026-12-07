@@ -26,6 +26,8 @@ type App struct {
 	ctx                        context.Context
 	cm                         *crypto.CryptoManager
 	v2Session                  *v2VaultSession
+	pendingHello               *helloRequest
+	hello                      helloPlatform
 	v2Engine                   *cryptov2.Engine
 	v2Activation               *v2ActivationService
 	vault                      *Vault
@@ -77,7 +79,7 @@ const totpSetupLifetime = 5 * time.Minute
 var recoveryChallengeLifetime = challengeLifetime
 
 func NewApp() *App {
-	return &App{idleTimeout: time.Minute, v2Activation: &v2ActivationService{}}
+	return &App{idleTimeout: time.Minute, v2Activation: &v2ActivationService{}, hello: systemHello}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -164,6 +166,7 @@ func (a *App) Logout() {
 }
 
 func (a *App) logoutLocked() {
+	a.clearHelloLocked()
 	if a.devices != nil {
 		a.devices.close()
 		a.devices = nil

@@ -901,19 +901,35 @@ export namespace main {
 	        this.authRecoveryLabel = source["authRecoveryLabel"];
 	    }
 	}
+	export class WindowsHelloStatus {
+	    available: boolean;
+	    enabled: boolean;
+	    message: string;
+
+	    static createFrom(source: any = {}) {
+	        return new WindowsHelloStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.enabled = source["enabled"];
+	        this.message = source["message"];
+	    }
+	}
 
 }
 
 export namespace qrtransfer {
-	
+
 	export class Candidate {
 	    fingerprint: string;
 	    deviceID: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Candidate(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.fingerprint = source["fingerprint"];
@@ -926,11 +942,11 @@ export namespace qrtransfer {
 	    approved: string;
 	    expires: number;
 	    count: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.closed = source["closed"];
@@ -939,7 +955,7 @@ export namespace qrtransfer {
 	        this.expires = source["expires"];
 	        this.count = source["count"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

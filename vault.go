@@ -25,14 +25,15 @@ type Account struct {
 
 // Vault — это наше хранилище, массив аккаунтов
 type Vault struct {
-	ProfileID           string    `json:"profileID,omitempty"`
-	DeviceSetupRole     string    `json:"deviceSetupRole,omitempty"`
-	DeviceTransportMode string    `json:"deviceTransportMode,omitempty"`
-	DeviceLocalRelayDir string    `json:"deviceLocalRelayDir,omitempty"`
-	DeviceInvitation    []byte    `json:"deviceInvitation,omitempty"`
-	Accounts            []Account `json:"accounts"`
-	TwoFAEnabled        bool      `json:"twoFAEnabled"` // НОВОЕ: Включена ли 2FA
-	TwoFASecret         string    `json:"twoFASecret"`  // НОВОЕ: Секретный ключ (будет лежать в зашифрованном виде!)
+	HelloConfirmationDevice string    `json:"helloConfirmationDevice,omitempty"`
+	ProfileID               string    `json:"profileID,omitempty"`
+	DeviceSetupRole         string    `json:"deviceSetupRole,omitempty"`
+	DeviceTransportMode     string    `json:"deviceTransportMode,omitempty"`
+	DeviceLocalRelayDir     string    `json:"deviceLocalRelayDir,omitempty"`
+	DeviceInvitation        []byte    `json:"deviceInvitation,omitempty"`
+	Accounts                []Account `json:"accounts"`
+	TwoFAEnabled            bool      `json:"twoFAEnabled"` // НОВОЕ: Включена ли 2FA
+	TwoFASecret             string    `json:"twoFASecret"`  // НОВОЕ: Секретный ключ (будет лежать в зашифрованном виде!)
 }
 
 const dataFile = "vault_data.enc" // Имя файла, где всё будет храниться
