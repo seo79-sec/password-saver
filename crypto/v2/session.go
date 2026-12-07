@@ -134,3 +134,14 @@ func (s *Session) HasRecoveryKey() bool {
 	defer s.mu.Unlock()
 	return !s.closed && s.container.Recovery != nil
 }
+
+// HasAuthRecovery reports whether this authenticated container has an
+// authenticator recovery slot.
+func (s *Session) HasAuthRecovery() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && s.container.AuthRecovery != nil
+}

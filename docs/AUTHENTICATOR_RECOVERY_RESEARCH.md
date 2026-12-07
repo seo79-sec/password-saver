@@ -15,7 +15,7 @@
 | Механизм / устройство | Платформа и требования | Даёт ключевой материал для расшифрования? | Аппаратная UV (PIN / биометрия / касание) | Статус для PasswordSaver |
 | --- | --- | --- | --- | --- |
 | **WebAuthn PRF (`hmac-secret`) через Win32 `webauthn.dll` + внешние ключи FIDO2 CTAP2.1** | Windows 10 1903+ / Windows 11 (`webauthn.dll` API v3+ / v6+), USB / NFC | **Да** — детерминированный 32-байтный вывод `HMAC-SHA256(credRandom, salt)` | **Да** (PIN / биометрия + физическое касание ключа) | **Основной целевой вариант №1.** Совместимые модели: **YubiKey 5 Series** (firmware ≥ 5.2, USB-A/C/NFC/Bio), **Nitrokey 3**, **Solo2**, **Token2 FIDO2.1**, **Feitian BioPass/ePass FIDO2** с поддержкой CTAP2 `hmac-secret`. |
-| **WebAuthn PRF через Win32 `webauthn.dll` API v8/v9 + Windows Hello (встроенный TPM-аутентификатор)** | Windows 11 **24H2 / 25H2 / 26H2** с обновлениями 2026 года (`webauthn.dll` API v8/v9, `bEnablePrf` / `pPRFGlobalEval` / `pHmacSecret`) | **Да (на сборках 2026+)** — 32-байтный `pHmacSecret`; на более старых Windows 10/11 — **нет** (`bPrfEnabled = FALSE`) | **Да** (Windows Hello PIN / отпечаток / лицо) | **Основной целевой вариант №2 (встроенный, без покупки ключа).** На нашем физическом стенде API v9 и Windows Hello (`08987058-cadc-4b81-b6e1-30de50dcbe96`) обнаружены; требуется живой интерактивный ввод Windows Hello PIN владельцем через `cmd/auth-recovery-probe` для подтверждения отсутствия регрессий `NTE_BAD_KEY_STATE` перед Этапом 2. |
+| **WebAuthn PRF через Win32 `webauthn.dll` API v8/v9 + Windows Hello (встроенный TPM-аутентификатор)** | Windows 11 **24H2 / 25H2 / 26H2** с обновлениями 2026 года (`webauthn.dll` API v8/v9, `bEnablePrf` / `pPRFGlobalEval` / `pHmacSecret`) | **Да (подтверждено на физическом ПК)** — детерминированный 32-байтный `pHmacSecret`; на более старых Windows 10/11 — **нет** (`bPrfEnabled = FALSE`) | **Да** (Windows Hello PIN / отпечаток / лицо) | **Подтверждено вживую и интегрировано на Этапе 2.** На физическом Windows 11 Pro `26H2` (`Build 26300`) владелец прошёл обе интерактивные команды `auth-recovery-probe.exe webauthn-prf register` и `open` после закрытия процесса (`WEBAUTHN_PRF_REGISTER_OK aaguid=9ddd1817af5a4672a2b93e3dd95000a9 transport=0x10`, `WEBAUTHN_PRF_OPEN_OK bytes=135`). |
 | **Windows CNG `Microsoft Platform Crypto Provider` (TPM 2.0 RSA-2048 OAEP)** | Windows 10 / 11 с TPM 2.0 (AMD fTPM, Intel PTT, дискретный TPM 2.0) | **Да** — аппаратный unwrap 256-битного секрета в TPM 2.0 | **Нет по умолчанию** (без отдельного `NCRYPT_PCP_USAGE_AUTH` PIN или UI-политики) | **Проверено межпроцессно на физическом ПК** (Этап 1), но **не рекомендуется как самостоятельный продуктовый способ восстановления** без аппаратной UV: защищает от офлайн-кражи диска, но любой процесс в той же разблокированной сессии Windows может вызвать `NCryptDecrypt` молча. |
 | **Windows Hello `Microsoft Passport Key Storage Provider` (NGC) / WinRT `KeyCredentialManager` / `UserConsentVerifier` / WebAuthn без PRF** | Windows 10 / 11 (включая старые сборки без PRF) | **Нет** — только подтверждение (`Verified`) или недетерминированная ECDSA-подпись | **Да** | **Недостаточно для расшифрования локального хранилища** (подробный разбор в разделе 2). |
 | **Android-компаньон PasswordSaver (Android Keystore + QR/LAN)** | Android 9+ (API 28+), TEE / StrongBox, переиспользование `mobile/` + `syncpair` | **Да** — 256-битный секрет восстановления хранится под защитой Android Keystore | **Да** (`setUserAuthenticationRequired(true)` + `unlockedDeviceRequired` + явное подтверждение отпечатка) | **Резервный кроссплатформенный вариант** для пользователей со старой Windows без PRF и без USB-ключа (подробная оценка в разделе 3). |
@@ -42,14 +42,10 @@
    - **Процесс 2 (`tpm open`, новый процесс ОС после закрытия):** открыл ключ в TPM 2.0, развернул секрет восстановления, проверил `profileID` и расшифровал синтетический v2-контейнер (`TPM_OPEN_OK`).
    - **Процесс 3 (`tpm revoke`) и Процесс 4 (`tpm open`):** удаление ключа через `NCryptDeleteKey` сделало дальнейшее открытие невозможным (чистый отказ без утечки открытого текста).
 
-4. **Что ещё требует живого участия человека (причина остановки перед Этапом 2):**
-   - Интерактивные церемонии `WebAuthNAuthenticatorMakeCredential` (`bEnablePrf = TRUE`, `pPRFGlobalEval`) и `WebAuthNAuthenticatorGetAssertion` (`pHmacSecretSaltValues`) открывают защищённый системный диалог Windows Security (`CredentialUIBroker.exe`) для ввода Windows Hello PIN / биометрии или касания FIDO2-ключа. Автоматический агент не может и не должен обходить системный запрос ОС.
-   - Готовая команда для живой 2-шаговой проверки на физическом Windows (регистрация → закрытие процесса → повторное открытие синтетического v2-контейнера в новом процессе):
-     ```powershell
-     $dir = Join-Path $env:TEMP 'ps-webauthn-prf-test'
-     go run ./cmd/auth-recovery-probe webauthn-prf register $dir
-     go run ./cmd/auth-recovery-probe webauthn-prf open $dir
-     ```
+4. **Живое подтверждение WebAuthn PRF на физическом Windows 11 (гейт Этапа 2 пройден `2026-12-07`):**
+   - Владелец на физическом стенде Windows 11 Pro `26H2` (`Build 26300`, `webauthn.dll 10.0.26100.9278` API v9) выполнил оба процесса через системный диалог Windows Hello:
+     - Процесс 1 (`auth-recovery-probe.exe webauthn-prf register $dir`): `WEBAUTHN_PRF_REGISTER_OK profile=b5aec0a20541676256704025bb6ea0e4 aaguid=9ddd1817af5a4672a2b93e3dd95000a9 transport=0x10` (`WEBAUTHN_CTAP_TRANSPORT_INTERNAL` — встроенный платформенный аутентификатор Windows Hello).
+     - Процесс 2 (`auth-recovery-probe.exe webauthn-prf open $dir`, после полного завершения процесса регистрации): `WEBAUTHN_PRF_OPEN_OK bytes=135` — синтетический зашифрованный `cryptov2`-контейнер успешно открылся после перезапуска!
 
 ### Чего НЕ хватает API, возвращающим только подтверждение пользователя или подпись
 
@@ -111,8 +107,9 @@
   - `TestPhysicalWindowsWebAuthnProbeAndCrossProcessTPMPrototype`: живой опрос `webauthn.dll` API v9 + `WebAuthNGetAuthenticatorList` на физическом Windows 11 Pro `26H2`, плюс реальный 4-процессный цикл на физическом AMD TPM 2.0 (`register` → выход → `open` в новом процессе → `revoke` → отказ после отзыва).
 - Регрессия `go test -race . -run 'TestRecovery|TestV2Recovery|TestTOTP'` — **PASS**.
 
-## 6. Решение по переходу к Этапу 2
+## 6. Решение по переходу к Этапу 2 и статус интеграции
 
 Согласно критерию готовности (*«Открой отдельный PR интеграции только для фактически работающего и проверенного варианта»*):
-- Данный PR фиксирует завершённый **Этап 1** (отчёт о совместимости, прототип `internal/authrecovery`, CLI `cmd/auth-recovery-probe` и полный набор тестов без изменения продуктового формата `vault.v2.enc` и UI).
-- **Этап 2 (интеграция WebAuthn PRF в `crypto/v2` и `RecoveryKeyDialog.svelte` для локального v2)** открывается отдельным PR сразу после живого подтверждения владельцем двух команд `go run ./cmd/auth-recovery-probe webauthn-prf register/open` с реальным Windows Hello PIN или аппаратным FIDO2-ключом (например, YubiKey 5).
+- **Этап 1** (PR #82, `authenticator-recovery-research`) зафиксировал исследование, прототип `internal/authrecovery` и CLI `cmd/auth-recovery-probe`.
+- **Живой гейт пройден `2026-12-07`:** владелец подтвердил прохождение `webauthn-prf register` и `webauthn-prf open` после закрытия процесса на физическом Windows 11 Pro `26H2` с Windows Hello (`AAGUID 9ddd1817-af5a-4672-a2b9-3e3dd95000a9`, `transport=0x10`, `WEBAUTHN_PRF_OPEN_OK bytes=135`).
+- **Этап 2 (`v2-webauthn-prf-recovery`)** интегрирован в продуктовый контейнер `crypto/v2` (ревизия `4`, слот `authRecovery` в AAD с сохранением совместимости и независимой работы `PSRK1` / 2-из-3 долей `PSRS1`), Go-бэкенд (`v2_auth_recovery.go`) и диалог `RecoveryKeyDialog.svelte` для локальных профилей v2 (с сохранением запрета `errDeviceRekey` для активных v3-копий).

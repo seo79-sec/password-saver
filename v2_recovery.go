@@ -158,7 +158,8 @@ func recoveryHeaderIsUnsupported(data []byte) bool {
 	if hasFormat && format != cryptov2.FormatID {
 		return true
 	}
-	if hasFormat && format == cryptov2.FormatID && hasVersion && version != cryptov2.FormatVersion && version != cryptov2.RecoveryFormatVersion {
+	if hasFormat && format == cryptov2.FormatID && hasVersion &&
+		version != cryptov2.FormatVersion && version != cryptov2.RecoveryFormatVersion && version != cryptov2.AuthRecoveryFormatVersion {
 		return true
 	}
 	if hasFormat && hasAEAD && aead != cryptov2.AEADAES256GCM {
@@ -168,6 +169,14 @@ func recoveryHeaderIsUnsupported(data []byte) bool {
 		slot, duplicate := readPartialJSONObject(fields["recovery"])
 		slotVersion, hasSlotVersion := rawJSONUint(slot["version"])
 		if duplicate || (hasSlotVersion && slotVersion != cryptov2.RecoverySlotVersion) {
+			return true
+		}
+		authSlot, authDuplicate := readPartialJSONObject(fields["authRecovery"])
+		authSlotVersion, hasAuthSlotVersion := rawJSONUint(authSlot["version"])
+		authMethod, hasAuthMethod := rawJSONString(authSlot["method"])
+		if authDuplicate ||
+			(hasAuthSlotVersion && authSlotVersion != cryptov2.AuthRecoverySlotVersion) ||
+			(hasAuthMethod && authMethod != cryptov2.AuthRecoveryMethodWebAuthnPRF) {
 			return true
 		}
 		var kdf struct {

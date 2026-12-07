@@ -1,3 +1,24 @@
+## 3.0 — интеграция восстановления с аутентификатором WebAuthn PRF (`v2-webauthn-prf-recovery`, Этап 2), 2026-12-08
+
+Ветка `v2-webauthn-prf-recovery` начата от актуального `origin/main` `7d2db41` после прохождения владельцем живого гейта Этапа 1 на физическом Windows 11 Pro `26H2` (`auth-recovery-probe.exe webauthn-prf register/open`: `WEBAUTHN_PRF_REGISTER_OK aaguid=9ddd1817af5a4672a2b93e3dd95000a9 transport=0x10`, `WEBAUTHN_PRF_OPEN_OK bytes=135`).
+
+- **Контейнер `crypto/v2` ревизия `4` (`crypto/v2/auth_recovery.go`, `engine.go`, `recovery_key.go`, `session.go`):**
+  - Добавлен версионированный слот `AuthRecoverySlot` (`version: 1`, `method: "webauthn-prf-v1"`, `profileID`, `authenticatorID`, `credentialID`, `label`, `prfSalt`, `salt`, `nonce`, `wrappedDEK`), аутентифицируемый через AEAD AAD как в обёртке DEK (`PasswordSaver/v2/AUTH-RECOVERY-DEK-WRAP\x00...`), так и в payload контейнера (`PasswordSaver/v2/AUTH-RECOVERY-SLOT\x00...`).
+  - Обеспечена полная параллельная работа с существующими `PSRK1` и 2-из-3 долями Шамира (`PSRS1`): подключение, замена и удаление аутентификатора не нарушают действующие ключ/доли; обычные сохранения (`Session.Encrypt`) и смена мастер-пароля (`ChangeMasterPassword`) сохраняют слот `authRecovery`; удаление единственного слота аутентификатора ротирует DEK и возвращает контейнер к ревизии `2`.
+  - В `Vault` добавлен несекретный `profileID` (`vault.go`), проверяемый после расшифрования контейнера.
+- **Go-бэкенд и Wails-биндинги (`v2_auth_recovery.go`, `v2_wails.go`, `v2_recovery.go`):**
+  - Добавлены Wails-методы `GetAuthRecoveryStatus`, `RegisterAuthRecovery`, `DisableAuthRecovery`, `PrepareAuthRecoveryReset` (интерактивные вызовы Win32 `webauthn.dll` выполняются без удержания мьютексов; 32-байтный вывод PRF никогда не передаётся в WebView2/JS и затирается в памяти).
+  - Регистрация, замена и удаление требуют разблокированного локального хранилища v2, свежего мастер-пароля и действующего кода TOTP (если 2FA включена).
+  - На экране входа восстановление идёт по штатному порядку: подтверждение аутентификатора → проверка выбранного файла (`vault.v2.enc` или явного `.bak` с защитой от отката отзыва) → проверка `Vault.ProfileID` → явная проверка TOTP (6-значный код никогда не используется как ключ расшифрования) → новый мастер-пароль → отдельное подтверждение (`ConfirmRecoveryKeyReset` / `ConfirmRecoveryKeyResetWithHint`) и отмена (`CancelRecoveryKeyReset`) без изменения файлов.
+  - Активные рабочие копии v3 защищены прежним запретом `errDeviceRekey` на всех шагах.
+- **UI и документация (`RecoveryKeyDialog.svelte`, `security.js`, `docs/AUTHENTICATOR_RECOVERY_RESEARCH.md`, `docs/V2_RECOVERY_KEY.md`):**
+  - В диалоге «Ключ восстановления» (Настройки) добавлены подключение/замена и отключение аутентификатора с отображением несекретного статуса; в диалоге «Восстановление по ключу» (экран входа) добавлен способ «Восстановить через аутентификатор (Windows Hello / FIDO2)» при сохранении обоих прежних режимов (`PSRS1` и `PSRK1`).
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 ./crypto/v2 ./internal/authrecovery ./cmd/auth-recovery-probe` — PASS; `go test -race -count=1 . -run 'TestAuthRecovery|TestRecovery|TestV2Recovery|TestTOTP'` — PASS (покрыты регистрация/перезапуск/восстановление, чужой аутентификатор, сосуществование с `PSRS1`/`PSRK1`, замена и удаление, отмена/отсутствующее устройство/неподдерживаемый PRF/отозванная учётная запись, восстановление старого `.bak` и запрет отката отзыва, явная проверка TOTP и запрет `errDeviceRekey` на активной v3-копии); полный `go test -count=1 ./...` — PASS (все 14 пакетов).
+- Frontend и сборка Windows: `npm --prefix frontend test` — 26/26 PASS; `npm --prefix frontend run build` — OK; Playwright E2E — **103/103 PASS** (включая `auth-recovery.spec.js` и полную регрессию `recovery-key.spec.js`); `wails build -platform windows/amd64` + smoke-запуск `build/bin/password-saver.exe` (`WebView2 Environment created successfully`, `SMOKE_ALIVE=True`, SHA-256 `055952fe627541f7fcdafce9986d58d66af500ec78568badc0bda9bf092d2ba1`).
+
 ## 3.0 — исследование и прототип восстановления с аутентификатором (`authenticator-recovery-research`), 2026-12-07
 
 Ветка `authenticator-recovery-research` начата от актуального `origin/main` `ddb394e`.

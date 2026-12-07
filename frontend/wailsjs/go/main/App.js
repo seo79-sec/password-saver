@@ -214,6 +214,10 @@ export function DiagnoseV3LAN() {
   return window['go']['main']['App']['DiagnoseV3LAN']();
 }
 
+export function DisableAuthRecovery(arg1, arg2) {
+  return window['go']['main']['App']['DisableAuthRecovery'](arg1, arg2);
+}
+
 export function DisableRecoveryKey(arg1, arg2) {
   return window['go']['main']['App']['DisableRecoveryKey'](arg1, arg2);
 }
@@ -252,6 +256,10 @@ export function GenerateMasterPasswordHint(arg1) {
 
 export function GetAccounts() {
   return window['go']['main']['App']['GetAccounts']();
+}
+
+export function GetAuthRecoveryStatus() {
+  return window['go']['main']['App']['GetAuthRecoveryStatus']();
 }
 
 export function GetDevicesStatus() {
@@ -350,6 +358,10 @@ export function PhoneTransferStatus(arg1) {
   return window['go']['main']['App']['PhoneTransferStatus'](arg1);
 }
 
+export function PrepareAuthRecoveryReset(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['PrepareAuthRecoveryReset'](arg1, arg2, arg3, arg4);
+}
+
 export function PrepareExternalV2Restore(arg1, arg2) {
   return window['go']['main']['App']['PrepareExternalV2Restore'](arg1, arg2);
 }
@@ -396,6 +408,10 @@ export function ReadV3ConflictVersion(arg1, arg2, arg3) {
 
 export function RefreshV3LANPeerAddress(arg1) {
   return window['go']['main']['App']['RefreshV3LANPeerAddress'](arg1);
+}
+
+export function RegisterAuthRecovery(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RegisterAuthRecovery'](arg1, arg2, arg3);
 }
 
 export function ResetVault(arg1) {

@@ -148,7 +148,10 @@ func recoveryWrapAAD(container Container, version uint16, salt, nonce []byte) []
 	var buffer bytes.Buffer
 	buffer.WriteString("PasswordSaver/v2/RECOVERY-DEK-WRAP\x00")
 	writeField(&buffer, []byte(container.Format))
-	_ = binary.Write(&buffer, binary.BigEndian, container.Version)
+	// Bind RecoverySlot to RecoveryFormatVersion so an existing PSRK1 / Shamir
+	// slot stays valid when rev 4 AuthRecoverySlot is attached or removed.
+	// Payload AEAD still binds container.Version and both slots.
+	_ = binary.Write(&buffer, binary.BigEndian, uint16(RecoveryFormatVersion))
 	writeField(&buffer, []byte(container.AEAD))
 	_ = binary.Write(&buffer, binary.BigEndian, version)
 	writeField(&buffer, salt)

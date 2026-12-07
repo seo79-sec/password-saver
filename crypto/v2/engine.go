@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	FormatID              = "passwordsaver-v2"
-	FormatVersion         = 2
-	RecoveryFormatVersion = 3
-	AEADAES256GCM         = "aes-256-gcm"
+	FormatID                  = "passwordsaver-v2"
+	FormatVersion             = 2
+	RecoveryFormatVersion     = 3
+	AuthRecoveryFormatVersion = 4
+	AEADAES256GCM             = "aes-256-gcm"
 	KDFArgon2id           = "argon2id"
 
 	SaltSize             = 32
@@ -153,9 +154,10 @@ type Container struct {
 	KDF        KDFMetadata   `json:"kdf"`
 	WrapNonce  string        `json:"wrapNonce"`
 	WrappedDEK string        `json:"wrappedDEK"`
-	Nonce      string        `json:"nonce"`
-	Ciphertext string        `json:"ciphertext"`
-	Recovery   *RecoverySlot `json:"recovery,omitempty"`
+	Nonce        string            `json:"nonce"`
+	Ciphertext   string            `json:"ciphertext"`
+	Recovery     *RecoverySlot     `json:"recovery,omitempty"`
+	AuthRecovery *AuthRecoverySlot `json:"authRecovery,omitempty"`
 }
 
 // Options configures an Engine. Random is injectable for deterministic failure
@@ -457,9 +459,7 @@ func (e *Engine) validateContainer(serialized []byte) (validatedContainer, error
 	if err != nil {
 		return validatedContainer{}, err
 	}
-	if container.Format != FormatID ||
-		(container.Version != FormatVersion && container.Version != RecoveryFormatVersion) ||
-		((container.Version == RecoveryFormatVersion) != (container.Recovery != nil)) {
+	if container.Format != FormatID || !validContainerVersionSlots(container) {
 		return validatedContainer{}, ErrUnsupportedFormat
 	}
 	if container.KDF.ID != KDFArgon2id || container.KDF.Version != Argon2idVersion {
@@ -501,7 +501,23 @@ func (e *Engine) validateContainer(serialized []byte) (validatedContainer, error
 	if _, _, _, err := recoverySlotFields(container.Recovery, algorithm); err != nil {
 		return validatedContainer{}, err
 	}
+	if _, _, _, _, err := authRecoverySlotFields(container.AuthRecovery, algorithm); err != nil {
+		return validatedContainer{}, err
+	}
 	return validatedContainer{container, algorithm, kdfConfig, salt, wrapNonce, wrappedDEK, nonce, ciphertext}, nil
+}
+
+func validContainerVersionSlots(container Container) bool {
+	switch container.Version {
+	case FormatVersion:
+		return container.Recovery == nil && container.AuthRecovery == nil
+	case RecoveryFormatVersion:
+		return container.Recovery != nil && container.AuthRecovery == nil
+	case AuthRecoveryFormatVersion:
+		return container.AuthRecovery != nil
+	default:
+		return false
+	}
 }
 
 func (v validatedContainer) openPayload(dek []byte) ([]byte, error) {
@@ -632,6 +648,19 @@ func makePayloadAAD(container Container, nonce []byte) []byte {
 	if slot := container.Recovery; slot != nil {
 		buffer.WriteString("PasswordSaver/v2/RECOVERY-SLOT\x00")
 		_ = binary.Write(&buffer, binary.BigEndian, slot.Version)
+		writeField(&buffer, []byte(slot.Salt))
+		writeField(&buffer, []byte(slot.Nonce))
+		writeField(&buffer, []byte(slot.WrappedDEK))
+	}
+	if slot := container.AuthRecovery; slot != nil {
+		buffer.WriteString("PasswordSaver/v2/AUTH-RECOVERY-SLOT\x00")
+		_ = binary.Write(&buffer, binary.BigEndian, slot.Version)
+		writeField(&buffer, []byte(slot.Method))
+		writeField(&buffer, []byte(slot.ProfileID))
+		writeField(&buffer, []byte(slot.AuthenticatorID))
+		writeField(&buffer, []byte(slot.CredentialID))
+		writeField(&buffer, []byte(slot.Label))
+		writeField(&buffer, []byte(slot.PRFSalt))
 		writeField(&buffer, []byte(slot.Salt))
 		writeField(&buffer, []byte(slot.Nonce))
 		writeField(&buffer, []byte(slot.WrappedDEK))

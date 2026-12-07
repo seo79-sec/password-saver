@@ -25,11 +25,13 @@ const (
 // VaultPublicStatus is the only format information exposed to Wails. It never
 // contains container metadata, hashes, password data, TOTP secrets, or keys.
 type VaultPublicStatus struct {
-	State              string `json:"state"`
-	V2ContainerPresent bool   `json:"v2ContainerPresent"`
-	V2BackupPresent    bool   `json:"v2BackupPresent"`
-	PreparationFresh   bool   `json:"preparationFresh"`
-	MasterPasswordHint string `json:"masterPasswordHint,omitempty"`
+	State                  string `json:"state"`
+	V2ContainerPresent     bool   `json:"v2ContainerPresent"`
+	V2BackupPresent        bool   `json:"v2BackupPresent"`
+	PreparationFresh       bool   `json:"preparationFresh"`
+	MasterPasswordHint     string `json:"masterPasswordHint,omitempty"`
+	AuthRecoveryConfigured bool   `json:"authRecoveryConfigured,omitempty"`
+	AuthRecoveryLabel      string `json:"authRecoveryLabel,omitempty"`
 }
 
 var (
@@ -206,7 +208,15 @@ func vaultPublicStatusLocked(directory string) VaultPublicStatus {
 		}
 		return VaultPublicStatus{State: VaultStateV1Prepared, V2ContainerPresent: candidate, PreparationFresh: fresh, MasterPasswordHint: hint}
 	case selectorActiveV2:
-		return VaultPublicStatus{State: VaultStateV2Active, V2ContainerPresent: candidate, V2BackupPresent: backup, MasterPasswordHint: hint}
+		authConfigured, authLabel := inspectActiveV2AuthRecoverySummary(directory)
+		return VaultPublicStatus{
+			State:                  VaultStateV2Active,
+			V2ContainerPresent:     candidate,
+			V2BackupPresent:        backup,
+			MasterPasswordHint:     hint,
+			AuthRecoveryConfigured: authConfigured,
+			AuthRecoveryLabel:      authLabel,
+		}
 	default:
 		return VaultPublicStatus{State: VaultStateAmbiguous}
 	}

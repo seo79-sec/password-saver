@@ -25,6 +25,7 @@ type Account struct {
 
 // Vault — это наше хранилище, массив аккаунтов
 type Vault struct {
+	ProfileID           string    `json:"profileID,omitempty"`
 	DeviceSetupRole     string    `json:"deviceSetupRole,omitempty"`
 	DeviceTransportMode string    `json:"deviceTransportMode,omitempty"`
 	DeviceLocalRelayDir string    `json:"deviceLocalRelayDir,omitempty"`
