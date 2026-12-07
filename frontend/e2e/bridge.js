@@ -73,6 +73,63 @@ export async function installBridge(page, options = {}) {
       ClaimManagedV3Pairing: async()=>{
         state.devices={...(state.devices||{}),state:'ready',transportMode:'managed',relayURL:'https://sync.example.test',relayIsLocal:false,enabled:false,paused:false,sessionID:'managed-rec-session',deviceID:'2'.repeat(32),peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],canRevoke:false,managedPairing:null,exchangeStatusText:'Готов к обмену (выключен до согласия)'};
       },
+      ListV3LANAddresses: async()=>options.lanAddresses||['192.168.1.10'],
+      StartV3LANHost: async(pass,code,hostIP)=>{
+        const ip = hostIP || '192.168.1.10';
+        const origin = `https://${ip}:48123`;
+        state.devices={...(state.devices||{}),transportMode:'lan',relayURL:origin,lanStatus:{...(state.devices?.lanStatus||{}),isHost:true,hostRunning:true,hostOrigin:origin,hostIP:ip,deviceName:'DESKTOP-OWNER'}};
+        return {running:true,origin,hostIP:ip,deviceName:'DESKTOP-OWNER'};
+      },
+      StopV3LANHost: async()=>{
+        state.devices={...(state.devices||{}),lanStatus:{...(state.devices?.lanStatus||{}),hostRunning:false,activeInvitation:null}};
+      },
+      CreateV3LANInvitation: async(pass,code,hostIP)=>{
+        const ip = hostIP || '192.168.1.10';
+        const inv = {
+          id:'lan-inv-1',
+          code:'K7M2-9Q4R',
+          origin:`https://${ip}:48123`,
+          deviceName:'DESKTOP-OWNER',
+          qr:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+          qrText:'{"v":1,"u":"https://192.168.1.10:48123","c":"K7M2-9Q4R"}',
+          expiresAt:Math.floor(Date.now()/1000)+300,
+          expired:false,
+          candidates:[],
+        };
+        state.devices={...(state.devices||{}),transportMode:'lan',lanStatus:{isHost:true,hostRunning:true,hostOrigin:inv.origin,hostIP:ip,deviceName:'DESKTOP-OWNER',activeInvitation:inv}};
+        return copy(inv);
+      },
+      GetV3LANInvitationStatus: async()=>{
+        const cand = {deviceName:'LAPTOP-SECOND',deviceID:'2'.repeat(32),fingerprint:'c'.repeat(64),verificationCode:'1234-5678-9012'};
+        const inv = {...(state.devices?.lanStatus?.activeInvitation||{id:'lan-inv-1',code:'K7M2-9Q4R',origin:'https://192.168.1.10:48123'}),candidates:[cand]};
+        state.devices={...(state.devices||{}),lanStatus:{...(state.devices?.lanStatus||{}),activeInvitation:inv}};
+        return copy(inv);
+      },
+      CancelV3LANInvitation: async()=>{
+        state.devices={...(state.devices||{}),lanStatus:{...(state.devices?.lanStatus||{}),activeInvitation:null}};
+      },
+      ApproveV3LANDevice: async()=>{
+        state.devices={...(state.devices||{}),state:'ready',transportMode:'lan',relayURL:'https://192.168.1.10:48123',relayIsLocal:false,enabled:false,paused:false,sessionID:'lan-owner-session',deviceID:'1'.repeat(32),peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],canRevoke:true,lanStatus:{isHost:true,hostRunning:true,hostOrigin:'https://192.168.1.10:48123',hostIP:'192.168.1.10',deviceName:'DESKTOP-OWNER'},exchangeStatusText:'Готов к обмену (выключен до согласия)'};
+      },
+      DiscoverV3LANPeers: async()=>options.lanPeers||[{deviceName:'DESKTOP-OWNER',host:'192.168.1.10',port:48123,origin:'https://192.168.1.10:48123',mode:'pairing'}],
+      JoinV3LANByCode: async(hostOrigin)=>{
+        const preview={invitationID:'lan-inv-1',hostOrigin:hostOrigin||'https://192.168.1.10:48123',hostDeviceName:'DESKTOP-OWNER',ownerFingerprint:'b'.repeat(64),expiresAt:Math.floor(Date.now()/1000)+300};
+        state.devices={...(state.devices||{}),role:'recipient',transportMode:'lan',fingerprint:'b'.repeat(64),lanStatus:{isHost:false,joinHostOrigin:preview.hostOrigin,joinHostDeviceName:'DESKTOP-OWNER',joinOwnerFingerprint:'b'.repeat(64)}};
+        return preview;
+      },
+      SubmitV3LANRequest: async()=>{
+        const view={requestFingerprint:'c'.repeat(64),verificationCode:'1234-5678-9012',hostOrigin:'https://192.168.1.10:48123',hostDeviceName:'DESKTOP-OWNER'};
+        state.devices={...(state.devices||{}),state:'recipient',role:'recipient',transportMode:'lan',sessionID:'lan-rec-pairing',fingerprint:'b'.repeat(64),requestFingerprint:'c'.repeat(64),lanStatus:{isHost:false,joinHostOrigin:view.hostOrigin,joinHostDeviceName:'DESKTOP-OWNER',joinOwnerFingerprint:'b'.repeat(64),joinRequestFingerprint:'c'.repeat(64),joinVerificationCode:'1234-5678-9012',joinSubmitted:true},peers:[],conflicts:[]};
+        return view;
+      },
+      CompleteV3LANJoin: async()=>{
+        state.devices={...(state.devices||{}),state:'ready',transportMode:'lan',relayURL:'https://192.168.1.10:48123',relayIsLocal:false,enabled:false,paused:false,sessionID:'lan-rec-session',deviceID:'2'.repeat(32),peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],canRevoke:false,lanStatus:{isHost:false},exchangeStatusText:'Готов к обмену (выключен до согласия)'};
+      },
+      RefreshV3LANPeerAddress: async()=>{
+        state.devices={...(state.devices||{}),relayURL:'https://192.168.1.25:49001',enabled:false};
+        return 'https://192.168.1.25:49001';
+      },
+      DiagnoseV3LAN: async()=>options.lanDiagnostic||{ok:false,category:'client-isolated',message:'Основной ПК недоступен по локальной сети: сеть может изолировать устройства (гостевой Wi-Fi / AP Isolation), брандмауэр Windows блокирует обмен или основной ПК выключен.',details:'Проверьте частную сеть или явно выберите другой способ синхронизации.',canRetry:true,fallbackModes:options.managedRelayAvailable?['managed','private']:['private'],discoveredCount:0},
       OpenV3DeviceInvitation: async()=>{if(options.cancelInvitationOpen)return '';state.devices={...state.devices,role:'recipient',fingerprint:'b'.repeat(64)};return state.devices.fingerprint;},
       SaveV3DeviceInvitation: async()=>options.cancelDeviceSave?'':'passwordsaver-invitation.json',
       CreateAndSaveV3DeviceRequest: async()=>{

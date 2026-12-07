@@ -21,6 +21,7 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	cryptov2 "password-saver/crypto/v2"
+	"password-saver/internal/lansync"
 	"password-saver/internal/replicastore"
 	"password-saver/internal/syncmerge"
 	"password-saver/internal/syncpair"
@@ -95,6 +96,7 @@ type DevicesStatus struct {
 	LastSyncAt            int64                 `json:"lastSyncAt,omitempty"`
 	ExchangeStatusText    string                `json:"exchangeStatusText,omitempty"`
 	ManagedPairing        *ManagedPairingView   `json:"managedPairing,omitempty"`
+	LANStatus             *LANTransportStatus   `json:"lanStatus,omitempty"`
 	AnswerPrepared        bool                  `json:"answerPrepared"`
 	SessionID             string                `json:"sessionID"`
 	State                 string                `json:"state"`
@@ -134,6 +136,8 @@ type deviceConfig struct {
 	RelayURL, Token, CAPEM     string
 	NextToken                  string
 	Local                      bool
+	LANHost                    bool
+	LANHostIP                  string
 }
 type deviceWorkspace struct {
 	authID          string
@@ -153,12 +157,19 @@ type deviceWorkspace struct {
 	adminCancel     context.CancelFunc
 	reconnect       *deviceReconnect
 	managedPairing  *ManagedPairingView
+	lanHost         *lansync.Host
+	lanInvitation   *LANInvitationView
 	lastRun         *DeviceExchangeResult
 }
 
 func (d *deviceWorkspace) close() {
 	d.lastRun = nil
 	d.managedPairing = nil
+	d.lanInvitation = nil
+	if d.lanHost != nil {
+		d.lanHost.Close()
+		d.lanHost = nil
+	}
 	if d.reconnect != nil {
 		clear(d.reconnect.point.Wire)
 		d.reconnect = nil
@@ -281,6 +292,9 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 		if a.deviceWorkspaceExistsLocked() {
 			s.State = "closed"
 		}
+		if s.TransportMode == "lan" || a.lanJoin != nil {
+			s.LANStatus = a.lanStatusLocked()
+		}
 		return s, nil
 	}
 	c := &d.config
@@ -308,6 +322,9 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 		s.ManagedPairing = &copyPairing
 	} else if c.PendingPairingCode != "" {
 		s.ManagedPairing = &ManagedPairingView{Code: c.PendingPairingCode, State: "requested"}
+	}
+	if s.TransportMode == "lan" || a.lanJoin != nil || d.lanHost != nil || c.LANHost {
+		s.LANStatus = a.lanStatusLocked()
 	}
 	if c.Local {
 		s.State = "local-v2-copy"

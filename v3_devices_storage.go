@@ -30,6 +30,12 @@ func validateDeviceDirectory(path string, pairing bool) error {
 			}
 			continue
 		}
+		if !pairing && name == "lan-relay" {
+			if err = validateLANRelayDirectory(child); err != nil {
+				return err
+			}
+			continue
+		}
 		known := false
 		if pairing {
 			known = name == v3PairingFile
@@ -43,6 +49,38 @@ func validateDeviceDirectory(path string, pairing bool) error {
 					known = true
 				}
 			}
+		}
+		if !known && !isVaultWriteTemporary(name) {
+			return ErrVaultStorageUnsafe
+		}
+		if _, err = statStorageFile(child, cryptov2.MaxContainerSize); err != nil {
+			if errors.Is(err, os.ErrNotExist) && (strings.HasSuffix(name, "-wal") || strings.HasSuffix(name, "-shm") || strings.HasSuffix(name, "-journal") || isVaultWriteTemporary(name)) {
+				continue
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func validateLANRelayDirectory(path string) error {
+	if err := checkExistingPathComponents(path); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return err
+	}
+	if len(entries) > 16 {
+		return ErrVaultStorageUnsafe
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		child := filepath.Join(path, name)
+		known := false
+		switch name {
+		case "relay.sqlite", "relay.sqlite-wal", "relay.sqlite-shm", "relay.sqlite-journal", "tls-ca.crt", "tls-ca.key":
+			known = true
 		}
 		if !known && !isVaultWriteTemporary(name) {
 			return ErrVaultStorageUnsafe

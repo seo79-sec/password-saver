@@ -112,6 +112,9 @@ test('backend errors are rendered as safe actionable messages', () => {
   assert.match(friendlyBackendError('checkpoint differs from the verified relay prefix; complete normal exchange before exporting'), /Сначала завершите штатный обмен/);
   assert.match(friendlyBackendError('Снимок содержит правки сверх проверенного курсора. Сначала завершите штатный обмен и повторите экспорт'), /Сначала завершите штатный обмен/);
   assert.match(friendlyBackendError('invalid reconnect checkpoint: invalid reconnect checkpoint signature'), /не прошла проверку подписи/);
+  assert.match(friendlyBackendError('lan invitation expired'), /5 минут/);
+  assert.match(friendlyBackendError('owner confirmation required'), /код сверки/);
+  assert.match(friendlyBackendError('unauthorized lan request'), /Отклонено основным ПК/);
 });
 
 test('password visibility is hidden initially and toggles per record', () => {

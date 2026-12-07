@@ -396,11 +396,18 @@ func (a *App) finalizeV3RelayLocked(password, transportMode, origin, token, caPE
 		d.store.Close()
 	}
 	d.store = store
-	if transportMode == "managed" {
+	switch transportMode {
+	case "managed":
 		d.config.TransportMode = "managed"
 		d.config.LocalRelayDir = ""
-	} else {
+		d.config.LANHost = false
+	case "lan":
+		d.config.TransportMode = "lan"
+		d.config.LocalRelayDir = ""
+		d.config.LANHost = d.config.Role == "owner"
+	default:
 		d.config.TransportMode = "private"
+		d.config.LANHost = false
 	}
 	d.config.PendingPairingCode = ""
 	d.config.RelayURL, d.config.Token, d.config.CAPEM = normalizedOrigin, token, caPEM
