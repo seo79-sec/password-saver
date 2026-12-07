@@ -1,5 +1,5 @@
 export namespace main {
-
+	
 	export class Account {
 	    id: string;
 	    title: string;
@@ -7,11 +7,11 @@ export namespace main {
 	    password: string;
 	    updatedAt: number;
 	    syncVersion?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Account(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -27,11 +27,11 @@ export namespace main {
 	    deleted: boolean;
 	    title: string;
 	    login: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DeviceVersion(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -43,17 +43,17 @@ export namespace main {
 	export class DeviceConflict {
 	    recordID: string;
 	    versions: DeviceVersion[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DeviceConflict(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.recordID = source["recordID"];
 	        this.versions = this.convertValues(source["versions"], DeviceVersion);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -72,15 +72,41 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class DeviceExchangeResult {
+	    status: string;
+	    cursorBefore: number;
+	    cursorAfter: number;
+	    queueBefore: number;
+	    queueAfter: number;
+	    sent: number;
+	    received: number;
+	    summary: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DeviceExchangeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.cursorBefore = source["cursorBefore"];
+	        this.cursorAfter = source["cursorAfter"];
+	        this.queueBefore = source["queueBefore"];
+	        this.queueAfter = source["queueAfter"];
+	        this.sent = source["sent"];
+	        this.received = source["received"];
+	        this.summary = source["summary"];
+	    }
+	}
 	export class DeviceMigrationPreview {
 	    token: string;
 	    count: number;
 	    sourceSHA256: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DeviceMigrationPreview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -91,37 +117,106 @@ export namespace main {
 	export class DevicePeer {
 	    id: string;
 	    owner: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DevicePeer(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.owner = source["owner"];
 	    }
 	}
+	export class DeviceReconnectRecordDiff {
+	    recordID: string;
+	    side: string;
+	    localVersions: number;
+	    localDeletions: number;
+	    mergedVersions: number;
+	    mergedDeletions: number;
+	    conflict: boolean;
+	    editDeleteConflict: boolean;
+	    variants: DeviceVersion[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DeviceReconnectRecordDiff(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.recordID = source["recordID"];
+	        this.side = source["side"];
+	        this.localVersions = source["localVersions"];
+	        this.localDeletions = source["localDeletions"];
+	        this.mergedVersions = source["mergedVersions"];
+	        this.mergedDeletions = source["mergedDeletions"];
+	        this.conflict = source["conflict"];
+	        this.editDeleteConflict = source["editDeleteConflict"];
+	        this.variants = this.convertValues(source["variants"], DeviceVersion);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class DeviceReconnectPreview {
+	    generation: number;
 	    cursor: number;
 	    checkpointSHA256: string;
 	    comparison: string;
 	    unsent: number;
 	    pending: number;
-
+	    diffs: DeviceReconnectRecordDiff[];
+	
 	    static createFrom(source: any = {}) {
 	        return new DeviceReconnectPreview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.generation = source["generation"];
 	        this.cursor = source["cursor"];
 	        this.checkpointSHA256 = source["checkpointSHA256"];
 	        this.comparison = source["comparison"];
 	        this.unsent = source["unsent"];
 	        this.pending = source["pending"];
+	        this.diffs = this.convertValues(source["diffs"], DeviceReconnectRecordDiff);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
+	
 	export class DeviceReconnectReview {
 	    generation: number;
 	    token: string;
@@ -129,11 +224,13 @@ export namespace main {
 	    cursor: number;
 	    remaining: number;
 	    records: number;
-
+	    shortPath: boolean;
+	    diffs: DeviceReconnectRecordDiff[];
+	
 	    static createFrom(source: any = {}) {
 	        return new DeviceReconnectReview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.generation = source["generation"];
@@ -142,9 +239,29 @@ export namespace main {
 	        this.cursor = source["cursor"];
 	        this.remaining = source["remaining"];
 	        this.records = source["records"];
+	        this.shortPath = source["shortPath"];
+	        this.diffs = this.convertValues(source["diffs"], DeviceReconnectRecordDiff);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
-
+	
 	export class DevicesStatus {
 	    sessionID: string;
 	    state: string;
@@ -161,11 +278,12 @@ export namespace main {
 	    conflicts: DeviceConflict[];
 	    canRevoke: boolean;
 	    relayURL: string;
-
+	    lastRun?: DeviceExchangeResult;
+	
 	    static createFrom(source: any = {}) {
 	        return new DevicesStatus(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.sessionID = source["sessionID"];
@@ -183,8 +301,9 @@ export namespace main {
 	        this.conflicts = this.convertValues(source["conflicts"], DeviceConflict);
 	        this.canRevoke = source["canRevoke"];
 	        this.relayURL = source["relayURL"];
+	        this.lastRun = this.convertValues(source["lastRun"], DeviceExchangeResult);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -206,11 +325,11 @@ export namespace main {
 	export class ExternalImportChoice {
 	    index: number;
 	    separate: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportChoice(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
@@ -222,11 +341,11 @@ export namespace main {
 	    title: string;
 	    login: string;
 	    conflict: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportRow(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
@@ -241,11 +360,11 @@ export namespace main {
 	    accountCount: number;
 	    totpEnabled: boolean;
 	    records: ExternalImportRow[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportReview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -254,7 +373,7 @@ export namespace main {
 	        this.totpEnabled = source["totpEnabled"];
 	        this.records = this.convertValues(source["records"], ExternalImportRow);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -273,15 +392,15 @@ export namespace main {
 		    return a;
 		}
 	}
-
+	
 	export class ExternalImportSelection {
 	    token: string;
 	    fileName: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportSelection(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -295,11 +414,11 @@ export namespace main {
 	    totpEnabled: boolean;
 	    primaryPresent: boolean;
 	    backupPresent: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ExternalRestorePreview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -314,11 +433,11 @@ export namespace main {
 	    token: string;
 	    path: string;
 	    targetPath: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new LegacyStorageSelection(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -332,11 +451,11 @@ export namespace main {
 	    invitation: string;
 	    expires: number;
 	    count: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PhoneTransferInvitation(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -356,11 +475,11 @@ export namespace main {
 	    migrationPending: boolean;
 	    temporaryFiles: number;
 	    diagnostic: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new StorageLocationStatus(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.state = source["state"];
@@ -377,11 +496,11 @@ export namespace main {
 	export class TOTPSetup {
 	    secret: string;
 	    qrCode: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new TOTPSetup(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.secret = source["secret"];
@@ -393,11 +512,11 @@ export namespace main {
 	    v2ContainerPresent: boolean;
 	    v2BackupPresent: boolean;
 	    preparationFresh: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new VaultPublicStatus(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.state = source["state"];
@@ -410,15 +529,15 @@ export namespace main {
 }
 
 export namespace qrtransfer {
-
+	
 	export class Candidate {
 	    fingerprint: string;
 	    deviceID: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Candidate(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.fingerprint = source["fingerprint"];
@@ -431,11 +550,11 @@ export namespace qrtransfer {
 	    approved: string;
 	    expires: number;
 	    count: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.closed = source["closed"];
@@ -444,7 +563,7 @@ export namespace qrtransfer {
 	        this.expires = source["expires"];
 	        this.count = source["count"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -465,3 +584,4 @@ export namespace qrtransfer {
 	}
 
 }
+

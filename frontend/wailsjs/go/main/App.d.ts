@@ -35,6 +35,8 @@ export function CancelV3DeviceSetup(arg1:string,arg2:string):Promise<void>;
 
 export function CancelV3DevicesPreparation(arg1:string):Promise<void>;
 
+export function CancelV3Reconnect(arg1:string):Promise<void>;
+
 export function CancelVaultRecovery(arg1:string):Promise<void>;
 
 export function CancelVaultReset(arg1:string):Promise<void>;

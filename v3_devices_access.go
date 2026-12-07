@@ -65,7 +65,10 @@ func (a *App) UpdateV3RelayAccess(password, code, token, caPEM string) error {
 		d.reconnect.proof = nil
 		d.reconnect.stage = ""
 		d.reconnect.token = ""
+		d.reconnect.shortPath = false
+		d.reconnect.diffs = nil
 	}
+	d.lastRun = nil
 	d.session = session
 	d.authID = sessionID
 	return nil

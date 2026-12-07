@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"password-saver/internal/replicastore"
+	"password-saver/internal/syncmerge"
 	"password-saver/internal/syncwire"
 )
 
@@ -43,6 +44,12 @@ func (p ReconnectMergePreview) Confirmation() ReconnectMergeConfirmation {
 	return p.confirmation
 }
 
+// Advances reports whether applying this review mutates cursor, incoming
+// journal envelopes, or acknowledged send sequence.
+func (p ReconnectMergePreview) Advances() bool {
+	return p.confirmation.advances
+}
+
 type reconnectMergeReader interface {
 	reconnectReader
 	replicaIdentity
@@ -60,32 +67,50 @@ func ReviewReconnect(ctx context.Context, store reconnectMergeReader, confirmed 
 	return previewReconnectMerge(ctx, store, confirmed, remote, log, through, true)
 }
 
+// ReviewReconnectWithSnapshot performs the same read-only review as ReviewReconnect
+// and also returns the in-memory merged snapshot so Go callers can render safe
+// per-record conflict metadata without a second network pass. Callers must clear
+// Version.Data slices after extracting display-only metadata.
+func ReviewReconnectWithSnapshot(ctx context.Context, store reconnectMergeReader, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, through uint64) (ReconnectMergePreview, []syncmerge.Record, error) {
+	return previewReconnectMergeWithSnapshot(ctx, store, confirmed, remote, log, through, true)
+}
+
 func previewReconnectMerge(ctx context.Context, store reconnectMergeReader, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, through uint64, allowEmpty bool) (ReconnectMergePreview, error) {
+	result, snapshot, err := previewReconnectMergeWithSnapshot(ctx, store, confirmed, remote, log, through, allowEmpty)
+	for i := range snapshot {
+		for j := range snapshot[i].Versions {
+			clear(snapshot[i].Versions[j].Data)
+		}
+	}
+	return result, err
+}
+
+func previewReconnectMergeWithSnapshot(ctx context.Context, store reconnectMergeReader, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, through uint64, allowEmpty bool) (ReconnectMergePreview, []syncmerge.Record, error) {
 	view, err := store.ReadExchange(ctx, confirmed)
 	if err != nil {
-		return ReconnectMergePreview{}, err
+		return ReconnectMergePreview{}, nil, err
 	}
 	plan, err := prepareReconnectMerge(ctx, view, confirmed, remote, log, through)
 	if err != nil {
-		return ReconnectMergePreview{}, err
+		return ReconnectMergePreview{}, nil, err
 	}
 	defer clear(plan.checkpoint)
 	if !allowEmpty && !plan.hasQueued {
-		return ReconnectMergePreview{}, ErrReconnectNotReady
+		return ReconnectMergePreview{}, nil, ErrReconnectNotReady
 	}
 
 	b := confirmed.Binding
 	confirmed = reconnectReplayContext(confirmed, view.State)
 	merged, err := syncwire.RestoreCheckpoint(plan.checkpoint, b.SpaceID, b.Epoch+1, confirmed.EpochKey, confirmed.Signers)
 	if err != nil {
-		return ReconnectMergePreview{}, err
+		return ReconnectMergePreview{}, nil, err
 	}
 	receipt := replicastore.ReconnectMergeReceipt{
 		Generation: view.Generation, CheckpointHash: remote.CheckpointHash, MergeHash: plan.mergeHash, Cursor: through, RelayHash: plan.relayHash,
 	}
 	source, err := reconnectSource(log, b)
 	if err != nil {
-		return ReconnectMergePreview{}, err
+		return ReconnectMergePreview{}, nil, err
 	}
 	result := ReconnectMergePreview{
 		Generation: receipt.Generation, CheckpointHash: receipt.CheckpointHash, MergeHash: receipt.MergeHash, Cursor: receipt.Cursor,
@@ -93,10 +118,11 @@ func previewReconnectMerge(ctx context.Context, store reconnectMergeReader, conf
 		confirmation: ReconnectMergeConfirmation{replicaID: store.Identity(), binding: b, receipt: receipt, source: source,
 			advances: len(plan.incoming) > 0 || plan.sent != view.State.SentSequence || through != view.State.Cursor},
 	}
-	for _, change := range diffReconnectRecords(view.Snapshot, merged.Snapshot()) {
+	snapshot := merged.Snapshot()
+	for _, change := range diffReconnectRecords(view.Snapshot, snapshot) {
 		result.Records = append(result.Records, ReconnectMergeRecord{ID: change.ID, Local: change.Local, Merged: change.Remote})
 	}
-	return result, nil
+	return result, snapshot, nil
 }
 
 type reconnectMergeStore interface {
