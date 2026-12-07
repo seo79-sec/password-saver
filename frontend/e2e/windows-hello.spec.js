@@ -26,3 +26,23 @@ test('Windows Hello cancellation discards a late result and leaves the password 
   await page.getByRole('button',{name:'Подтвердить удаление мастер-паролем'}).click();
   await expect(page.getByRole('dialog').getByLabel('Текущий мастер-пароль')).toBeVisible();
 });
+
+test('Windows Hello login waits for TOTP and leaves password login available', async ({page}) => {
+  await installBridge(page, {totp:true, vault:{windowsHelloLogin:true}});
+  await page.goto('/');
+  await page.evaluate(() => {
+    const app = window.go.main.App = Object.create(window.go.main.App);
+    app.LoginV2WithWindowsHello = async () => {
+      window.mock.locked = false;
+      window.mock.pending = true;
+      return true;
+    };
+  });
+  await expect(page.getByRole('button',{name:'Разблокировать',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Войти через Windows Hello'}).click();
+  await expect(page.getByLabel('Код TOTP',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Мои пароли'})).toHaveCount(0);
+  await page.getByLabel('Код TOTP',{exact:true}).fill('123456');
+  await page.getByRole('button',{name:'Подтвердить код'}).click();
+  await expect(page.getByRole('heading',{name:'Мои пароли'})).toBeVisible();
+});

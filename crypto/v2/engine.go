@@ -25,7 +25,7 @@ const (
 	RecoveryFormatVersion     = 3
 	AuthRecoveryFormatVersion = 4
 	AEADAES256GCM             = "aes-256-gcm"
-	KDFArgon2id           = "argon2id"
+	KDFArgon2id               = "argon2id"
 
 	SaltSize             = 32
 	DEKSize              = 32
@@ -148,12 +148,12 @@ type KDFMetadata struct {
 // Container is the canonical JSON wire representation. AEAD tags are appended
 // to WrappedDEK and Ciphertext by cipher.AEAD.Seal and stored in those fields.
 type Container struct {
-	Format     string        `json:"format"`
-	Version    uint16        `json:"version"`
-	AEAD       string        `json:"aead"`
-	KDF        KDFMetadata   `json:"kdf"`
-	WrapNonce  string        `json:"wrapNonce"`
-	WrappedDEK string        `json:"wrappedDEK"`
+	Format       string            `json:"format"`
+	Version      uint16            `json:"version"`
+	AEAD         string            `json:"aead"`
+	KDF          KDFMetadata       `json:"kdf"`
+	WrapNonce    string            `json:"wrapNonce"`
+	WrappedDEK   string            `json:"wrappedDEK"`
 	Nonce        string            `json:"nonce"`
 	Ciphertext   string            `json:"ciphertext"`
 	Recovery     *RecoverySlot     `json:"recovery,omitempty"`
@@ -664,6 +664,9 @@ func makePayloadAAD(container Container, nonce []byte) []byte {
 		writeField(&buffer, []byte(slot.Salt))
 		writeField(&buffer, []byte(slot.Nonce))
 		writeField(&buffer, []byte(slot.WrappedDEK))
+		if slot.WindowsHelloDevice != "" {
+			writeField(&buffer, []byte(slot.WindowsHelloDevice))
+		}
 	}
 	return buffer.Bytes()
 }

@@ -3,9 +3,10 @@
 package authrecovery
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -251,6 +252,7 @@ type winAssertion struct {
 // WebAuthnRegistration contains the credential and optional initial PRF output
 // returned by a physical Windows WebAuthn PRF registration ceremony.
 type WebAuthnRegistration struct {
+	DeviceBound   bool
 	CredentialID  []byte
 	AAGUIDHex     string
 	UsedTransport uint32
@@ -478,6 +480,7 @@ func RegisterWebAuthnPRF(hwnd uintptr, rpID, userDisplayName string, userID, prf
 		if authData[32]&0x40 != 0 {
 			reg.AAGUIDHex = hex.EncodeToString(authData[37:53])
 		}
+		reg.DeviceBound = authData[32]&0x1d == 0x05 // UP and UV, no BE or BS.
 	}
 	if attest.dwVersion >= 7 && attest.pHmacSecret != nil && attest.pHmacSecret.cbFirst == SecretSize && attest.pHmacSecret.pbFirst != nil {
 		reg.PRFOutput = append([]byte(nil), unsafe.Slice(attest.pHmacSecret.pbFirst, SecretSize)...)
@@ -489,6 +492,17 @@ func RegisterWebAuthnPRF(hwnd uintptr, rpID, userDisplayName string, userID, prf
 // restricted strictly to credentialID, requiring User Verification, and
 // returns the deterministic 32-byte PRF output for prfSalt.
 func AssertWebAuthnPRF(hwnd uintptr, rpID string, credentialID, prfSalt []byte) ([]byte, error) {
+	return assertWebAuthnPRF(hwnd, rpID, credentialID, prfSalt, false)
+}
+
+func AssertWindowsHelloPRF(hwnd uintptr, rpID string, credentialID, prfSalt []byte) ([]byte, error) {
+	if hwnd == 0 {
+		return nil, ErrPlatformUnsupported
+	}
+	return assertWebAuthnPRF(hwnd, rpID, credentialID, prfSalt, true)
+}
+
+func assertWebAuthnPRF(hwnd uintptr, rpID string, credentialID, prfSalt []byte, localOnly bool) ([]byte, error) {
 	caps := ProbeWebAuthn()
 	if !caps.Available || caps.APIVersion < 6 {
 		return nil, ErrPlatformUnsupported
@@ -540,6 +554,9 @@ func AssertWebAuthnPRF(hwnd uintptr, rpID string, credentialID, prfSalt []byte) 
 		pHmacSecretSaltValues:         &saltValues,
 	}
 
+	if localOnly {
+		opts.dwAuthenticatorAttachment = webauthnAttachmentPlatform
+	}
 	var assertion *winAssertion
 	hr, _, _ := procWebAuthNGetAssert.Call(
 		defaultWindowHandle(hwnd),
@@ -559,13 +576,18 @@ func AssertWebAuthnPRF(hwnd uintptr, rpID string, credentialID, prfSalt []byte) 
 	if assertion.dwVersion < 3 || assertion.pHmacSecret == nil || assertion.pHmacSecret.cbFirst != SecretSize || assertion.pHmacSecret.pbFirst == nil {
 		return nil, ErrPRFNotSupported
 	}
-	// Verify User Verified (UV, bit 2 = 0x04) flag in authenticatorData.
-	if assertion.cbAuthenticatorData >= 37 && assertion.pbAuthenticatorData != nil {
-		authData := unsafe.Slice(assertion.pbAuthenticatorData, assertion.cbAuthenticatorData)
-		if authData[32]&0x04 == 0 {
-			return nil, ErrAuthRecoveryInvalid
-		}
-		_ = binary.BigEndian.Uint32(authData[33:37])
+	if assertion.cbAuthenticatorData < 37 || assertion.pbAuthenticatorData == nil ||
+		assertion.Credential.cbId != uint32(len(credentialID)) || assertion.Credential.pbId == nil {
+		return nil, ErrAuthRecoveryInvalid
+	}
+	authData := unsafe.Slice(assertion.pbAuthenticatorData, 37)
+	rpHash := sha256.Sum256([]byte(rpID))
+	if !bytes.Equal(authData[:32], rpHash[:]) || authData[32]&0x04 == 0 ||
+		!bytes.Equal(unsafe.Slice(assertion.Credential.pbId, len(credentialID)), credentialID) {
+		return nil, ErrAuthRecoveryInvalid
+	}
+	if localOnly && (assertion.dwVersion < 4 || assertion.dwUsedTransport != 0x10 || authData[32]&0x1d != 0x05) {
+		return nil, ErrAuthRecoveryInvalid
 	}
 	out := append([]byte(nil), unsafe.Slice(assertion.pHmacSecret.pbFirst, SecretSize)...)
 	return out, nil

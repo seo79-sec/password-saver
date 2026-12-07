@@ -27,6 +27,7 @@ type App struct {
 	cm                         *crypto.CryptoManager
 	v2Session                  *v2VaultSession
 	pendingHello               *helloRequest
+	helloLogin                 *helloLoginAttempt
 	hello                      helloPlatform
 	v2Engine                   *cryptov2.Engine
 	v2Activation               *v2ActivationService
@@ -167,6 +168,7 @@ func (a *App) Logout() {
 
 func (a *App) logoutLocked() {
 	a.clearHelloLocked()
+	a.helloLogin = nil
 	if a.devices != nil {
 		a.devices.close()
 		a.devices = nil
@@ -876,6 +878,14 @@ func (a *App) Verify2FA(code string) error {
 	if a.twoFAVerified {
 		return nil
 	}
+	if a.helloLogin != nil {
+		device, err := a.hello.device()
+		if err != nil || device != a.helloLogin.device ||
+			(a.idleTimeout > 0 && time.Since(a.lastActivity) >= a.idleTimeout) || a.helloLogin.check() != nil {
+			a.logoutLocked()
+			return errHelloExpired
+		}
+	}
 	if err := a.checkTOTPAttemptsLocked(); err != nil {
 		return err
 	}
@@ -892,6 +902,7 @@ func (a *App) Verify2FA(code string) error {
 
 	// Код верный! Разблокируем полный доступ к функциям приложения
 	a.twoFAVerified = true
+	a.helloLogin = nil
 	a.totpFailures = 0
 	a.totpBlockedUntil = time.Time{}
 	a.lastActivity = time.Now()

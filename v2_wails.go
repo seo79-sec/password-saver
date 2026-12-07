@@ -32,6 +32,7 @@ type VaultPublicStatus struct {
 	MasterPasswordHint     string `json:"masterPasswordHint,omitempty"`
 	AuthRecoveryConfigured bool   `json:"authRecoveryConfigured,omitempty"`
 	AuthRecoveryLabel      string `json:"authRecoveryLabel,omitempty"`
+	WindowsHelloLogin      bool   `json:"windowsHelloLogin,omitempty"`
 }
 
 var (
@@ -208,7 +209,7 @@ func vaultPublicStatusLocked(directory string) VaultPublicStatus {
 		}
 		return VaultPublicStatus{State: VaultStateV1Prepared, V2ContainerPresent: candidate, PreparationFresh: fresh, MasterPasswordHint: hint}
 	case selectorActiveV2:
-		authConfigured, authLabel := inspectActiveV2AuthRecoverySummary(directory)
+		authConfigured, authLabel, helloLogin := inspectActiveV2AuthRecoverySummary(directory)
 		return VaultPublicStatus{
 			State:                  VaultStateV2Active,
 			V2ContainerPresent:     candidate,
@@ -216,6 +217,7 @@ func vaultPublicStatusLocked(directory string) VaultPublicStatus {
 			MasterPasswordHint:     hint,
 			AuthRecoveryConfigured: authConfigured,
 			AuthRecoveryLabel:      authLabel,
+			WindowsHelloLogin:      helloLogin,
 		}
 	default:
 		return VaultPublicStatus{State: VaultStateAmbiguous}
@@ -265,6 +267,10 @@ func (a *App) LoginV2(password string) (bool, error) {
 		}
 		return false, err
 	}
+	return a.installV2LoginLocked(session, vault), nil
+}
+
+func (a *App) installV2LoginLocked(session *v2VaultSession, vault *Vault) bool {
 	a.cm = nil
 	a.v2Session = session
 	a.vault = vault
@@ -279,7 +285,7 @@ func (a *App) LoginV2(password string) (bool, error) {
 	}
 	a.lastActivity = time.Now()
 	a.armIdleTimerLocked()
-	return needsTOTP, nil
+	return needsTOTP
 }
 
 // PrepareV2Migration requires a live, fully authenticated v1 session and

@@ -5,7 +5,7 @@
   import {
     CreateRecoveryKeyShares, VerifyRecoveryKey, VerifyRecoveryKeyShares, DisableRecoveryKey, PrepareRecoveryKeyReset, PrepareRecoverySharesReset,
     ConfirmRecoveryKeyReset, ConfirmRecoveryKeyResetWithHint, CancelRecoveryKeyReset, IsLocked, GenerateMasterPasswordHint,
-    GetAuthRecoveryStatus, RegisterAuthRecovery, DisableAuthRecovery, PrepareAuthRecoveryReset,
+    GetAuthRecoveryStatus, RegisterAuthRecovery, RegisterWindowsHelloLogin, DisableAuthRecovery, PrepareAuthRecoveryReset,
   } from '../../wailsjs/go/main/App.js';
 
   export let recover = false;
@@ -27,6 +27,7 @@
   let code = '';
   let key = '';
   let authLabel = '';
+  let enableHelloLogin = false;
   let authStatus = null;
   let printedShares = [];
   let firstShare = '';
@@ -89,6 +90,7 @@
 
   function chooseAction(event) {
     action = event.currentTarget.value;
+    enableHelloLogin = false;
     unsetCredentials();
     error = message = '';
   }
@@ -124,7 +126,9 @@
         : action === 'verify' ? (inputMode === 'shares'
           ? VerifyRecoveryKeyShares(password, code, firstShare, secondShare)
           : VerifyRecoveryKey(password, code, key.trim()))
-        : action === 'auth-register' ? RegisterAuthRecovery(password, code, authLabel.trim())
+        : action === 'auth-register' ? (enableHelloLogin
+          ? RegisterWindowsHelloLogin(password, code, authLabel.trim())
+          : RegisterAuthRecovery(password, code, authLabel.trim()))
         : action === 'auth-disable' ? DisableAuthRecovery(password, code)
         : DisableRecoveryKey(password, code);
       unsetCredentials();
@@ -136,9 +140,12 @@
         authStatus = result || authStatus;
         if (result?.label) authLabel = result.label;
         message = `Аутентификатор «${result?.label || 'WebAuthn PRF'}» подключён для восстановления этого хранилища.`;
+        if (result?.windowsHelloLogin) message += ' Вход через Windows Hello включён на этом ПК.';
+        dispatch('changed');
       } else if (action === 'auth-disable') {
         await refreshAuthStatus();
         message = 'Восстановление с аутентификатором отключено.';
+        dispatch('changed');
       } else {
         message = action === 'verify' ? 'Ключ подходит к текущему хранилищу.' : 'Восстановление по ключу отключено.';
       }
@@ -260,6 +267,7 @@
           <div class="auth-status-note">
             {#if authStatus?.configured}
               <p>Подключённый аутентификатор: <strong>{authStatus.label || 'WebAuthn PRF'}</strong>.</p>
+              {#if authStatus.windowsHelloLogin}<p>Вход через Windows Hello включён на этом ПК.</p>{/if}
             {:else}
               <p class="muted">Аутентификатор для этого хранилища пока не подключён.</p>
             {/if}
@@ -273,6 +281,10 @@
             <label>Название аутентификатора (необязательно)
               <input type="text" maxlength="80" bind:value={authLabel} placeholder="Например, Windows Hello или YubiKey 5C" autocomplete="off" disabled={busy} />
             </label>
+            {#if authStatus?.prfApiReady && authStatus?.uvpaAvailable}
+              <label class="backup-choice"><input type="checkbox" bind:checked={enableHelloLogin} disabled={busy} />Также разрешить вход через Windows Hello на этом ПК</label>
+              {#if enableHelloLogin}<p class="muted">Windows создаст локальный passkey и попросит подтвердить открытие. При включённой 2FA для входа нужен код TOTP.</p>{/if}
+            {/if}
           {/if}
         {:else if action !== 'verify'}
           <p class="muted">Ранее экспортированные копии и диагностические архивы остаются читаемыми с прежними данными доступа.</p>

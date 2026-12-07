@@ -32,6 +32,10 @@ func (e *Engine) Unlock(masterPassword string, serialized []byte) (*Session, []b
 	if err != nil {
 		return nil, nil, err
 	}
+	return e.sessionFromOpened(opened)
+}
+
+func (e *Engine) sessionFromOpened(opened openedContainer) (*Session, []byte, error) {
 	payloadNonce, err := base64.StdEncoding.DecodeString(opened.container.Nonce)
 	if err != nil {
 		wipe(opened.dek)

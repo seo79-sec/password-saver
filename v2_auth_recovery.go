@@ -15,6 +15,7 @@ import (
 
 	cryptov2 "password-saver/crypto/v2"
 	"password-saver/internal/authrecovery"
+	"password-saver/internal/hello"
 )
 
 const (
@@ -44,16 +45,17 @@ var (
 // to the frontend. Credential IDs, salts, wrapped keys, and PRF outputs never
 // leave Go memory.
 type AuthRecoveryStatus struct {
-	Available        bool   `json:"available"`
-	PRFApiReady      bool   `json:"prfApiReady"`
-	APIVersion       uint32 `json:"apiVersion"`
-	UVPAAvailable    bool   `json:"uvpaAvailable"`
-	Configured       bool   `json:"configured"`
-	BackupConfigured bool   `json:"backupConfigured"`
-	Label            string `json:"label,omitempty"`
-	Method           string `json:"method,omitempty"`
-	AuthenticatorID  string `json:"authenticatorID,omitempty"`
-	V3Blocked        bool   `json:"v3Blocked,omitempty"`
+	Available         bool   `json:"available"`
+	PRFApiReady       bool   `json:"prfApiReady"`
+	APIVersion        uint32 `json:"apiVersion"`
+	UVPAAvailable     bool   `json:"uvpaAvailable"`
+	Configured        bool   `json:"configured"`
+	BackupConfigured  bool   `json:"backupConfigured"`
+	Label             string `json:"label,omitempty"`
+	Method            string `json:"method,omitempty"`
+	AuthenticatorID   string `json:"authenticatorID,omitempty"`
+	WindowsHelloLogin bool   `json:"windowsHelloLogin,omitempty"`
+	V3Blocked         bool   `json:"v3Blocked,omitempty"`
 }
 
 // GetAuthRecoveryStatus returns platform WebAuthn PRF readiness and whether the
@@ -96,6 +98,7 @@ func (a *App) GetAuthRecoveryStatus() AuthRecoveryStatus {
 			status.Label = slot.Label
 			status.Method = slot.Method
 			status.AuthenticatorID = slot.AuthenticatorID
+			status.WindowsHelloLogin = helloLoginSlotForDevice(slot, a.hello.device)
 		}
 	}
 	if backup, err := readV2File(paths.v2 + ".bak"); err == nil {
@@ -111,31 +114,39 @@ func (a *App) GetAuthRecoveryStatus() AuthRecoveryStatus {
 	return status
 }
 
-func inspectActiveV2AuthRecoverySummary(directory string) (bool, string) {
+func inspectActiveV2AuthRecoverySummary(directory string) (bool, string, bool) {
 	engine, err := createDefaultV2Engine()
 	if err != nil {
-		return false, ""
+		return false, "", false
 	}
 	paths := vaultPaths(directory)
 	v2VaultFileMu.Lock()
 	defer v2VaultFileMu.Unlock()
 	if primary, err := readV2File(paths.v2); err == nil {
 		if slot, slotErr := engine.InspectAuthRecoverySlot(primary); slotErr == nil {
-			return true, slot.Label
+			return true, slot.Label, !deviceWorkspaceOnDisk(directory) && helloLoginSlotForDevice(slot, hello.Device)
 		}
 	}
 	if backup, err := readV2File(paths.v2 + ".bak"); err == nil {
 		if slot, slotErr := engine.InspectAuthRecoverySlot(backup); slotErr == nil {
-			return true, slot.Label
+			return true, slot.Label, false
 		}
 	}
-	return false, ""
+	return false, "", false
 }
 
 // RegisterAuthRecovery registers or replaces a WebAuthn PRF authenticator for
 // an unlocked local v2 vault. Fresh master password and valid TOTP (when
 // enabled) are mandatory. Existing recovery key / Shamir shares remain valid.
 func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoveryStatus, error) {
+	return a.registerAuthRecovery(password, code, label, false)
+}
+
+func (a *App) RegisterWindowsHelloLogin(password, code, label string) (AuthRecoveryStatus, error) {
+	return a.registerAuthRecovery(password, code, label, true)
+}
+
+func (a *App) registerAuthRecovery(password, code, label string, enableLogin bool) (AuthRecoveryStatus, error) {
 	cleanLabel, err := sanitizeAuthRecoveryLabel(label)
 	if err != nil {
 		return AuthRecoveryStatus{}, err
@@ -151,6 +162,7 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		prfSalt      []byte
 		primaryHash  passwordChangeRevision
 		backupHash   passwordChangeRevision
+		loginDevice  string
 	)
 
 	err = func() error {
@@ -171,10 +183,13 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		}
 
 		session := a.v2Session
+		if session.isClosed() {
+			a.logoutLocked()
+			return errAuthRecoveryLocked
+		}
 		session.mu.Lock()
 		defer session.mu.Unlock()
 		if session.closed || session.crypto == nil || session.engine == nil {
-			a.logoutLocked()
 			return errAuthRecoveryLocked
 		}
 
@@ -189,7 +204,6 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		}
 		paths := vaultPaths(disk.directory)
 		if !sameStoragePath(session.path, paths.v2) || !disk.primary.hash.present || disk.primary.hash.digest != session.digest {
-			a.logoutLocked()
 			return ErrVaultSessionChanged
 		}
 		plaintext, err := session.engine.Decrypt(password, disk.primary.data)
@@ -199,6 +213,12 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		defer wipeBytes(plaintext)
 		if err := a.authenticateRecoveryPayload(plaintext, code); err != nil {
 			return err
+		}
+		if enableLogin {
+			loginDevice, err = a.hello.device()
+			if err != nil || loginDevice == "" {
+				return errAuthRecoveryPlatform
+			}
 		}
 
 		var parsed Vault
@@ -234,7 +254,16 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 	}
 
 	// Phase 2: run interactive WebAuthn PRF registration WITHOUT holding locks.
-	reg, err := authRecoveryRegister(0, authRecoveryRPID, authRecoveryUserDisplayName, profileBytes, prfSalt, 0)
+	var hwnd uintptr
+	var attachment uint32
+	if enableLogin {
+		hwnd, err = helloLoginWindow()
+		if err != nil {
+			return AuthRecoveryStatus{}, err
+		}
+		attachment = 1 // WEBAUTHN_AUTHENTICATOR_ATTACHMENT_PLATFORM
+	}
+	reg, err := authRecoveryRegister(hwnd, authRecoveryRPID, authRecoveryUserDisplayName, profileBytes, prfSalt, attachment)
 	if err != nil {
 		return AuthRecoveryStatus{}, mapAuthRecoveryError(err)
 	}
@@ -242,14 +271,24 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		return AuthRecoveryStatus{}, errAuthRecoveryPRFUnsupported
 	}
 	prfOutput := reg.PRFOutput
-	if len(prfOutput) != cryptov2.DEKSize {
+	defer func() { wipeBytes(prfOutput) }()
+	if enableLogin {
+		if !isHardwareHello(reg.AAGUIDHex) || reg.UsedTransport != 0x10 || !reg.DeviceBound {
+			return AuthRecoveryStatus{}, errHelloLoginUnavailable
+		}
+		wipeBytes(prfOutput)
+		// Check the newly created credential through the same path used at login.
+		prfOutput, err = helloLoginAssert(hwnd, authRecoveryRPID, reg.CredentialID, prfSalt)
+		if err != nil {
+			return AuthRecoveryStatus{}, mapAuthRecoveryError(err)
+		}
+	} else if len(prfOutput) != cryptov2.DEKSize {
 		wipeBytes(prfOutput)
 		prfOutput, err = authRecoveryAssert(0, authRecoveryRPID, reg.CredentialID, prfSalt)
 		if err != nil {
 			return AuthRecoveryStatus{}, mapAuthRecoveryError(err)
 		}
 	}
-	defer wipeBytes(prfOutput)
 	if len(prfOutput) != cryptov2.DEKSize {
 		return AuthRecoveryStatus{}, errAuthRecoveryPRFUnsupported
 	}
@@ -271,6 +310,12 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		}
 		if a.v2Session == nil || a.v2Session != sessionRef || a.vault == nil || a.isLockedLocked() {
 			return errAuthRecoveryLocked
+		}
+		if enableLogin {
+			device, err := a.hello.device()
+			if err != nil || device != loginDevice {
+				return ErrVaultSessionChanged
+			}
 		}
 		expired := func() bool {
 			return a.idleTimeout > 0 && time.Since(a.lastActivity) >= a.idleTimeout
@@ -332,13 +377,14 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		defer wipeBytes(updatedPlaintext)
 
 		input := cryptov2.AuthRecoveryInput{
-			Method:          cryptov2.AuthRecoveryMethodWebAuthnPRF,
-			ProfileID:       profileID,
-			AuthenticatorID: strings.ToLower(reg.AAGUIDHex),
-			CredentialID:    reg.CredentialID,
-			Label:           cleanLabel,
-			PRFSalt:         prfSalt,
-			PRFOutput:       prfOutput,
+			Method:             cryptov2.AuthRecoveryMethodWebAuthnPRF,
+			ProfileID:          profileID,
+			AuthenticatorID:    strings.ToLower(reg.AAGUIDHex),
+			CredentialID:       reg.CredentialID,
+			Label:              cleanLabel,
+			PRFSalt:            prfSalt,
+			PRFOutput:          prfOutput,
+			WindowsHelloDevice: loginDevice,
 		}
 		replacement, err := engine.SetAuthRecoverySlot(disk.primary.data, password, updatedPlaintext, input)
 		if err != nil {

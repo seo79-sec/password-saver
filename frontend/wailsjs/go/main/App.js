@@ -334,6 +334,10 @@ export function LoginV2(arg1) {
   return window['go']['main']['App']['LoginV2'](arg1);
 }
 
+export function LoginV2WithWindowsHello() {
+  return window['go']['main']['App']['LoginV2WithWindowsHello']();
+}
+
 export function Logout() {
   return window['go']['main']['App']['Logout']();
 }
@@ -432,6 +436,10 @@ export function RefreshV3LANPeerAddress(arg1) {
 
 export function RegisterAuthRecovery(arg1, arg2, arg3) {
   return window['go']['main']['App']['RegisterAuthRecovery'](arg1, arg2, arg3);
+}
+
+export function RegisterWindowsHelloLogin(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RegisterWindowsHelloLogin'](arg1, arg2, arg3);
 }
 
 export function ResetVault(arg1) {

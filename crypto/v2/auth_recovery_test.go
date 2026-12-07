@@ -3,9 +3,55 @@ package cryptov2
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
+
+func TestWindowsHelloLoginOptInIsAuthenticated(t *testing.T) {
+	engine := testEngine(t)
+	profileID := "b5aec0a20541676256704025bb6ea0e4"
+	input := testAuthRecoveryInput(t, 0x7a, profileID)
+	base, err := engine.Encrypt(testPassword, []byte(`{"accounts":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryOnly, err := engine.SetAuthRecoverySlot(base, testPassword, nil, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := strings.Repeat("a", 64)
+	if _, _, err := engine.UnlockWithWindowsHello(input.PRFOutput, profileID, device, recoveryOnly); !errors.Is(err, ErrAuthRecoveryUnavailable) {
+		t.Fatal(err)
+	}
+	tampered := decodeTestContainer(t, recoveryOnly)
+	tampered.AuthRecovery.WindowsHelloDevice = device
+	changed, err := json.Marshal(tampered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.UnlockWithWindowsHello(input.PRFOutput, profileID, device, changed); !errors.Is(err, ErrAuthRecoveryInvalid) {
+		t.Fatal(err)
+	}
+	input.WindowsHelloDevice = device
+	enabled, err := engine.SetAuthRecoverySlot(base, testPassword, nil, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.UnlockWithWindowsHello(nil, profileID, device, enabled); !errors.Is(err, ErrAuthRecoveryInvalid) {
+		t.Fatal(err)
+	}
+	session, plain, err := engine.UnlockWithWindowsHello(input.PRFOutput, profileID, device, enabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	defer wipe(plain)
+	if string(plain) != `{"accounts":[]}` {
+		t.Fatal("wrong synthetic payload")
+	}
+}
 
 func testAuthRecoveryInput(t *testing.T, prfByte byte, profileID string) AuthRecoveryInput {
 	t.Helper()
@@ -226,9 +272,9 @@ func TestAuthRecoveryRejectsTampering(t *testing.T) {
 		return base64.StdEncoding.EncodeToString(data)
 	}
 	for _, tc := range []struct {
-		name              string
-		modify            func(*Container)
-		passErr, authErr  error
+		name             string
+		modify           func(*Container)
+		passErr, authErr error
 	}{
 		{"slot removed without downgrade", func(c *Container) { c.AuthRecovery = nil }, ErrUnsupportedFormat, ErrUnsupportedFormat},
 		{"version downgrade", func(c *Container) { c.Version, c.AuthRecovery = FormatVersion, nil }, ErrAuthentication, ErrAuthRecoveryUnavailable},
@@ -237,7 +283,9 @@ func TestAuthRecoveryRejectsTampering(t *testing.T) {
 		{"slot profileID", func(c *Container) { c.AuthRecovery.ProfileID = "00000000000000000000000000000000" }, ErrAuthentication, ErrAuthRecoveryInvalid},
 		{"slot label", func(c *Container) { c.AuthRecovery.Label = "Tampered" }, ErrAuthentication, ErrAuthRecoveryInvalid},
 		{"slot authenticatorID", func(c *Container) { c.AuthRecovery.AuthenticatorID = "00000000000000000000000000000000" }, ErrAuthentication, ErrAuthRecoveryInvalid},
-		{"slot credentialID", func(c *Container) { c.AuthRecovery.CredentialID = base64.RawURLEncoding.EncodeToString([]byte("other-cred")) }, ErrAuthentication, ErrAuthRecoveryInvalid},
+		{"slot credentialID", func(c *Container) {
+			c.AuthRecovery.CredentialID = base64.RawURLEncoding.EncodeToString([]byte("other-cred"))
+		}, ErrAuthentication, ErrAuthRecoveryInvalid},
 		{"slot prfSalt", func(c *Container) { c.AuthRecovery.PRFSalt = bitflip(c.AuthRecovery.PRFSalt) }, ErrAuthentication, ErrAuthRecoveryInvalid},
 		{"slot salt", func(c *Container) { c.AuthRecovery.Salt = bitflip(c.AuthRecovery.Salt) }, ErrAuthentication, ErrAuthRecoveryInvalid},
 		{"slot nonce", func(c *Container) { c.AuthRecovery.Nonce = bitflip(c.AuthRecovery.Nonce) }, ErrAuthentication, ErrAuthRecoveryInvalid},
