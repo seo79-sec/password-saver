@@ -60,16 +60,19 @@ func NewSession(host string, records []Record) (*Session, error) {
 	}
 	checkpoint, err := makeCheckpoint(initial, fp, keys, records)
 	if err != nil {
+		keys.Close()
 		return nil, err
 	}
-	listener, err := net.Listen("tcp4", "0.0.0.0:0")
+	listener, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
 	if err != nil {
+		keys.Close()
 		clear(checkpoint)
 		return nil, err
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		listener.Close()
+		keys.Close()
 		clear(checkpoint)
 		return nil, err
 	}
@@ -80,6 +83,7 @@ func NewSession(host string, records []Record) (*Session, error) {
 	der, err := x509.CreateCertificate(rand.Reader, template, template, pub, priv)
 	if err != nil {
 		listener.Close()
+		keys.Close()
 		clear(checkpoint)
 		return nil, err
 	}
@@ -134,7 +138,10 @@ func (s *Session) Approve(fp string) error {
 	s.answer, s.approved = answer, fp
 	clear(s.checkpoint)
 	s.checkpoint = nil
-	s.keys = nil
+	if s.keys != nil {
+		s.keys.Close()
+		s.keys = nil
+	}
 	return nil
 }
 func (s *Session) Close() {
@@ -145,7 +152,10 @@ func (s *Session) Close() {
 	s.closed = true
 	clear(s.checkpoint)
 	s.checkpoint = nil
-	s.keys = nil
+	if s.keys != nil {
+		s.keys.Close()
+		s.keys = nil
+	}
 	s.answer = nil
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

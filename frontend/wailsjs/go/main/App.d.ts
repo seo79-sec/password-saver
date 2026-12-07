@@ -155,7 +155,7 @@ export function ReviewV3DeviceRequest():Promise<string>;
 
 export function ReviewV3Reconnect(arg1:string):Promise<main.DeviceReconnectReview>;
 
-export function RevokeV3Device(arg1:string,arg2:string):Promise<void>;
+export function RevokeV3Device(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function RunV3Exchange(arg1:string):Promise<void>;
 

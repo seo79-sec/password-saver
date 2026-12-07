@@ -181,6 +181,7 @@ func (a *App) deviceReconnectNetwork(sessionID, token string, work func(context.
 	d.adminCancel = cancel
 	a.mu.Unlock()
 	session, err := work(ctx, &copy, d.store, c)
+	defer session.Close()
 	cancel()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -212,13 +213,14 @@ func (a *App) deviceReconnectNetwork(sessionID, token string, work func(context.
 		result.Remaining = copy.send.Operations
 	}
 	if session != nil {
-		// Network verification used temporary key copies so lock can clear the
-		// workspace concurrently. Bind the installed session to workspace-owned
-		// buffers, whose lifetime is managed by close(), after the verified commit.
-		d.session, err = syncsession.NewStoredSession(context.Background(), d.store, *d.config.Confirmed, copy.client)
-		if err != nil {
-			return DeviceReconnectReview{}, err
+		nextSession, sessionErr := syncsession.NewStoredSession(context.Background(), d.store, *d.config.Confirmed, copy.client)
+		if sessionErr != nil {
+			return DeviceReconnectReview{}, sessionErr
 		}
+		if d.session != nil {
+			d.session.Close()
+		}
+		d.session = nextSession
 		d.authID = nextSessionID
 		d.enabled, d.paused, d.closing = false, false, false
 		clear(saved.point.Wire)

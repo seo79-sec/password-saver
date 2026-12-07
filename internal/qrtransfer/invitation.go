@@ -23,6 +23,7 @@ import (
 
 const MaxAnswer = (8 << 20) + (4 << 10)
 const Lifetime = 5 * time.Minute
+const MaxClockSkew = time.Minute
 
 var ErrInvitation = errors.New("invalid or expired transfer invitation")
 var ErrUsed = errors.New("transfer invitation belongs to another recipient")
@@ -40,7 +41,7 @@ type Invitation struct {
 func (i Invitation) Encode() string { wire, _ := json.Marshal(i); return string(wire) }
 func ParseInvitation(text string, now time.Time) (Invitation, error) {
 	var i Invitation
-	if len(text) > 2048 || json.Unmarshal([]byte(text), &i) != nil || i.Encode() != text || i.Version != 1 || !validHex(i.ID, 16) || !validHex(i.Controller, 32) || !validHex(i.Certificate, 32) || i.Expires <= now.Unix() || i.Expires > now.Add(Lifetime).Unix() {
+	if len(text) > 2048 || json.Unmarshal([]byte(text), &i) != nil || i.Encode() != text || i.Version != 1 || !validHex(i.ID, 16) || !validHex(i.Controller, 32) || !validHex(i.Certificate, 32) || i.Expires <= now.Unix() || i.Expires > now.Add(Lifetime+MaxClockSkew).Unix() {
 		return i, ErrInvitation
 	}
 	u, err := url.Parse(i.URL)

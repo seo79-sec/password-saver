@@ -134,3 +134,34 @@ test('disconnected copy offers verified local export without reconnecting',async
  expect((await calls(page,'ExportV3AndReturnLocal'))[0].args).toEqual(['Synthetic-master!42','']);
  expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
 });
+
+test('device revocation requires fresh password and passes credentials to backend',async({page})=>{
+ await devices(page,{devices:{...ready,queue:0}});
+ const revoke=page.getByRole('button',{name:'Отозвать устройство',exact:true});
+ await expect(revoke).toBeDisabled();
+ await page.getByLabel('Подтверждаю отзыв этого устройства и смену эпохи').check();
+ await expect(revoke).toBeDisabled();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByLabel('Код TOTP, если включён',{exact:true}).fill('123456');
+ await expect(revoke).toBeEnabled();
+ await revoke.click();
+ expect((await calls(page,'RevokeV3Device'))[0].args).toEqual(['synthetic-desktop-session','Synthetic-master!42','123456','2'.repeat(32)]);
+});
+
+test('relay TLS/token update stays available while disconnected and removal-pending',async({page})=>{
+ for(const stateName of ['disconnected','removal-pending']){
+  await devices(page,{devices:{...ready,state:stateName}});
+  await page.getByText('Исправить доступ или доверие TLS для этого реле').click();
+  await expect(page.getByRole('button',{name:'Обновить доступ к реле',exact:true})).toBeVisible();
+ }
+});
+
+test('active v3 workspace hides v2 export/import and TOTP setup in Storage and Security views',async({page})=>{
+ await devices(page,{devices:ready});
+ await page.getByRole('navigation').getByRole('button',{name:'Хранилища',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Проверить целостность копии',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Экспортировать зашифрованную копию',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Импортировать записи из копии',exact:true})).toHaveCount(0);
+ await page.getByRole('navigation').getByRole('button',{name:'Безопасность',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Настроить TOTP',exact:true})).toHaveCount(0);
+});

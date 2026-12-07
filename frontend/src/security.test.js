@@ -195,3 +195,11 @@ test('unsafe filesystem objects fail closed without exposing paths or offering r
   assert.equal(storageDiagnosticNotice({ state: 'ready', temporaryFiles: 0 }), null);
   assert.equal(storageDiagnosticNotice(null), null);
 });
+
+test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA setup errors', () => {
+  assert.match(friendlyBackendError('Сначала отключите обмен и экспортируйте рабочую копию v3; изменение...'), /активной рабочей копии v3/i);
+  assert.match(friendlyBackendError('exchange session is paused'), /приостановлен/i);
+  assert.match(friendlyBackendError('relay unauthorized: HTTP 401'), /Доступ к реле отклонён/i);
+  assert.match(friendlyBackendError('двухфакторная аутентификация уже включена'), /уже включена/i);
+  assert.match(friendlyBackendError('сессия настройки 2FA не найдена или истекла'), /истекла/i);
+});

@@ -1,6 +1,7 @@
 package syncsession
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -30,6 +31,8 @@ type Session struct {
 	unlocked     bool
 	paused       bool
 	disconnected bool
+	closed       bool
+	inFlight     int
 	generation   uint64
 	cancel       context.CancelFunc
 	store        ExchangeStore
@@ -39,9 +42,54 @@ type Session struct {
 	reconnectID  [16]byte
 }
 
+func cloneExchangeContext(c replicastore.ExchangeContext) replicastore.ExchangeContext {
+	cloned := c
+	cloned.Checkpoint = bytes.Clone(c.Checkpoint)
+	cloned.EpochKey = bytes.Clone(c.EpochKey)
+	return cloned
+}
+
 // NewSession starts a locked session with exchange disabled.
+// It owns private copies of EpochKey and Checkpoint so callers can clear
+// their workspace buffers concurrently without racing in-flight runs.
 func NewSession(store ExchangeStore, confirmed replicastore.ExchangeContext, relay Relay) *Session {
-	return &Session{store: store, confirmed: confirmed, relay: relay}
+	return &Session{store: store, confirmed: cloneExchangeContext(confirmed), relay: relay}
+}
+
+// Close cancels any active run, prevents future operations, and wipes the
+// session's copied key material once no RunOnce or Disconnect call is in flight.
+func (s *Session) Close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed = true
+	s.enabled = false
+	s.unlocked = false
+	s.invalidateRun()
+	if s.inFlight == 0 {
+		s.wipeConfirmedLocked()
+	}
+}
+
+func (s *Session) wipeConfirmedLocked() {
+	clear(s.confirmed.EpochKey)
+	clear(s.confirmed.Checkpoint)
+	s.confirmed.EpochKey = nil
+	s.confirmed.Checkpoint = nil
+}
+
+func (s *Session) releaseInFlight() {
+	s.mu.Lock()
+	s.inFlight--
+	if s.closed && s.inFlight == 0 {
+		s.wipeConfirmedLocked()
+	}
+	s.mu.Unlock()
 }
 
 // SetAccess records opt-in and full unlock, including any required second factor.
@@ -49,7 +97,7 @@ func NewSession(store ExchangeStore, confirmed replicastore.ExchangeContext, rel
 func (s *Session) SetAccess(enabled, fullyUnlocked bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.disconnected || (s.enabled == enabled && s.unlocked == fullyUnlocked) {
+	if s.closed || s.disconnected || (s.enabled == enabled && s.unlocked == fullyUnlocked) {
 		return
 	}
 	s.enabled, s.unlocked = enabled, fullyUnlocked
@@ -60,7 +108,7 @@ func (s *Session) SetAccess(enabled, fullyUnlocked bool) {
 func (s *Session) SetPaused(paused bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.disconnected || s.paused == paused {
+	if s.closed || s.disconnected || s.paused == paused {
 		return
 	}
 	s.paused = paused
@@ -75,11 +123,17 @@ type exchangeDisconnector interface {
 // The session remains closed on error. Calling Disconnect again retries the write.
 func (s *Session) Disconnect(ctx context.Context) error {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrSessionChanged
+	}
 	if !s.disconnected {
 		s.disconnected = true
 		s.invalidateRun()
 	}
+	s.inFlight++
 	s.mu.Unlock()
+	defer s.releaseInFlight()
 
 	store, ok := s.store.(exchangeDisconnector)
 	if !ok {
@@ -107,6 +161,10 @@ func (s *Session) invalidateRun() {
 // still permits the pull and leaves ErrQuotaExceeded in the returned error.
 func (s *Session) RunOnce(ctx context.Context) error {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrSessionInactive
+	}
 	if s.disconnected {
 		s.mu.Unlock()
 		return replicastore.ErrExchangeDisconnected
@@ -126,11 +184,16 @@ func (s *Session) RunOnce(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	generation := s.generation
 	s.cancel = cancel
+	s.inFlight++
 	s.mu.Unlock()
 	defer func() {
 		cancel()
 		s.mu.Lock()
 		s.cancel = nil
+		s.inFlight--
+		if s.closed && s.inFlight == 0 {
+			s.wipeConfirmedLocked()
+		}
 		s.mu.Unlock()
 	}()
 	view, err := s.store.ReadExchange(ctx, s.confirmed)

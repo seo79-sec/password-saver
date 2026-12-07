@@ -285,9 +285,15 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 	deviceCheck(t, recipient.RunV3Exchange(recipient.devices.authID))
 	left, e = owner.GetAccounts()
 	deviceCheck(t, e)
-	// Durable revocation rotates owner credentials, archives the old epoch and
-	// activates the existing signed removal/checkpoint protocol.
-	deviceCheck(t, owner.RevokeV3Device(owner.devices.authID, recipientState.DeviceID))
+	// Durable revocation requires fresh password/TOTP re-authentication, rotates
+	// owner credentials, archives the old epoch and activates the signed removal.
+	if err = owner.RevokeV3Device(owner.devices.authID, "wrong-password", code, recipientState.DeviceID); err == nil {
+		t.Fatal("revocation accepted wrong password")
+	}
+	if err = owner.RevokeV3Device(owner.devices.authID, migrationTestPassword, "000000", recipientState.DeviceID); err == nil {
+		t.Fatal("revocation accepted wrong TOTP")
+	}
+	deviceCheck(t, owner.RevokeV3Device(owner.devices.authID, migrationTestPassword, code, recipientState.DeviceID))
 	if err = recipient.RunV3Exchange(recipient.devices.authID); err == nil {
 		t.Fatal("revoked recipient kept relay access")
 	}

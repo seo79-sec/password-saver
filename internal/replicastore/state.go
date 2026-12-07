@@ -19,7 +19,9 @@ const (
 	maxPendingBytes  = 256 << 10
 	maxHistory       = 4096
 	maxHistoryBytes  = 8 << 20
-	maxStateSize     = 10 << 20
+	// Accommodates base64 JSON expansion of a full 8 MiB removal checkpoint
+	// alongside a full 4 MiB pre-activation journal and per-entry metadata.
+	maxStateSize = 18 << 20
 )
 
 var ErrLimit = errors.New("replica storage limit reached")

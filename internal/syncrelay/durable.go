@@ -110,6 +110,25 @@ func (d *Durable) Revoke(ctx context.Context, id string) error {
 	return err
 }
 
+func isLowerHex(value string, byteLen int) bool {
+	if len(value) != byteLen*2 {
+		return false
+	}
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == byteLen && hex.EncodeToString(decoded) == value
+}
+
+func (d *Durable) lookupAccess(ctx context.Context, digest [32]byte) (owner bool, status int) {
+	err := d.db.QueryRowContext(ctx, `SELECT owner FROM relay_access WHERE digest=?`, digest[:]).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, http.StatusUnauthorized
+	}
+	if err != nil {
+		return false, http.StatusServiceUnavailable
+	}
+	return owner, http.StatusOK
+}
+
 func (d *Durable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil {
 		http.Error(w, "TLS required", 403)
@@ -120,15 +139,16 @@ func (d *Durable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeUnauthorized(w)
 		return
 	}
-	tx, err := d.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		http.Error(w, "relay unavailable; retry", 503)
+	// Reject unauthenticated tokens before reading request bodies, without holding
+	// a SQLite transaction open across network I/O. Every branch re-checks access
+	// inside its own SQLite transaction so revocation stays strictly atomic.
+	owner, status := d.lookupAccess(r.Context(), digest)
+	if status == http.StatusUnauthorized {
+		writeUnauthorized(w)
 		return
 	}
-	defer tx.Rollback()
-	var owner bool
-	if err = tx.QueryRowContext(r.Context(), `SELECT owner FROM relay_access WHERE digest=?`, digest[:]).Scan(&owner); err != nil {
-		writeUnauthorized(w)
+	if status != http.StatusOK {
+		http.Error(w, "relay unavailable; retry", 503)
 		return
 	}
 	if r.URL.Path == "/v1/revoke" && r.Method == http.MethodPost && owner {
@@ -139,13 +159,27 @@ func (d *Durable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 320))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || len(body.Device) != 32 || len(body.Transition) != 64 {
+		if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || !isLowerHex(body.Device, 16) || !isLowerHex(body.Transition, 32) {
 			http.Error(w, "invalid device", 400)
 			return
 		}
 		next, e := hex.DecodeString(body.NextHash)
 		if e != nil || len(next) != 32 || hex.EncodeToString(next) != body.NextHash {
 			http.Error(w, "invalid next token hash", 400)
+			return
+		}
+		tx, err := d.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			http.Error(w, "relay unavailable; retry", 503)
+			return
+		}
+		defer tx.Rollback()
+		var txOwner bool
+		if err = tx.QueryRowContext(r.Context(), `SELECT owner FROM relay_access WHERE digest=?`, digest[:]).Scan(&txOwner); errors.Is(err, sql.ErrNoRows) || (err == nil && !txOwner) {
+			writeUnauthorized(w)
+			return
+		} else if err != nil {
+			http.Error(w, "relay unavailable; retry", 503)
 			return
 		}
 		var savedDevice string
@@ -156,6 +190,7 @@ func (d *Durable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "retirement changed", 409)
 				return
 			}
+			_ = tx.Rollback()
 			w.WriteHeader(204)
 			return
 		}
@@ -207,6 +242,20 @@ func (d *Durable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid envelope", 400)
 			return
 		}
+		tx, err := d.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			http.Error(w, "relay unavailable; retry", 503)
+			return
+		}
+		defer tx.Rollback()
+		var txOwner bool
+		if err = tx.QueryRowContext(r.Context(), `SELECT owner FROM relay_access WHERE digest=?`, digest[:]).Scan(&txOwner); errors.Is(err, sql.ErrNoRows) {
+			writeUnauthorized(w)
+			return
+		} else if err != nil {
+			http.Error(w, "relay unavailable; retry", 503)
+			return
+		}
 		var cursor uint64
 		err = tx.QueryRowContext(r.Context(), `SELECT cursor FROM relay_envelopes WHERE wire=?`, wire).Scan(&cursor)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -239,13 +288,30 @@ func (d *Durable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid cursor", 400)
 			return
 		}
+		tx, err := d.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			http.Error(w, "relay unavailable; retry", 503)
+			return
+		}
+		var txOwner bool
+		if err = tx.QueryRowContext(r.Context(), `SELECT owner FROM relay_access WHERE digest=?`, digest[:]).Scan(&txOwner); errors.Is(err, sql.ErrNoRows) {
+			_ = tx.Rollback()
+			writeUnauthorized(w)
+			return
+		} else if err != nil {
+			_ = tx.Rollback()
+			http.Error(w, "relay unavailable; retry", 503)
+			return
+		}
 		var last uint64
 		if tx.QueryRowContext(r.Context(), `SELECT coalesce(max(cursor),0) FROM relay_envelopes`).Scan(&last) != nil || after > last {
+			_ = tx.Rollback()
 			http.Error(w, "invalid cursor", 400)
 			return
 		}
 		rows, e := tx.QueryContext(r.Context(), `SELECT cursor,wire FROM relay_envelopes WHERE cursor>? ORDER BY cursor LIMIT ?`, after, limit)
 		if e != nil {
+			_ = tx.Rollback()
 			http.Error(w, "relay unavailable; retry", 503)
 			return
 		}
@@ -265,6 +331,7 @@ func (d *Durable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			next = c
 		}
 		e = errors.Join(e, rows.Err(), rows.Close())
+		_ = tx.Rollback()
 		if e != nil {
 			http.Error(w, "relay unavailable; retry", 503)
 			return

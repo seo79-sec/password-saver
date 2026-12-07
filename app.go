@@ -30,6 +30,7 @@ type App struct {
 	v2Activation               *v2ActivationService
 	vault                      *Vault
 	twoFAVerified              bool // НОВОЕ: Флаг успешного прохождения 2FA
+	pendingTOTP                totpSetupChallenge
 	pendingReset               resetChallenge
 	pendingRecover             recoveryChallenge
 	pendingV2Recover           v2RecoveryChallenge
@@ -53,6 +54,10 @@ type App struct {
 	totpBlockedUntil           time.Time
 }
 
+type totpSetupChallenge struct {
+	secret  string
+	expires time.Time
+}
 type resetChallenge struct {
 	token   string
 	expires time.Time
@@ -65,6 +70,7 @@ type recoveryChallenge struct {
 }
 
 const challengeLifetime = 2 * time.Minute
+const totpSetupLifetime = 5 * time.Minute
 
 var recoveryChallengeLifetime = challengeLifetime
 
@@ -746,6 +752,7 @@ func (a *App) clearPendingRecoveryLocked() {
 }
 
 func (a *App) clearPendingChallengesLocked() {
+	a.pendingTOTP = totpSetupChallenge{}
 	a.pendingReset = resetChallenge{}
 	a.clearPendingRecoveryLocked()
 	a.clearPendingV2RecoveryLocked()
@@ -774,8 +781,11 @@ func (a *App) Generate2FA() (*TOTPSetup, error) {
 	if a.deviceWorkspaceExistsLocked() {
 		return nil, errDeviceRekey
 	}
-	if a.isLockedLocked() {
+	if a.isLockedLocked() || a.vault == nil {
 		return nil, errors.New("хранилище заблокировано")
+	}
+	if a.vault.TwoFAEnabled {
+		return nil, errors.New("двухфакторная аутентификация уже включена")
 	}
 
 	// Генерируем секрет специально для твоего приложения
@@ -795,6 +805,10 @@ func (a *App) Generate2FA() (*TOTPSetup, error) {
 
 	// Кодируем картинку в Base64, чтобы передать в Svelte
 	base64PNG := base64.StdEncoding.EncodeToString(png)
+	a.pendingTOTP = totpSetupChallenge{
+		secret:  key.Secret(),
+		expires: time.Now().Add(totpSetupLifetime),
+	}
 
 	return &TOTPSetup{
 		Secret: key.Secret(),
@@ -806,27 +820,41 @@ func (a *App) Generate2FA() (*TOTPSetup, error) {
 func (a *App) ConfirmAndEnable2FA(secret, code string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.isLockedLocked() {
+	if a.deviceWorkspaceExistsLocked() {
+		return errDeviceRekey
+	}
+	if a.isLockedLocked() || a.vault == nil {
 		return errors.New("хранилище заблокировано")
 	}
+	if a.vault.TwoFAEnabled {
+		return errors.New("двухфакторная аутентификация уже включена")
+	}
+	if !challengeValid(a.pendingTOTP.secret, a.pendingTOTP.expires, secret) {
+		return errors.New("сессия настройки 2FA не найдена или истекла; сгенерируйте новый QR-код")
+	}
 
-	// Проверяем, правильный ли код ввел пользователь
+	// Проверяем, правильный ли код ввел пользователь против секрета, созданного сервером
 	if err := a.checkTOTPAttemptsLocked(); err != nil {
 		return err
 	}
-	valid := totp.Validate(code, secret)
+	pendingSecret := a.pendingTOTP.secret
+	valid := totp.Validate(code, pendingSecret)
 	if !valid {
 		a.recordTOTPFailureLocked()
 		return errors.New("неверный код подтверждения")
 	}
+
+	// Сохраняем настройки в хранилище; сбрасываем счётчик и pending-секрет только после успеха
+	if err := a.updateVault(func(v *Vault) {
+		v.TwoFAEnabled = true
+		v.TwoFASecret = pendingSecret
+	}); err != nil {
+		return err
+	}
+	a.pendingTOTP = totpSetupChallenge{}
 	a.totpFailures = 0
 	a.totpBlockedUntil = time.Time{}
-
-	// Сохраняем настройки в хранилище
-	return a.updateVault(func(v *Vault) {
-		v.TwoFAEnabled = true
-		v.TwoFASecret = secret
-	})
+	return nil
 }
 
 // Verify2FA используется при логине для ввода кода с телефона

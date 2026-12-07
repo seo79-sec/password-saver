@@ -466,7 +466,7 @@
   // --- ОБНОВЛЕННЫЕ ФУНКЦИИ ВХОДА (2FA) ---
   async function handleCreateV2() {
     if (setupBusy || !confirmNewVault || storageMigrationBusy || showStorageMigrationModal || vaultStatus.state !== 'uninitialized') return;
-    if (setupMasterPassword.length < 12) {
+    if ([...setupMasterPassword].length < 12) {
       errorMessage = 'Мастер-пароль должен содержать минимум 12 символов.';
       return;
     }
@@ -1047,7 +1047,7 @@
         {/if}
       </StorageView>
     {:else if activeView === 'security'}
-      <SecurityView {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
+      <SecurityView {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} {workspaceActive} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
     {:else if activeView === 'settings'}
       <SettingsView {theme} {idleMinutes} {clipboardSeconds} {canChangeMasterPassword} vaultState={vaultStatus.state}
         on:theme={e => setTheme(e.detail)} on:idle={e => setIdlePreference(e.detail)} on:clipboard={e => setClipboardPreference(e.detail)} on:about={() => showAbout = true}

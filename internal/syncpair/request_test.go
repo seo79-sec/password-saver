@@ -81,7 +81,7 @@ func TestRequestLifetime(t *testing.T) {
 	for _, test := range []struct {
 		after int64
 		valid bool
-	}{{-1, false}, {0, true}, {599, true}, {600, false}, {601, false}} {
+	}{{-61, false}, {-60, true}, {-1, true}, {0, true}, {599, true}, {600, false}, {601, false}} {
 		_, _, err := ParseRequest(wire, time.Unix(requestVectorIssuedAt+test.after, 0))
 		if (err == nil) != test.valid {
 			t.Errorf("after %d seconds, expected validity %t, got error %v", test.after, test.valid, err)

@@ -49,30 +49,41 @@ func (a *App) BeginV3DeviceRequest(password, code, fingerprint string) (string, 
 	if err = os.Mkdir(dir, 0700); err != nil {
 		return "", err
 	}
-	if err = secureStorageDirectory(dir); err != nil {
-		return "", err
+	var retErr error
+	committed := false
+	defer func() {
+		if !committed && !errors.Is(retErr, errVaultCommitUncertain) {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	if retErr = secureStorageDirectory(dir); retErr != nil {
+		return "", retErr
 	}
 	pairDir := filepath.Join(dir, "pairing")
-	if err = os.Mkdir(pairDir, 0700); err != nil {
-		return "", err
+	if retErr = os.Mkdir(pairDir, 0700); retErr != nil {
+		return "", retErr
 	}
 	profile, err := openV3PairingProfile(pairDir, a.v2Session.engine)
 	if err != nil {
+		retErr = err
 		return "", err
 	}
 	request, digest, err := profile.beginPairing(password, fp, time.Now())
 	if err != nil {
+		retErr = err
 		return "", err
 	}
 	state, _, err := profile.read(password)
 	if err != nil {
+		retErr = err
 		return "", err
 	}
 	defer state.wipe()
 	d := &deviceWorkspace{dir: dir, meta: a.v2Session.crypto, request: request, config: deviceConfig{Version: 1, Role: "recipient", Fingerprint: fp, Seed: state.Pending.Keys.SigningSeed, Exchange: state.Pending.Keys.ExchangePrivate}}
-	if err = d.save(); err != nil {
-		return "", err
+	if retErr = d.save(); retErr != nil {
+		return "", retErr
 	}
+	committed = true
 	if err = a.openDevicesLocked(password); err != nil {
 		return "", err
 	}
@@ -100,6 +111,9 @@ func (a *App) SaveV3DeviceRequest() (string, error) {
 	defer a.mu.Unlock()
 	if a.devices != d || a.isLockedLocked() {
 		return "", ErrVaultSessionClosed
+	}
+	if path, err = externalBackupPath(path, filepath.Dir(a.v2Session.path)); err != nil {
+		return "", err
 	}
 	if err = writeFileAtomicNoReplaceChecked(path, d.request, func() error { return nil }); err != nil {
 		return "", err
@@ -172,6 +186,9 @@ func (a *App) IssueV3DeviceAnswer(password, code, fingerprint string) (string, e
 		return "", ErrVaultSessionClosed
 	}
 	if err = a.deviceAuthLocked(password, code); err != nil {
+		return "", err
+	}
+	if path, err = externalBackupPath(path, filepath.Dir(a.v2Session.path)); err != nil {
 		return "", err
 	}
 	keys, err := syncpair.RestoreSpaceKeys(d.config.Seed, d.config.Exchange, d.config.Controller)
@@ -261,7 +278,7 @@ func (a *App) AcceptV3DeviceAnswer(password, code, fingerprint string) error {
 	if err != nil || path == "" {
 		return err
 	}
-	wire, err := readDeviceFile(path, 2<<20)
+	wire, err := readDeviceFile(path, syncpair.MaxAnswerSize)
 	if err != nil {
 		return err
 	}
@@ -308,12 +325,14 @@ func (a *App) ConfigureV3Relay(password, code, origin, token, caPEM string) erro
 	if len(caPEM) > 64<<10 || len(token) > 64 || len(origin) > 2048 {
 		return ErrVaultSelectionAmbiguous
 	}
-	oldOrigin, oldToken, oldCA := d.config.RelayURL, d.config.Token, d.config.CAPEM
-	d.config.RelayURL, d.config.Token, d.config.CAPEM = origin, token, caPEM
-	if _, err := d.relayClient(); err != nil {
-		d.config.RelayURL, d.config.Token, d.config.CAPEM = oldOrigin, oldToken, oldCA
+	candidate := *d
+	candidate.config = d.config
+	candidate.config.RelayURL, candidate.config.Token, candidate.config.CAPEM = origin, token, caPEM
+	client, err := candidate.relayClient()
+	if err != nil {
 		return err
 	}
+	normalizedOrigin := client.Origin()
 	profile, err := openV3PairingProfile(filepath.Join(d.dir, "pairing"), a.v2Session.engine)
 	if err != nil {
 		return err
@@ -341,20 +360,21 @@ func (a *App) ConfigureV3Relay(password, code, origin, token, caPEM string) erro
 	clear(private)
 	for _, member := range m.Header.Members {
 		signers[member.DeviceID] = member.SigningPub[:]
-		if bytesEqual(pub, member.SigningPub[:]) {
+		if bytes.Equal(pub, member.SigningPub[:]) {
 			deviceID = member.DeviceID
 		}
 	}
 	if deviceID == [16]byte{} {
 		return errV3PairingState
 	}
-	confirmed := replicastore.ExchangeContext{Binding: replicastore.ExchangeBinding{SpaceID: m.Header.SpaceID, Epoch: m.Header.Epoch, DeviceID: deviceID, MembershipHash: sha256.Sum256(accepted.Membership), CheckpointHash: sha256.Sum256(accepted.Checkpoint), RelayURL: origin}, Checkpoint: append([]byte{}, accepted.Checkpoint...), EpochKey: append([]byte{}, accepted.EpochKey...), Signers: signers}
+	confirmed := replicastore.ExchangeContext{Binding: replicastore.ExchangeBinding{SpaceID: m.Header.SpaceID, Epoch: m.Header.Epoch, DeviceID: deviceID, MembershipHash: sha256.Sum256(accepted.Membership), CheckpointHash: sha256.Sum256(accepted.Checkpoint), RelayURL: normalizedOrigin}, Checkpoint: append([]byte{}, accepted.Checkpoint...), EpochKey: append([]byte{}, accepted.EpochKey...), Signers: signers}
 	// Persist the wrapped DB key and confirmed inputs before its first commit.
 	// Reopening can finish a missing initialization without creating transport.
 	var key [replicastore.KeySize]byte
 	rand.Read(key[:])
 	defer clear(key[:])
-	store, e := replicastore.Create(context.Background(), filepath.Join(d.dir, "exchange.sqlite"), key)
+	exchangePath := filepath.Join(d.dir, "exchange.sqlite")
+	store, e := replicastore.Create(context.Background(), exchangePath, key)
 	if e != nil {
 		return e
 	}
@@ -362,16 +382,27 @@ func (a *App) ConfigureV3Relay(password, code, origin, token, caPEM string) erro
 	wrap, e := a.v2Session.crypto.WrapReplicaKey(id, key)
 	if e != nil {
 		store.Close()
+		_ = os.Remove(exchangePath)
+		_ = os.Remove(exchangePath + "-wal")
+		_ = os.Remove(exchangePath + "-shm")
 		return e
 	}
 	if d.store != nil {
 		d.store.Close()
 	}
 	d.store = store
+	d.config.RelayURL, d.config.Token, d.config.CAPEM = normalizedOrigin, token, caPEM
 	d.config.ID = id
 	d.config.WrappedKey = wrap
 	d.config.Confirmed = &confirmed
 	if err = d.save(); err != nil {
+		if !errors.Is(err, errVaultCommitUncertain) {
+			store.Close()
+			d.store = nil
+			_ = os.Remove(exchangePath)
+			_ = os.Remove(exchangePath + "-wal")
+			_ = os.Remove(exchangePath + "-shm")
+		}
 		a.logoutLocked()
 		return err
 	}
@@ -383,17 +414,6 @@ func (a *App) ConfigureV3Relay(password, code, origin, token, caPEM string) erro
 		return err
 	}
 	return a.refreshDeviceAccountsLocked()
-}
-func bytesEqual(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func (a *App) ExportV3AndReturnLocal(password, code string) (string, error) {
@@ -425,6 +445,13 @@ func (a *App) ExportV3AndReturnLocal(password, code string) (string, error) {
 	}
 	if err = a.deviceAuthLocked(password, code); err != nil {
 		return "", err
+	}
+	if d.config.Confirmed == nil {
+		return "", errDeviceWorkspaceClosed
+	}
+	rechecked, err := d.store.ReadExchange(context.Background(), *d.config.Confirmed)
+	if err != nil || rechecked.State == nil || !rechecked.State.Disconnected {
+		return "", errors.New("Сначала отключите обмен")
 	}
 	records, err := d.records(context.Background())
 	if err != nil {

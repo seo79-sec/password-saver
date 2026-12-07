@@ -21,37 +21,50 @@ func (a *App) UpdateV3RelayAccess(password, code, token, caPEM string) error {
 	if len(token) > 64 || len(caPEM) > 64<<10 {
 		return errors.New("Слишком длинные настройки доступа")
 	}
+	if d.adminCancel != nil {
+		return syncsession.ErrRunInProgress
+	}
 	v, err := d.store.ReadExchange(context.Background(), *d.config.Confirmed)
 	if err != nil {
 		return err
 	}
-	if v.State.Removal != nil || v.State.Disconnected {
-		return errors.New("Завершите подготовленный отзыв или используйте проверенный экспорт отключённой копии")
-	}
-	copy := *d
-	copy.config = d.config
-	copy.config.Token, copy.config.CAPEM = token, caPEM
-	client, err := copy.relayClient()
+	candidate := *d
+	candidate.config = d.config
+	candidate.config.Token, candidate.config.CAPEM = token, caPEM
+	client, err := candidate.relayClient()
 	if err != nil {
 		return err
 	}
-	session, err := syncsession.NewStoredSession(context.Background(), d.store, *d.config.Confirmed, client)
-	if err != nil {
-		return err
+	var session *syncsession.Session
+	if !v.State.Disconnected {
+		session, err = syncsession.NewStoredSession(context.Background(), d.store, *d.config.Confirmed, client)
+		if err != nil {
+			return err
+		}
 	}
 	sessionID, err := newChallengeToken()
 	if err != nil {
+		session.Close()
 		return err
 	}
 	if d.session != nil {
-		d.session.SetAccess(false, true)
+		d.session.Close()
 	}
 	d.enabled = false
 	d.paused = false
 	d.config.Token, d.config.CAPEM = token, caPEM
 	if err = d.save(); err != nil {
+		session.Close()
 		a.logoutLocked()
 		return err
+	}
+	if d.reconnect != nil {
+		d.reconnect.client = nil
+		d.reconnect.review = nil
+		d.reconnect.send = nil
+		d.reconnect.proof = nil
+		d.reconnect.stage = ""
+		d.reconnect.token = ""
 	}
 	d.session = session
 	d.authID = sessionID
