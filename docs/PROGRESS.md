@@ -1,3 +1,9 @@
+## 5 — решение по H6: обновление параметров KDF при смене мастер-пароля v2, 2026-12-07
+
+- Осознанно сохранён подход Key Wrapping (переупаковка прежнего DEK без перешифрования `Ciphertext`/`Nonce` и без инвалидации существующего recovery-ключа и обёртки реплики).
+- В `cryptov2.Engine.ChangeMasterPassword` добавлено неснижающее обновление параметров Argon2id KDF: покомпонентный `max(opened.container.KDF, e.kdf)` с валидацией границ и записью обновлённых `Time`/`MemoryKiB`/`Threads` в `rotated.KDF` до вычисления `makeWrapAAD`. Контейнеры со слабыми параметрами (например, `19 MiB, t=2, p=1`) при смене пароля поднимаются до политики движка (`64 MiB, t=3, p=4`), а более сильные параметры никогда не понижаются.
+- Обновлена документация [V2_MASTER_PASSWORD_CHANGE.md](V2_MASTER_PASSWORD_CHANGE.md). Добавлены тесты `TestChangeMasterPasswordUpgradesWeakKDFWithoutDowngradingStronger` (`crypto/v2/engine_test.go`) и `TestChangeMasterPasswordUpgradesKDFParameters` (`v2_password_change_test.go`), пройдены `go vet ./...` и `go test -race -count=1 ./crypto/v2 .`.
+
 ## 5 — усиление безопасности и исправление блокеров v3 / reconnect (H1–H5, H7, M8–M10), 2026-12-07
 
 - Ветка `v3-security-reconnect-hardening` начата от актуального `origin/main` (`2cea6c7`, после слияния PR #74). Закрыты критические блокеры H1–H5, H7 и дефекты v3/reconnect M8–M10, выявленные при аудите кандидата `3.0.0-rc.1`. Подробная таблица изменений и инвариантов вынесена в [отчёт об исправлениях](V3_SECURITY_RECONNECT_HARDENING.md).

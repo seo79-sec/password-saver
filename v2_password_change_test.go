@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -415,4 +416,76 @@ func TestMasterPasswordChangeSerializesCRUDLogoutAndIdleCheck(t *testing.T) {
 	}
 	assertPasswordChangeLocked(t, app, session)
 	assertPasswordChangeVault(t, engine, dataFileV2, rotatedTestPassword, want)
+}
+
+func TestChangeMasterPasswordUpgradesKDFParameters(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "PasswordSaver", "vaults", "default")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(previous) }()
+	restore := setStorageDirectoryOverrideForTest(dir)
+	defer restore()
+
+	weakEngine, err := cryptov2.NewEngine(cryptov2.Options{
+		KDF: cryptov2.KDFConfig{Time: cryptov2.MinArgonTime, MemoryKiB: cryptov2.MinArgonMemoryKiB, Threads: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgradedEngine, err := cryptov2.NewEngine(cryptov2.Options{
+		KDF: cryptov2.KDFConfig{Time: 3, MemoryKiB: 32 * 1024, Threads: 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &Vault{
+		Accounts: []Account{{ID: "kdf-upgrade-1", Title: "Synthetic", Login: "user@example.test", Password: "synthetic-value"}},
+	}
+	if err := SaveV2Vault(dataFileV2, weakEngine, migrationTestPassword, want); err != nil {
+		t.Fatal(err)
+	}
+	primary := readPasswordChangeTestFile(t, dataFileV2)
+	if err := writeFileAtomic(dataFileV2+".bak", primary); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeVaultSelector(vaultSelectorFile, vaultSelectorRecord{
+		Format:            "passwordsaver-vault-selector",
+		Version:           1,
+		Mode:              selectorActiveV2,
+		NativeV2:          true,
+		ActivatedV2SHA256: digestHex(primary),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := passwordChangeApp(t, upgradedEngine)
+	loginForPasswordChange(t, app, migrationTestPassword, want)
+	if err := app.ChangeMasterPassword(migrationTestPassword, rotatedTestPassword, rotatedTestPassword, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	var before, after, afterBak cryptov2.Container
+	rotated := readPasswordChangeTestFile(t, dataFileV2)
+	rotatedBak := readPasswordChangeTestFile(t, dataFileV2+".bak")
+	if json.Unmarshal(primary, &before) != nil || json.Unmarshal(rotated, &after) != nil || json.Unmarshal(rotatedBak, &afterBak) != nil {
+		t.Fatal("cannot decode container JSON")
+	}
+	if before.Ciphertext != after.Ciphertext || before.Nonce != after.Nonce {
+		t.Fatal("DEK wrapping invariant broken on disk")
+	}
+	if after.KDF.Time != 3 || after.KDF.MemoryKiB != 32*1024 || after.KDF.Threads != 2 {
+		t.Fatalf("primary KDF not upgraded: %+v", after.KDF)
+	}
+	if afterBak.KDF != after.KDF {
+		t.Fatalf("backup KDF mismatch: %+v vs %+v", afterBak.KDF, after.KDF)
+	}
+	assertPasswordChangeVault(t, upgradedEngine, dataFileV2, rotatedTestPassword, want)
 }

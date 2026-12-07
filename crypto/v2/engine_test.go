@@ -139,6 +139,81 @@ func TestChangeMasterPasswordRewrapsOnlyDEK(t *testing.T) {
 	wipe(opened)
 }
 
+func TestChangeMasterPasswordUpgradesWeakKDFWithoutDowngradingStronger(t *testing.T) {
+	weakEngine, err := NewEngine(Options{KDF: KDFConfig{Time: MinArgonTime, MemoryKiB: MinArgonMemoryKiB, Threads: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	strongerEngine, err := NewEngine(Options{KDF: KDFConfig{Time: 3, MemoryKiB: 32 * 1024, Threads: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixedEngine, err := NewEngine(Options{KDF: KDFConfig{Time: 2, MemoryKiB: 40 * 1024, Threads: 4}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plaintext := []byte("synthetic payload for KDF upgrade")
+	original, recoveryKey, err := weakEngine.EncryptWithRecoveryKey(testPassword, plaintext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origContainer := decodeTestContainer(t, original)
+
+	upgraded, err := strongerEngine.ChangeMasterPassword(original, testPassword, "upgraded-v2-master-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upContainer := decodeTestContainer(t, upgraded)
+	if upContainer.KDF.Time != 3 || upContainer.KDF.MemoryKiB != 32*1024 || upContainer.KDF.Threads != 2 {
+		t.Fatalf("KDF not upgraded to engine policy: %+v", upContainer.KDF)
+	}
+	if upContainer.Ciphertext != origContainer.Ciphertext || upContainer.Nonce != origContainer.Nonce {
+		t.Fatal("DEK wrapping invariant broken: payload ciphertext or nonce changed")
+	}
+	if origContainer.Recovery == nil || upContainer.Recovery == nil || *origContainer.Recovery != *upContainer.Recovery {
+		t.Fatal("recovery slot changed during master-password KDF upgrade")
+	}
+	if _, err := strongerEngine.Decrypt(testPassword, upgraded); !errors.Is(err, ErrAuthentication) {
+		t.Fatalf("old password still opened upgraded container: %v", err)
+	}
+	got, err := strongerEngine.Decrypt("upgraded-v2-master-password", upgraded)
+	if err != nil || !bytes.Equal(got, plaintext) {
+		t.Fatalf("new password failed on upgraded container: %v", err)
+	}
+	wipe(got)
+	recovered, err := strongerEngine.DecryptWithRecoveryKey(recoveryKey, upgraded)
+	if err != nil || !bytes.Equal(recovered, plaintext) {
+		t.Fatalf("existing recovery key broke after KDF upgrade: %v", err)
+	}
+	wipe(recovered)
+
+	// Never downgrade stronger KDF parameters when a weaker engine rotates the password.
+	noDowngrade, err := weakEngine.ChangeMasterPassword(upgraded, "upgraded-v2-master-password", "still-strong-master-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ndContainer := decodeTestContainer(t, noDowngrade)
+	if ndContainer.KDF.Time != 3 || ndContainer.KDF.MemoryKiB != 32*1024 || ndContainer.KDF.Threads != 2 {
+		t.Fatalf("stronger KDF was downgraded: %+v", ndContainer.KDF)
+	}
+
+	// Component-wise max keeps higher Time (3) while raising MemoryKiB (40 MiB) and Threads (4).
+	mixed, err := mixedEngine.ChangeMasterPassword(noDowngrade, "still-strong-master-password", "mixed-upgraded-master-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixedContainer := decodeTestContainer(t, mixed)
+	if mixedContainer.KDF.Time != 3 || mixedContainer.KDF.MemoryKiB != 40*1024 || mixedContainer.KDF.Threads != 4 {
+		t.Fatalf("component-wise KDF upgrade mismatch: %+v", mixedContainer.KDF)
+	}
+	got, err = mixedEngine.Decrypt("mixed-upgraded-master-password", mixed)
+	if err != nil || !bytes.Equal(got, plaintext) {
+		t.Fatalf("decrypt after mixed KDF upgrade failed: %v", err)
+	}
+	wipe(got)
+}
+
 func TestChangeMasterPasswordRejectsUnauthenticatedSource(t *testing.T) {
 	engine := testEngine(t)
 	original, err := engine.Encrypt(testPassword, []byte("synthetic payload"))

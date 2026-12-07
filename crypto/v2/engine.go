@@ -324,9 +324,18 @@ func (e *Engine) Decrypt(masterPassword string, serialized []byte) ([]byte, erro
 	return opened.plaintext, nil
 }
 
+func upgradedKDFConfig(current, target KDFConfig) KDFConfig {
+	return KDFConfig{
+		Time:      max(current.Time, target.Time),
+		MemoryKiB: max(current.MemoryKiB, target.MemoryKiB),
+		Threads:   max(current.Threads, target.Threads),
+	}
+}
+
 // ChangeMasterPassword authenticates the complete current container, then
-// rewraps its existing DEK with a new Argon2id salt and KEK. Payload ciphertext
-// and nonce are preserved byte-for-byte. It does not write files.
+// rewraps its existing DEK with a new Argon2id salt, non-downgrading KDF
+// parameters (at least e.kdf), and KEK. Payload ciphertext, nonce, and any
+// recovery slot are preserved byte-for-byte. It does not write files.
 func (e *Engine) ChangeMasterPassword(serialized []byte, currentPassword, newPassword string) ([]byte, error) {
 	if e == nil {
 		return nil, ErrInvalidParameters
@@ -355,12 +364,25 @@ func (e *Engine) ChangeMasterPassword(serialized []byte, currentPassword, newPas
 	}
 	passwordBytes := []byte(newPassword)
 	defer wipe(passwordBytes)
-	kdfConfig := KDFConfig{Time: opened.container.KDF.Time, MemoryKiB: opened.container.KDF.MemoryKiB, Threads: opened.container.KDF.Threads}
+	kdfConfig := upgradedKDFConfig(
+		KDFConfig{Time: opened.container.KDF.Time, MemoryKiB: opened.container.KDF.MemoryKiB, Threads: opened.container.KDF.Threads},
+		e.kdf,
+	)
+	if err := validateKDFConfig(kdfConfig); err != nil {
+		return nil, err
+	}
 	kek := deriveKEK(passwordBytes, salt, kdfConfig)
 	defer wipe(kek)
 
 	rotated := opened.container
-	rotated.KDF.Salt = base64.StdEncoding.EncodeToString(salt)
+	rotated.KDF = KDFMetadata{
+		ID:        KDFArgon2id,
+		Version:   Argon2idVersion,
+		Time:      kdfConfig.Time,
+		MemoryKiB: kdfConfig.MemoryKiB,
+		Threads:   kdfConfig.Threads,
+		Salt:      base64.StdEncoding.EncodeToString(salt),
+	}
 	rotated.WrapNonce = base64.StdEncoding.EncodeToString(wrapNonce)
 	wrapAAD := makeWrapAAD(rotated, salt, wrapNonce)
 	wrappedDEK, err := sealAEAD(algorithm, kek, wrapNonce, opened.dek, wrapAAD)
