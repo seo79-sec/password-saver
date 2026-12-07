@@ -52,6 +52,8 @@ export function CancelVaultReset(arg1:string):Promise<void>;
 
 export function ChangeMasterPassword(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
+export function ChangeMasterPasswordWithHint(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string):Promise<void>;
+
 export function CheckInactivity():Promise<boolean>;
 
 export function CheckManagedV3Pairing():Promise<main.ManagedPairingView>;
@@ -76,6 +78,8 @@ export function ConfirmPhoneTransfer(arg1:string,arg2:string):Promise<void>;
 
 export function ConfirmRecoveryKeyReset(arg1:string):Promise<void>;
 
+export function ConfirmRecoveryKeyResetWithHint(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function ConfirmStorageLocationMigration(arg1:string):Promise<void>;
 
 export function ConfirmV2Migration(arg1:string,arg2:string,arg3:string):Promise<void>;
@@ -94,9 +98,13 @@ export function CreateRecoveryKeyShares(arg1:string,arg2:string):Promise<Array<s
 
 export function CreateV2Vault(arg1:string):Promise<void>;
 
+export function CreateV2VaultWithHint(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function CreateV3LANInvitation(arg1:string,arg2:string,arg3:string):Promise<main.LANInvitationView>;
 
 export function DeleteAccount(arg1:string):Promise<void>;
+
+export function DeleteMasterPasswordHint(arg1:string,arg2:string):Promise<void>;
 
 export function DeleteV3Account(arg1:string,arg2:string):Promise<void>;
 
@@ -118,9 +126,13 @@ export function ExportV3ReconnectCheckpoint(arg1:string,arg2:string,arg3:string)
 
 export function Generate2FA():Promise<main.TOTPSetup>;
 
+export function GenerateMasterPasswordHint(arg1:string):Promise<string>;
+
 export function GetAccounts():Promise<Array<main.Account>>;
 
 export function GetDevicesStatus():Promise<main.DevicesStatus>;
+
+export function GetMasterPasswordHintStatus():Promise<main.MasterPasswordHintStatus>;
 
 export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
 
@@ -135,6 +147,8 @@ export function IsLocked():Promise<boolean>;
 export function IssueV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function JoinV3LANByCode(arg1:string,arg2:string,arg3:string):Promise<main.LANJoinPreview>;
+
+export function ListMasterPasswordHintThemes():Promise<Array<main.MasterPasswordHintTheme>>;
 
 export function ListV3LANAddresses():Promise<Array<string>>;
 
@@ -221,6 +235,8 @@ export function SelectV3RelayFolder():Promise<string>;
 export function SelectV3TransportMode(arg1:string):Promise<void>;
 
 export function SetIdleTimeout(arg1:number):Promise<void>;
+
+export function SetMasterPasswordHint(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<main.MasterPasswordHintStatus>;
 
 export function SetV3ExchangeEnabled(arg1:string,arg2:boolean):Promise<void>;
 

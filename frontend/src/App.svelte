@@ -16,17 +16,18 @@
   import StorageDiagnostics from './components/StorageDiagnostics.svelte';
   import SettingsView from './components/SettingsView.svelte';
   import MasterPasswordDialog from './components/MasterPasswordDialog.svelte';
+  import MasterHintDialog from './components/MasterHintDialog.svelte';
   import ExternalBackupDialog from './components/ExternalBackupDialog.svelte';
   import RecoveryKeyDialog from './components/RecoveryKeyDialog.svelte';
   import PhoneTransfer from './components/PhoneTransfer.svelte';
   import DevicesView from './components/DevicesView.svelte';
   import { validView, getThemeController, auditPasswords, filterAccounts } from './ui.js';
   import {
-    Login, LoginV2, CreateV2Vault, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
+    Login, LoginV2, CreateV2Vault, CreateV2VaultWithHint, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
     PrepareStorageLocationMigration, ConfirmStorageLocationMigration, CancelStorageLocationMigration,
     SelectLegacyStorageDirectory, PrepareSelectedStorageLocationMigration, CancelLegacyStorageSelection,
     PrepareV2Migration, ConfirmV2Migration, BeginCancelV2Preparation, ConfirmCancelV2Preparation,
-    Logout, GetAccounts, AddAccount, DeleteAccount, ResetVault, UpdateAccount, ChangeMasterPassword,
+    Logout, GetAccounts, AddAccount, DeleteAccount, ResetVault, UpdateAccount, ChangeMasterPassword, ChangeMasterPasswordWithHint,
     UpdateV3Account, DeleteV3Account,
     GetDevicesStatus,
     BeginVaultReset, CancelVaultReset, PrepareVaultRecovery, ConfirmVaultRecovery, CancelVaultRecovery,
@@ -62,6 +63,10 @@
   let passwordChangeOpen = false;
   let passwordChangeBusy = false;
   let passwordChangeError = '';
+  let masterHintOpen = false;
+  let setupHintOpen = false;
+  let setupHintAction = 'separate';
+  let setupHintText = '';
   let exportBusy = false;
   let externalBackupMode = null;
   let recoveryKeyMode = null;
@@ -237,6 +242,10 @@
     activationPassword = ''; activationTotp = ''; activationToken = ''; migrationBusy = false; migrationError = '';
     closeStorageMigrationModal();
     closeMasterPasswordChange();
+    masterHintOpen = false;
+    setupHintOpen = false;
+    setupHintAction = 'separate';
+    setupHintText = '';
     closeExternalRestore(); exportBusy = false; externalBackupMode = null; externalImportWriting = false;
     recoveryKeyMode = null;
     recoveryBusy = false; confirmNewVault = false; setupMasterPassword = ''; setupConfirmPassword = '';
@@ -286,6 +295,10 @@
       if (passwordChangeBusy) Logout().catch(() => {});
       closeStorageMigrationModal();
       closeMasterPasswordChange();
+    masterHintOpen = false;
+    setupHintOpen = false;
+    setupHintAction = 'separate';
+    setupHintText = '';
       closeExternalRestore();
       cancelBreachCheck();
       clipboardController?.cancel();
@@ -409,14 +422,17 @@
     }
   }
 
-  async function submitMasterPasswordChange({ current, next, confirmation, totpCode }) {
+  async function submitMasterPasswordChange({ current, next, confirmation, totpCode, hintAction = 'delete', hintText = '' }) {
     if (!canChangeMasterPassword || !passwordChangeOpen || passwordChangeBusy) return;
     const generation = sessionGeneration.capture();
     const isCurrent = () => componentAlive && sessionGeneration.isCurrent(generation) && passwordChangeOpen;
     passwordChangeBusy = true;
     passwordChangeError = '';
     try {
-      const result = ChangeMasterPassword(current, next, confirmation, totpCode);
+      const useHintAPI = (hintAction === 'set' || Boolean(vaultStatus.masterPasswordHint)) && typeof ChangeMasterPasswordWithHint === 'function';
+      const result = useHintAPI
+        ? ChangeMasterPasswordWithHint(current, next, confirmation, totpCode, hintAction, hintAction === 'set' ? hintText : '')
+        : ChangeMasterPassword(current, next, confirmation, totpCode);
       current = next = confirmation = totpCode = '';
       await result;
       if (!isCurrent()) return;
@@ -477,11 +493,20 @@
     const generation = sessionGeneration.capture();
     setupBusy = true;
     const password = setupMasterPassword;
+    const pendingHintAction = setupHintAction;
+    const pendingHintText = setupHintText;
     setupMasterPassword = '';
     setupConfirmPassword = '';
     try {
-      await CreateV2Vault(password);
+      if (pendingHintAction === 'set' && typeof CreateV2VaultWithHint === 'function') {
+        await CreateV2VaultWithHint(password, 'set', pendingHintText);
+      } else {
+        await CreateV2Vault(password);
+      }
       if (!sessionGeneration.isCurrent(generation)) return;
+      setupHintAction = 'separate';
+      setupHintText = '';
+      setupHintOpen = false;
       errorMessage = '';
       await refreshVaultStatus();
       // Unlock through the ordinary v2 login flow; no v1 writes.
@@ -981,6 +1006,12 @@
         <div class="input-group">
           <input type="password" bind:value={setupMasterPassword} aria-label="Новый мастер-пароль" placeholder="Новый мастер-пароль (от 12 символов)" autocomplete="new-password" />
           <input type="password" bind:value={setupConfirmPassword} aria-label="Повторите мастер-пароль" placeholder="Повторите мастер-пароль" autocomplete="new-password" on:keydown={(e) => e.key === 'Enter' && handleCreateV2()} />
+          <button class="btn-secondary" type="button" disabled={setupBusy || storageMigrationBusy || showStorageMigrationModal} on:click={() => setupHintOpen = true}>Настроить подсказку к мастер-паролю</button>
+          {#if setupHintAction === 'set' && setupHintText}
+            <p class="subtitle" role="status">Подсказка для экрана входа готова (обычный текст): {setupHintText}</p>
+          {:else if setupHintText}
+            <p class="subtitle" role="status">Мнемоника подготовлена для отдельной личной памятки (не сохраняется на экране входа).</p>
+          {/if}
           <button class="btn-primary" disabled={setupBusy || !confirmNewVault || storageMigrationBusy || showStorageMigrationModal || !setupMasterPassword || !setupConfirmPassword} on:click={handleCreateV2}>{setupBusy ? 'Создание хранилища…' : 'Создать хранилище v2'}</button>
         </div>
       {:else if storageStatus.state === 'ready' && loginModeForVaultStatus(vaultStatus) === 'blocked'}
@@ -989,6 +1020,12 @@
           <button class="btn-secondary" disabled={migrationBusy} on:click={beginCancelV2Preparation}>Отменить подготовку v2</button>
         {/if}
       {:else if storageStatus.state === 'ready' && !show2FAInput && loginModeForVaultStatus(vaultStatus) !== 'blocked'}
+        {#if vaultStatus.masterPasswordHint}
+          <div class="master-hint-box" role="note" aria-label="Подсказка к мастер-паролю">
+            <span class="master-hint-label">Подсказка к мастер-паролю</span>
+            <p class="master-hint-text">{vaultStatus.masterPasswordHint}</p>
+          </div>
+        {/if}
         <div class="input-group">
           <input type="password" bind:value={masterPassword} aria-label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="current-password" on:keydown={(e) => e.key === 'Enter' && handleLogin()}/>
           <button class="btn-primary" disabled={authBusy || vaultStatus.state === 'loading' || (vaultStatus.state === 'v2-active' && !vaultStatus.v2ContainerPresent)} on:click={handleLogin}>Разблокировать</button>
@@ -1049,10 +1086,11 @@
     {:else if activeView === 'security'}
       <SecurityView {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} {workspaceActive} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
     {:else if activeView === 'settings'}
-      <SettingsView {theme} {idleMinutes} {clipboardSeconds} {canChangeMasterPassword} vaultState={vaultStatus.state}
+      <SettingsView {theme} {idleMinutes} {clipboardSeconds} {canChangeMasterPassword} vaultState={vaultStatus.state} masterPasswordHint={vaultStatus.masterPasswordHint || ''}
         on:theme={e => setTheme(e.detail)} on:idle={e => setIdlePreference(e.detail)} on:clipboard={e => setClipboardPreference(e.detail)} on:about={() => showAbout = true}
         on:changePassword={() => { if (canChangeMasterPassword) passwordChangeOpen = true; }}
-        on:recoveryKey={() => { if (canChangeMasterPassword) recoveryKeyMode = 'manage'; }}/>
+        on:recoveryKey={() => { if (canChangeMasterPassword) recoveryKeyMode = 'manage'; }}
+        on:masterHint={() => { masterHintOpen = true; }}/>
     {:else if activeView === 'devices'}
       <DevicesView on:change={e=>{workspaceState=e.detail.state;workspaceConflicts=e.detail.conflicts?.length||0;loadAccounts();}} on:records={()=>{activeView='passwords';loadAccounts();}}/>
       {#if canChangeMasterPassword}<PhoneTransfer/>{:else}<p>Для передачи требуется полностью разблокированное хранилище v2.</p>{/if}
@@ -1061,11 +1099,22 @@
   </AppShell>
 {/if}
 {#if passwordChangeOpen && isLoggedIn}
-  <MasterPasswordDialog busy={passwordChangeBusy} error={passwordChangeError} {totpEnabled}
+  <MasterPasswordDialog busy={passwordChangeBusy} error={passwordChangeError} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)}
     on:changePassword={event => submitMasterPasswordChange(event.detail)} on:close={closeMasterPasswordChange}/>
 {/if}
+{#if masterHintOpen && isLoggedIn}
+  <MasterHintDialog mode="settings" {totpEnabled}
+    on:saved={event => { masterHintOpen = false; toastMessage = event.detail.summary; setTimeout(() => toastMessage = '', 4500); refreshVaultStatus(); }}
+    on:deleted={event => { masterHintOpen = false; toastMessage = event.detail; setTimeout(() => toastMessage = '', 4500); refreshVaultStatus(); }}
+    on:close={() => masterHintOpen = false}/>
+{/if}
+{#if setupHintOpen && !isLoggedIn && vaultStatus.state === 'uninitialized'}
+  <MasterHintDialog mode="setup" initialAction={setupHintAction} initialText={setupHintText}
+    on:apply={event => { setupHintAction = event.detail.action; setupHintText = event.detail.text; setupHintOpen = false; }}
+    on:close={() => setupHintOpen = false}/>
+{/if}
 {#if (recoveryKeyMode === 'recover' && !isLoggedIn && !show2FAInput) || (recoveryKeyMode === 'manage' && isLoggedIn)}
-  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} {totpEnabled} on:close={() => recoveryKeyMode = null}
+  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)} on:close={() => recoveryKeyMode = null}
     on:reset={() => { errorMessage = ''; clearSensitiveState('Мастер-пароль изменён. Войдите с новым паролем. Для будущего восстановления создайте новый ключ.'); refreshVaultStatus(); }}
     on:locked={event => clearSensitiveState('Сессия закрыта. ' + event.detail)}/>
 {/if}

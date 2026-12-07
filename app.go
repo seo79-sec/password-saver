@@ -552,7 +552,7 @@ func (a *App) ResetVault(token string) error {
 	defer vaultActivationMu.Unlock()
 	a.logoutLocked()
 	paths := vaultPaths(directory)
-	for _, path := range []string{paths.v1, paths.v1 + ".bak"} {
+	for _, path := range []string{paths.v1, paths.v1 + ".bak", masterHintPath(directory)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

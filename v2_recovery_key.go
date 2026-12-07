@@ -308,12 +308,16 @@ func (a *App) ConfirmRecoveryKeyReset(token string) error {
 	defer vaultActivationMu.Unlock()
 	v2VaultFileMu.Lock()
 	defer v2VaultFileMu.Unlock()
-	return pending.disk.commit(pending.replacement, func() error {
+	if err := pending.disk.commit(pending.replacement, func() error {
 		if !time.Now().Before(pending.expires) {
 			return errRecoveryKeyExpired
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	_ = removeMasterHintRecord(pending.disk.directory)
+	return nil
 }
 
 func (a *App) CancelRecoveryKeyReset(token string) {

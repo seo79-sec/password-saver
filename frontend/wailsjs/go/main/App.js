@@ -98,6 +98,10 @@ export function ChangeMasterPassword(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['ChangeMasterPassword'](arg1, arg2, arg3, arg4);
 }
 
+export function ChangeMasterPasswordWithHint(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['ChangeMasterPasswordWithHint'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
 export function CheckInactivity() {
   return window['go']['main']['App']['CheckInactivity']();
 }
@@ -146,6 +150,10 @@ export function ConfirmRecoveryKeyReset(arg1) {
   return window['go']['main']['App']['ConfirmRecoveryKeyReset'](arg1);
 }
 
+export function ConfirmRecoveryKeyResetWithHint(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ConfirmRecoveryKeyResetWithHint'](arg1, arg2, arg3);
+}
+
 export function ConfirmStorageLocationMigration(arg1) {
   return window['go']['main']['App']['ConfirmStorageLocationMigration'](arg1);
 }
@@ -182,12 +190,20 @@ export function CreateV2Vault(arg1) {
   return window['go']['main']['App']['CreateV2Vault'](arg1);
 }
 
+export function CreateV2VaultWithHint(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CreateV2VaultWithHint'](arg1, arg2, arg3);
+}
+
 export function CreateV3LANInvitation(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateV3LANInvitation'](arg1, arg2, arg3);
 }
 
 export function DeleteAccount(arg1) {
   return window['go']['main']['App']['DeleteAccount'](arg1);
+}
+
+export function DeleteMasterPasswordHint(arg1, arg2) {
+  return window['go']['main']['App']['DeleteMasterPasswordHint'](arg1, arg2);
 }
 
 export function DeleteV3Account(arg1, arg2) {
@@ -230,12 +246,20 @@ export function Generate2FA() {
   return window['go']['main']['App']['Generate2FA']();
 }
 
+export function GenerateMasterPasswordHint(arg1) {
+  return window['go']['main']['App']['GenerateMasterPasswordHint'](arg1);
+}
+
 export function GetAccounts() {
   return window['go']['main']['App']['GetAccounts']();
 }
 
 export function GetDevicesStatus() {
   return window['go']['main']['App']['GetDevicesStatus']();
+}
+
+export function GetMasterPasswordHintStatus() {
+  return window['go']['main']['App']['GetMasterPasswordHintStatus']();
 }
 
 export function GetStorageLocationStatus() {
@@ -264,6 +288,10 @@ export function IssueV3DeviceAnswer(arg1, arg2, arg3) {
 
 export function JoinV3LANByCode(arg1, arg2, arg3) {
   return window['go']['main']['App']['JoinV3LANByCode'](arg1, arg2, arg3);
+}
+
+export function ListMasterPasswordHintThemes() {
+  return window['go']['main']['App']['ListMasterPasswordHintThemes']();
 }
 
 export function ListV3LANAddresses() {
@@ -436,6 +464,10 @@ export function SelectV3TransportMode(arg1) {
 
 export function SetIdleTimeout(arg1) {
   return window['go']['main']['App']['SetIdleTimeout'](arg1);
+}
+
+export function SetMasterPasswordHint(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SetMasterPasswordHint'](arg1, arg2, arg3, arg4);
 }
 
 export function SetV3ExchangeEnabled(arg1, arg2) {

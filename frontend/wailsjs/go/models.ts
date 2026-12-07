@@ -719,6 +719,38 @@ export namespace main {
 	    }
 	}
 	
+	export class MasterPasswordHintStatus {
+	    configured: boolean;
+	    mode: string;
+	    text?: string;
+	    updatedAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MasterPasswordHintStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.configured = source["configured"];
+	        this.mode = source["mode"];
+	        this.text = source["text"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class MasterPasswordHintTheme {
+	    id: string;
+	    label: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MasterPasswordHintTheme(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	    }
+	}
 	export class PhoneTransferInvitation {
 	    id: string;
 	    qr: string;
@@ -820,6 +852,7 @@ export namespace main {
 	    v2ContainerPresent: boolean;
 	    v2BackupPresent: boolean;
 	    preparationFresh: boolean;
+	    masterPasswordHint?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new VaultPublicStatus(source);
@@ -831,6 +864,7 @@ export namespace main {
 	        this.v2ContainerPresent = source["v2ContainerPresent"];
 	        this.v2BackupPresent = source["v2BackupPresent"];
 	        this.preparationFresh = source["preparationFresh"];
+	        this.masterPasswordHint = source["masterPasswordHint"];
 	    }
 	}
 
