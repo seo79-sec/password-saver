@@ -305,6 +305,53 @@ export async function installBridge(page, options = {}) {
       DisableRecoveryKey: async () => {},
       PrepareRecoveryKeyReset: async () => options.delayRecoveryKeyReset
         ? later('resolveRecoveryKeyReset') : 'synthetic-key-confirmation',
+      GetAuthRecoveryStatus: async () => copy(state.authRecovery || {
+        available: true,
+        prfApiReady: true,
+        apiVersion: 9,
+        uvpaAvailable: true,
+        configured: Boolean(state.vault.authRecoveryConfigured),
+        backupConfigured: Boolean(state.vault.authRecoveryConfigured),
+        label: state.vault.authRecoveryLabel || '',
+        method: state.vault.authRecoveryConfigured ? 'webauthn-prf-v1' : '',
+        v3Blocked: false,
+        ...options.authRecovery,
+      }),
+      RegisterAuthRecovery: async (pw, code, label) => {
+        if (options.delayAuthRecoveryRegister) return later('resolveAuthRecoveryRegister');
+        const nextLabel = String(label || '').trim() || 'Windows Hello';
+        state.vault.authRecoveryConfigured = true;
+        state.vault.authRecoveryLabel = nextLabel;
+        state.authRecovery = {
+          available: true,
+          prfApiReady: true,
+          apiVersion: 9,
+          uvpaAvailable: true,
+          configured: true,
+          backupConfigured: true,
+          label: nextLabel,
+          method: 'webauthn-prf-v1',
+          v3Blocked: false,
+        };
+        return copy(state.authRecovery);
+      },
+      DisableAuthRecovery: async () => {
+        state.vault.authRecoveryConfigured = false;
+        state.vault.authRecoveryLabel = '';
+        state.authRecovery = {
+          available: true,
+          prfApiReady: true,
+          apiVersion: 9,
+          uvpaAvailable: true,
+          configured: false,
+          backupConfigured: false,
+          label: '',
+          method: '',
+          v3Blocked: false,
+        };
+      },
+      PrepareAuthRecoveryReset: async () => options.delayAuthRecoveryReset
+        ? later('resolveAuthRecoveryReset') : 'synthetic-auth-confirmation',
       ConfirmRecoveryKeyReset: async () => { state.locked = true; state.pending = false; },
       CancelRecoveryKeyReset: async () => {},
       ExportEncryptedV2Backup: async () => options.delayBackupExport ? later('resolveBackupExport') : 'C:\\Synthetic\\backup.v2.enc',

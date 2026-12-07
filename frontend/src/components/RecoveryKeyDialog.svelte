@@ -1,10 +1,11 @@
 <script>
-  import { createEventDispatcher, onDestroy } from 'svelte';
+  import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import Modal from './Modal.svelte';
   import { friendlyBackendError } from '../security.js';
   import {
     CreateRecoveryKeyShares, VerifyRecoveryKey, VerifyRecoveryKeyShares, DisableRecoveryKey, PrepareRecoveryKeyReset, PrepareRecoverySharesReset,
     ConfirmRecoveryKeyReset, ConfirmRecoveryKeyResetWithHint, CancelRecoveryKeyReset, IsLocked, GenerateMasterPasswordHint,
+    GetAuthRecoveryStatus, RegisterAuthRecovery, DisableAuthRecovery, PrepareAuthRecoveryReset,
   } from '../../wailsjs/go/main/App.js';
 
   export let recover = false;
@@ -25,6 +26,8 @@
   let confirmation = '';
   let code = '';
   let key = '';
+  let authLabel = '';
+  let authStatus = null;
   let printedShares = [];
   let firstShare = '';
   let secondShare = '';
@@ -55,6 +58,21 @@
   function unsetCredentials() {
     password = confirmation = code = key = firstShare = secondShare = '';
   }
+
+  async function refreshAuthStatus() {
+    if (typeof GetAuthRecoveryStatus !== 'function') return;
+    try {
+      const status = await GetAuthRecoveryStatus();
+      if (alive && status) {
+        authStatus = status;
+        if (!authLabel && status.label) authLabel = status.label;
+      }
+    } catch { /* Non-fatal if unavailable in synthetic bridge. */ }
+  }
+
+  onMount(() => {
+    refreshAuthStatus();
+  });
 
   function cancelToken(value) {
     if (value) CancelRecoveryKeyReset(value).catch(() => {});
@@ -91,24 +109,39 @@
   }
 
   async function submit() {
-    if (busy || token || !password || ((recover || action === 'verify') && (inputMode === 'shares' ? !firstShare || !secondShare : !key))) return;
+    const needsKeyOrShares = (recover && inputMode !== 'authenticator') || (!recover && action === 'verify');
+    if (busy || token || !password || (needsKeyOrShares && (inputMode === 'shares' ? !firstShare || !secondShare : !key))) return;
     busy = true;
     error = message = '';
     try {
-      const pending = recover ? (inputMode === 'shares'
-        ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
-        : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
+      const pending = recover
+        ? (inputMode === 'authenticator'
+          ? PrepareAuthRecoveryReset(code, password, confirmation, fromBackup)
+          : inputMode === 'shares'
+            ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
+            : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
         : action === 'create' ? CreateRecoveryKeyShares(password, code)
         : action === 'verify' ? (inputMode === 'shares'
           ? VerifyRecoveryKeyShares(password, code, firstShare, secondShare)
           : VerifyRecoveryKey(password, code, key.trim()))
+        : action === 'auth-register' ? RegisterAuthRecovery(password, code, authLabel.trim())
+        : action === 'auth-disable' ? DisableAuthRecovery(password, code)
         : DisableRecoveryKey(password, code);
       unsetCredentials();
       const result = await pending;
       if (!alive) { if (recover) cancelToken(result); else if (Array.isArray(result)) result.fill(''); return; }
       if (recover) token = result;
       else if (action === 'create') printedShares = result;
-      else message = action === 'verify' ? 'Ключ подходит к текущему хранилищу.' : 'Восстановление по ключу отключено.';
+      else if (action === 'auth-register') {
+        authStatus = result || authStatus;
+        if (result?.label) authLabel = result.label;
+        message = `Аутентификатор «${result?.label || 'WebAuthn PRF'}» подключён для восстановления этого хранилища.`;
+      } else if (action === 'auth-disable') {
+        await refreshAuthStatus();
+        message = 'Восстановление с аутентификатором отключено.';
+      } else {
+        message = action === 'verify' ? 'Ключ подходит к текущему хранилищу.' : 'Восстановление по ключу отключено.';
+      }
     } catch (failure) {
       if (!alive) return;
       error = formatError(failure);
@@ -209,7 +242,7 @@
   {:else}
     <form id="recovery-key-form" on:submit|preventDefault={submit}>
       {#if recover}
-        <p>Выберите сохранённый ключ или две разные доли одного комплекта. Без заранее сохранённых данных восстановить доступ невозможно.</p>
+        <p>Выберите сохранённый ключ, две разные доли одного комплекта или заранее подключённый аутентификатор. Без заранее сохранённых данных восстановить доступ невозможно.</p>
         <label class="backup-choice">
           <input type="checkbox" bind:checked={fromBackup} disabled={busy} />Использовать .bak, если основной файл отсутствует или повреждён
         </label>
@@ -219,9 +252,29 @@
             <option value="create">Выпустить или заменить три доли (2 из 3)</option>
             <option value="verify">Проверить сохранённый ключ</option>
             <option value="disable">Отключить восстановление по ключу</option>
+            <option value="auth-register">Подключить или заменить аутентификатор (Windows Hello / FIDO2)</option>
+            <option value="auth-disable">Отключить восстановление с аутентификатором</option>
           </select>
         </label>
-        {#if action !== 'verify'}
+        {#if action === 'auth-register' || action === 'auth-disable'}
+          <div class="auth-status-note">
+            {#if authStatus?.configured}
+              <p>Подключённый аутентификатор: <strong>{authStatus.label || 'WebAuthn PRF'}</strong>.</p>
+            {:else}
+              <p class="muted">Аутентификатор для этого хранилища пока не подключён.</p>
+            {/if}
+            {#if authStatus && !authStatus.prfApiReady}
+              <p class="warning-text">На этой системе WebAuthn PRF недоступен. Существующие способы (ключ и две доли) продолжают работать.</p>
+            {:else}
+              <p class="muted">Подключение, замена или удаление аутентификатора не затрагивает существующий ключ восстановления и доли Шамира. Поддерживаются только локальные профили v2.</p>
+            {/if}
+          </div>
+          {#if action === 'auth-register'}
+            <label>Название аутентификатора (необязательно)
+              <input type="text" maxlength="80" bind:value={authLabel} placeholder="Например, Windows Hello или YubiKey 5C" autocomplete="off" disabled={busy} />
+            </label>
+          {/if}
+        {:else if action !== 'verify'}
           <p class="muted">Ранее экспортированные копии и диагностические архивы остаются читаемыми с прежними данными доступа.</p>
         {/if}
       {/if}
@@ -230,9 +283,21 @@
           <select bind:value={inputMode} on:change={() => { unsetCredentials(); error = message = ''; }} disabled={busy}>
             <option value="shares">Восстановить по двум долям</option>
             <option value="key">Одиночный ключ (прежний режим)</option>
+            {#if recover}
+              <option value="authenticator">Восстановить через аутентификатор (Windows Hello / FIDO2)</option>
+            {/if}
           </select>
         </label>
-        {#if inputMode === 'shares'}
+        {#if inputMode === 'authenticator' && recover}
+          <div class="auth-status-note">
+            {#if authStatus?.configured || authStatus?.backupConfigured}
+              <p>Будет запрошено подтверждение зарегистрированного аутентификатора: <strong>{authStatus.label || 'WebAuthn PRF'}</strong>.</p>
+            {:else}
+              <p class="muted">Система запросит подтверждение аутентификатора, ранее привязанного к выбранной копии хранилища.</p>
+            {/if}
+            <p class="muted">6-значный код TOTP не используется для расшифровки контейнера, но проверяется отдельно, если 2FA включена.</p>
+          </div>
+        {:else if inputMode === 'shares'}
           <label>Первая доля
             <input type="password" bind:value={firstShare} autocomplete="off" maxlength="78" spellcheck="false" disabled={busy} />
           </label>
@@ -268,8 +333,8 @@
       <button class="primary-button" disabled={busy} on:click={confirmReset}>Подтвердить смену пароля</button>
     {:else if !printedShares.length}
       <button type="submit" form="recovery-key-form" class="primary-button"
-        disabled={busy || !password || ((recover || action === 'verify') && (inputMode === 'shares' ? !firstShare || !secondShare : !key)) || (recover && !confirmation)}>
-        {busy ? 'Проверка…' : recover ? 'Проверить и подготовить' : action === 'create' ? 'Выпустить три доли' : action === 'verify' ? 'Проверить ключ' : 'Отключить ключ'}
+        disabled={busy || !password || (((recover && inputMode !== 'authenticator') || (!recover && action === 'verify')) && (inputMode === 'shares' ? !firstShare || !secondShare : !key)) || (recover && !confirmation)}>
+        {busy ? 'Проверка…' : recover ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить') : action === 'create' ? 'Выпустить три доли' : action === 'verify' ? 'Проверить ключ' : action === 'auth-register' ? 'Подключить аутентификатор' : action === 'auth-disable' ? 'Отключить аутентификатор' : 'Отключить ключ'}
       </button>
     {/if}
   </div>
@@ -281,4 +346,6 @@
   .key-display { font-family: monospace; width: 100%; resize: none; overflow-wrap: anywhere; }
   .reset-hint-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 10px 0; display: grid; gap: 8px; }
   .reset-hint-gen { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .auth-status-note { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 0.92em; }
+  .auth-status-note p { margin: 4px 0; }
 </style>

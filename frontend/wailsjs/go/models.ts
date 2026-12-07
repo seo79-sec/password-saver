@@ -67,6 +67,36 @@ export namespace main {
 	        this.syncVersion = source["syncVersion"];
 	    }
 	}
+	export class AuthRecoveryStatus {
+	    available: boolean;
+	    prfApiReady: boolean;
+	    apiVersion: number;
+	    uvpaAvailable: boolean;
+	    configured: boolean;
+	    backupConfigured: boolean;
+	    label?: string;
+	    method?: string;
+	    authenticatorID?: string;
+	    v3Blocked?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AuthRecoveryStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.prfApiReady = source["prfApiReady"];
+	        this.apiVersion = source["apiVersion"];
+	        this.uvpaAvailable = source["uvpaAvailable"];
+	        this.configured = source["configured"];
+	        this.backupConfigured = source["backupConfigured"];
+	        this.label = source["label"];
+	        this.method = source["method"];
+	        this.authenticatorID = source["authenticatorID"];
+	        this.v3Blocked = source["v3Blocked"];
+	    }
+	}
 	export class DeviceVersion {
 	    id: string;
 	    deleted: boolean;
@@ -853,6 +883,8 @@ export namespace main {
 	    v2BackupPresent: boolean;
 	    preparationFresh: boolean;
 	    masterPasswordHint?: string;
+	    authRecoveryConfigured?: boolean;
+	    authRecoveryLabel?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new VaultPublicStatus(source);
@@ -865,6 +897,8 @@ export namespace main {
 	        this.v2BackupPresent = source["v2BackupPresent"];
 	        this.preparationFresh = source["preparationFresh"];
 	        this.masterPasswordHint = source["masterPasswordHint"];
+	        this.authRecoveryConfigured = source["authRecoveryConfigured"];
+	        this.authRecoveryLabel = source["authRecoveryLabel"];
 	    }
 	}
 

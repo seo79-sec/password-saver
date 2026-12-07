@@ -218,4 +218,11 @@ test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA 
   assert.match(friendlyBackendError('space belongs to another owner'), /другим владельцем/i);
   assert.match(friendlyBackendError('relay URL must be an HTTPS origin'), /Неверный адрес реле/i);
   assert.match(friendlyBackendError('В выбранной папке не найдены файлы частного реле (relay.sqlite или tls.crt)'), /не найдены файлы частного реле/i);
+  assert.match(friendlyBackendError('подтверждение аутентификатора отменено пользователем'), /отменено/i);
+  assert.match(friendlyBackendError('выбранный аутентификатор не поддерживает WebAuthn PRF'), /не поддерживает WebAuthn PRF/i);
+  assert.match(friendlyBackendError('совместимый аутентификатор не найден или не подключён'), /не найден или не подключён/i);
+  assert.match(friendlyBackendError('учётная запись аутентификатора не найдена или отозвана на устройстве'), /отозван/i);
+  assert.match(friendlyBackendError('восстановление с WebAuthn PRF недоступно на этой системе'), /недоступно на этой системе/i);
+  assert.match(friendlyBackendError('восстановление с аутентификатором не настроено для этого хранилища'), /не настроено/i);
+  assert.match(friendlyBackendError('не удалось подтвердить зарегистрированный аутентификатор и контейнер'), /Не удалось подтвердить/i);
 });

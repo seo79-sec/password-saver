@@ -110,6 +110,8 @@ export function DeleteV3Account(arg1:string,arg2:string):Promise<void>;
 
 export function DiagnoseV3LAN():Promise<main.LANDiagnosticResult>;
 
+export function DisableAuthRecovery(arg1:string,arg2:string):Promise<void>;
+
 export function DisableRecoveryKey(arg1:string,arg2:string):Promise<void>;
 
 export function DisconnectV3Exchange(arg1:string):Promise<void>;
@@ -129,6 +131,8 @@ export function Generate2FA():Promise<main.TOTPSetup>;
 export function GenerateMasterPasswordHint(arg1:string):Promise<string>;
 
 export function GetAccounts():Promise<Array<main.Account>>;
+
+export function GetAuthRecoveryStatus():Promise<main.AuthRecoveryStatus>;
 
 export function GetDevicesStatus():Promise<main.DevicesStatus>;
 
@@ -178,6 +182,8 @@ export function PhoneTransferAddresses():Promise<Array<string>>;
 
 export function PhoneTransferStatus(arg1:string):Promise<qrtransfer.Status>;
 
+export function PrepareAuthRecoveryReset(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<string>;
+
 export function PrepareExternalV2Restore(arg1:string,arg2:string):Promise<main.ExternalRestorePreview>;
 
 export function PrepareRecoveryKeyReset(arg1:string,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<string>;
@@ -201,6 +207,8 @@ export function ProbeV3RelayConnection(arg1:string,arg2:string,arg3:string):Prom
 export function ReadV3ConflictVersion(arg1:string,arg2:string,arg3:number):Promise<main.Account>;
 
 export function RefreshV3LANPeerAddress(arg1:string):Promise<string>;
+
+export function RegisterAuthRecovery(arg1:string,arg2:string,arg3:string):Promise<main.AuthRecoveryStatus>;
 
 export function ResetVault(arg1:string):Promise<void>;
 
