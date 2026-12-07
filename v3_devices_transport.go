@@ -68,6 +68,8 @@ func configuredManagedRelay() (origin string, caPEM string, ok bool) {
 
 func effectiveTransportMode(savedMode, relayURL string, managedAvailable bool) string {
 	switch savedMode {
+	case "lan":
+		return "lan"
 	case "managed":
 		if managedAvailable || relayURL != "" {
 			return "managed"
@@ -264,7 +266,7 @@ func (a *App) SelectV3TransportMode(mode string) error {
 	if _, err := a.replicaKeySessionLocked(); err != nil {
 		return err
 	}
-	if mode != "private" && mode != "managed" {
+	if mode != "private" && mode != "managed" && mode != "lan" {
 		return errors.New("Неизвестный способ синхронизации")
 	}
 	if mode == "managed" {
@@ -397,6 +399,9 @@ func (a *App) OpenV3RelayFolder() error {
 	if transportMode == "managed" {
 		return errors.New("Для сервера PasswordSaver локальная папка реле не используется")
 	}
+	if transportMode == "lan" {
+		return errors.New("Для обмена по локальной сети отдельная папка частного реле не требуется")
+	}
 	if relayURL != "" && !isLocalRelayHost(relayURL) {
 		return errors.New("Файлы удалённого сервера находятся на компьютере администратора")
 	}
@@ -464,6 +469,7 @@ func (a *App) SwitchV3TransportMode(password, code, targetMode, origin, token, c
 	oldToken := d.config.Token
 	oldCAPEM := d.config.CAPEM
 	oldLocalDir := d.config.LocalRelayDir
+	oldLANHost := d.config.LANHost
 	role := d.config.Role
 	membershipBytes := append([]byte{}, d.config.Membership...)
 	fp := d.config.Fingerprint
@@ -573,6 +579,7 @@ func (a *App) SwitchV3TransportMode(password, code, targetMode, origin, token, c
 	d.config.RelayURL = newOrigin
 	d.config.Token = newToken
 	d.config.CAPEM = newCAPEM
+	d.config.LANHost = false
 	if targetMode == "managed" || !isLocalRelayHost(newOrigin) {
 		d.config.LocalRelayDir = ""
 	}
@@ -589,11 +596,17 @@ func (a *App) SwitchV3TransportMode(password, code, targetMode, origin, token, c
 			d.config.Token = oldToken
 			d.config.CAPEM = oldCAPEM
 			d.config.LocalRelayDir = oldLocalDir
+			d.config.LANHost = oldLANHost
 			d.config.Confirmed.Binding.RelayURL = oldBinding.RelayURL
 		} else {
 			a.logoutLocked()
 		}
 		return RelaySwitchResult{}, err
+	}
+	if d.lanHost != nil {
+		d.lanHost.Close()
+		d.lanHost = nil
+		d.lanInvitation = nil
 	}
 
 	if d.session != nil {

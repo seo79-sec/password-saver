@@ -369,16 +369,15 @@ test('prepared answer remains savable after relay setup without new password',as
  expect((await calls(page,'SaveV3DeviceAnswer'))[0].args).toEqual([]);
 });
 
-test('transport selector hides LAN and gates managed mode on build readiness',async({page})=>{
+test('transport selector shows LAN and gates managed mode on build readiness',async({page})=>{
  await devices(page);
  const select=page.getByLabel('Как синхронизировать устройства?');
- await expect(select.locator('option')).toHaveText(['Через мой сервер']);
- await expect(page.getByText('По локальной сети')).toHaveCount(0);
+ await expect(select.locator('option')).toHaveText(['По локальной сети','Через мой сервер']);
+ await expect(page.getByText('прямой обмен между двумя ПК в одной Wi-Fi или проводной сети')).toBeVisible();
 
  await devices(page,{managedRelayAvailable:true});
  const selectReady=page.getByLabel('Как синхронизировать устройства?');
- await expect(selectReady.locator('option')).toHaveText(['Через сервер PasswordSaver','Через мой сервер']);
- await expect(page.getByText('По локальной сети')).toHaveCount(0);
+ await expect(selectReady.locator('option')).toHaveText(['По локальной сети','Через сервер PasswordSaver','Через мой сервер']);
  await expect(page.getByText('адрес, TLS и отдельный токен устройства настраиваются программой')).toBeVisible();
 });
 
@@ -468,4 +467,62 @@ test('switching transport mode confirms before rebinding and cancel preserves ex
  expect((await calls(page,'SwitchV3TransportMode'))[0].args).toEqual(['Synthetic-master!42','','managed','','','']);
  await expect(page.locator('dd').first()).toHaveText('Через сервер PasswordSaver');
  await expect(page.getByText('synthetic-peer-token-for-second-pc')).toBeVisible();
+});
+
+test('LAN pairing connects owner and recipient with short code, verification code, optional QR, and zero manual relay fields',async({page})=>{
+ // Owner LAN pairing flow
+ await devices(page,{devices:{state:'owner',role:'owner',transportMode:'lan',fingerprint:'b'.repeat(64),peers:[],conflicts:[],lanStatus:{isHost:true,hostRunning:false}}});
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByRole('button',{name:'Открыть приглашение по локальной сети',exact:true}).click();
+ await expect(page.getByText('K7M2-9Q4R',{exact:true})).toBeVisible();
+ await expect(page.getByText('Показать QR-код (дополнительный путь)')).toBeVisible();
+ await page.getByRole('button',{name:'Проверить подключения',exact:true}).click();
+ await expect(page.getByText('LAPTOP-SECOND')).toBeVisible();
+ await expect(page.getByText('1234-5678-9012',{exact:true})).toBeVisible();
+ const approve=page.getByRole('button',{name:'Подтвердить устройство',exact:true});
+ await expect(approve).toBeDisabled();
+ await page.getByLabel('Сверил имя устройства и код сверки на обоих ПК и разрешаю передать записи этому устройству').check();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await approve.click();
+ await expect(page.getByRole('heading',{name:'Обмен настроен',exact:true})).toBeVisible();
+ await expect(page.locator('dd').first()).toHaveText('По локальной сети');
+ await expect(page.getByRole('button',{name:'Остановить локальный транспорт',exact:true})).toBeVisible();
+ await expect(page.getByLabel('HTTPS-адрес реле')).toHaveCount(0);
+
+ // Recipient LAN pairing flow (no camera, discovery + short code + verification code)
+ await devices(page,{devices:{state:'local-v2',role:'recipient',transportMode:'lan',peers:[],conflicts:[]}});
+ await page.getByRole('button',{name:'Найти компьютер в локальной сети',exact:true}).click();
+ await expect(page.getByText('DESKTOP-OWNER')).toBeVisible();
+ await page.getByLabel('Короткий код с основного ПК').fill('K7M2-9Q4R');
+ await page.getByRole('button',{name:'Найти приглашение по локальной сети',exact:true}).click();
+ await expect(page.getByText('b'.repeat(64))).toBeVisible();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByRole('button',{name:'Отправить запрос по локальной сети',exact:true}).click();
+ await expect(page.getByText('1234-5678-9012',{exact:true})).toBeVisible();
+ const complete=page.getByRole('button',{name:'Завершить подключение по локальной сети',exact:true});
+ await expect(complete).toBeDisabled();
+ await page.getByLabel('Сверил код сверки и отпечаток владельца с экраном основного ПК').check();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await complete.click();
+ await expect(page.getByRole('heading',{name:'Обмен настроен',exact:true})).toBeVisible();
+ await expect(page.locator('dd').first()).toHaveText('По локальной сети');
+ await page.getByRole('button',{name:'Найти основной ПК (обновить адрес)',exact:true}).click();
+ await expect(page.locator('p[role="status"]')).toContainText('https://192.168.1.25:49001');
+});
+
+test('LAN client-isolation diagnostic offers retry and explicit fallback switch without auto-switching',async({page})=>{
+ await devices(page,{managedRelayAvailable:true,devices:{...ready,role:'recipient',transportMode:'lan',managedRelayAvailable:true,managedRelayURL:'https://sync.example.test',relayURL:'https://192.168.1.10:48123',lanStatus:{isHost:false}}});
+ await page.getByRole('button',{name:'Проверить локальную сеть',exact:true}).click();
+ const alert=page.getByRole('alert');
+ await expect(alert).toContainText('client-isolated');
+ await expect(alert).toContainText('гостевой Wi-Fi');
+ await expect(page.getByRole('button',{name:'Повторить проверку',exact:true})).toBeVisible();
+ // Mode MUST remain LAN until user explicitly clicks a fallback button!
+ await expect(page.locator('dd').first()).toHaveText('По локальной сети');
+ expect(await calls(page,'SwitchV3TransportMode')).toHaveLength(0);
+
+ // Explicit user choice opens confirmed transport switch form (never auto-executes).
+ await page.getByRole('button',{name:'Перейти на «Через мой сервер»',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Переключить способ синхронизации на «Через мой сервер»?'})).toBeVisible();
+ expect(await calls(page,'SwitchV3TransportMode')).toHaveLength(0);
 });

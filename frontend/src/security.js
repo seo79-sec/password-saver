@@ -116,6 +116,12 @@ export function friendlyBackendError(error) {
   if (/pairing code already used/.test(message)) return 'Это одноразовое приглашение уже использовано или отменено. Создайте новый код на основном ПК.';
   if (/pairing not approved yet/.test(message)) return 'Основной ПК ещё не подтвердил запрос. Подтвердите устройство на основном ПК и повторите шаг.';
   if (/too many pairing attempts/.test(message)) return 'Слишком много попыток ввода кода. Подождите минуту и повторите попытку.';
+  if (/lan invitation expired/.test(message)) return 'Срок действия локального приглашения (5 минут) истёк. Создайте новое приглашение на основном ПК.';
+  if (/lan invitation not found/.test(message)) return 'Локальное приглашение не найдено. Проверьте короткий код или создайте новое приглашение на основном ПК.';
+  if (/lan invitation already used/.test(message)) return 'Это локальное приглашение уже использовано или отменено. Создайте новое на основном ПК.';
+  if (/owner confirmation required/.test(message)) return 'Основной ПК ещё не подтвердил подключение. Сверьте код сверки на основном ПК, подтвердите устройство и повторите шаг.';
+  if (/unauthorized lan request/.test(message)) return 'Отклонено основным ПК: подпись устройства не прошла проверку или выбрано другое устройство.';
+  if (/too many candidate devices/.test(message)) return 'Превышен лимит одновременных запросов к приглашению. Отмените приглашение и создайте новое.';
   if (/space belongs to another owner/.test(message)) return 'Это пространство синхронизации уже закреплено за другим владельцем.';
   if (/relay url must be an https origin/.test(message)) return 'Неверный адрес реле: укажите корректный HTTPS-адрес без пути и параметров (например, https://192.168.1.10:8443).';
   if (/invalid relay bearer token/.test(message)) return 'Неверный формат токена доступа: проверьте токен устройства.';

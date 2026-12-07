@@ -1,3 +1,48 @@
+export namespace lansync {
+	
+	export class DiscoveredPeer {
+	    deviceName: string;
+	    host: string;
+	    port: number;
+	    origin: string;
+	    mode: string;
+	    spaceHint?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiscoveredPeer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.deviceName = source["deviceName"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.origin = source["origin"];
+	        this.mode = source["mode"];
+	        this.spaceHint = source["spaceHint"];
+	    }
+	}
+	export class PairingCandidate {
+	    deviceName: string;
+	    deviceID: string;
+	    fingerprint: string;
+	    verificationCode: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PairingCandidate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.deviceName = source["deviceName"];
+	        this.deviceID = source["deviceID"];
+	        this.fingerprint = source["fingerprint"];
+	        this.verificationCode = source["verificationCode"];
+	    }
+	}
+
+}
+
 export namespace main {
 	
 	export class Account {
@@ -266,6 +311,108 @@ export namespace main {
 		}
 	}
 	
+	export class LANInvitationView {
+	    id: string;
+	    code: string;
+	    origin: string;
+	    deviceName: string;
+	    qr: string;
+	    qrText: string;
+	    expiresAt: number;
+	    expired: boolean;
+	    approved?: string;
+	    claimed: boolean;
+	    candidates: lansync.PairingCandidate[];
+	
+	    static createFrom(source: any = {}) {
+	        return new LANInvitationView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.code = source["code"];
+	        this.origin = source["origin"];
+	        this.deviceName = source["deviceName"];
+	        this.qr = source["qr"];
+	        this.qrText = source["qrText"];
+	        this.expiresAt = source["expiresAt"];
+	        this.expired = source["expired"];
+	        this.approved = source["approved"];
+	        this.claimed = source["claimed"];
+	        this.candidates = this.convertValues(source["candidates"], lansync.PairingCandidate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LANTransportStatus {
+	    isHost: boolean;
+	    hostRunning: boolean;
+	    hostOrigin?: string;
+	    hostIP?: string;
+	    deviceName?: string;
+	    activeInvitation?: LANInvitationView;
+	    joinHostOrigin?: string;
+	    joinHostDeviceName?: string;
+	    joinOwnerFingerprint?: string;
+	    joinVerificationCode?: string;
+	    joinRequestFingerprint?: string;
+	    joinSubmitted?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LANTransportStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.isHost = source["isHost"];
+	        this.hostRunning = source["hostRunning"];
+	        this.hostOrigin = source["hostOrigin"];
+	        this.hostIP = source["hostIP"];
+	        this.deviceName = source["deviceName"];
+	        this.activeInvitation = this.convertValues(source["activeInvitation"], LANInvitationView);
+	        this.joinHostOrigin = source["joinHostOrigin"];
+	        this.joinHostDeviceName = source["joinHostDeviceName"];
+	        this.joinOwnerFingerprint = source["joinOwnerFingerprint"];
+	        this.joinVerificationCode = source["joinVerificationCode"];
+	        this.joinRequestFingerprint = source["joinRequestFingerprint"];
+	        this.joinSubmitted = source["joinSubmitted"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ManagedPairingView {
 	    code: string;
 	    state: string;
@@ -294,6 +441,7 @@ export namespace main {
 	    lastSyncAt?: number;
 	    exchangeStatusText?: string;
 	    managedPairing?: ManagedPairingView;
+	    lanStatus?: LANTransportStatus;
 	    answerPrepared: boolean;
 	    sessionID: string;
 	    state: string;
@@ -327,6 +475,7 @@ export namespace main {
 	        this.lastSyncAt = source["lastSyncAt"];
 	        this.exchangeStatusText = source["exchangeStatusText"];
 	        this.managedPairing = this.convertValues(source["managedPairing"], ManagedPairingView);
+	        this.lanStatus = this.convertValues(source["lanStatus"], LANTransportStatus);
 	        this.answerPrepared = source["answerPrepared"];
 	        this.sessionID = source["sessionID"];
 	        this.state = source["state"];
@@ -471,6 +620,88 @@ export namespace main {
 	        this.backupPresent = source["backupPresent"];
 	    }
 	}
+	export class LANDiagnosticResult {
+	    ok: boolean;
+	    category: string;
+	    message: string;
+	    details?: string;
+	    canRetry: boolean;
+	    fallbackModes: string[];
+	    discoveredCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LANDiagnosticResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.category = source["category"];
+	        this.message = source["message"];
+	        this.details = source["details"];
+	        this.canRetry = source["canRetry"];
+	        this.fallbackModes = source["fallbackModes"];
+	        this.discoveredCount = source["discoveredCount"];
+	    }
+	}
+	export class LANHostView {
+	    running: boolean;
+	    origin: string;
+	    hostIP: string;
+	    deviceName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LANHostView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.running = source["running"];
+	        this.origin = source["origin"];
+	        this.hostIP = source["hostIP"];
+	        this.deviceName = source["deviceName"];
+	    }
+	}
+	
+	export class LANJoinPreview {
+	    invitationID: string;
+	    hostOrigin: string;
+	    hostDeviceName: string;
+	    ownerFingerprint: string;
+	    expiresAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LANJoinPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.invitationID = source["invitationID"];
+	        this.hostOrigin = source["hostOrigin"];
+	        this.hostDeviceName = source["hostDeviceName"];
+	        this.ownerFingerprint = source["ownerFingerprint"];
+	        this.expiresAt = source["expiresAt"];
+	    }
+	}
+	export class LANJoinRequestView {
+	    requestFingerprint: string;
+	    verificationCode: string;
+	    hostOrigin: string;
+	    hostDeviceName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LANJoinRequestView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestFingerprint = source["requestFingerprint"];
+	        this.verificationCode = source["verificationCode"];
+	        this.hostOrigin = source["hostOrigin"];
+	        this.hostDeviceName = source["hostDeviceName"];
+	    }
+	}
+	
 	export class LegacyStorageSelection {
 	    token: string;
 	    path: string;

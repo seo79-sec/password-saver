@@ -18,6 +18,10 @@ export function ApproveManagedV3Pairing(arg1, arg2, arg3) {
   return window['go']['main']['App']['ApproveManagedV3Pairing'](arg1, arg2, arg3);
 }
 
+export function ApproveV3LANDevice(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['ApproveV3LANDevice'](arg1, arg2, arg3, arg4);
+}
+
 export function BeginCancelV2Preparation() {
   return window['go']['main']['App']['BeginCancelV2Preparation']();
 }
@@ -74,6 +78,10 @@ export function CancelV3DevicesPreparation(arg1) {
   return window['go']['main']['App']['CancelV3DevicesPreparation'](arg1);
 }
 
+export function CancelV3LANInvitation(arg1) {
+  return window['go']['main']['App']['CancelV3LANInvitation'](arg1);
+}
+
 export function CancelV3Reconnect(arg1) {
   return window['go']['main']['App']['CancelV3Reconnect'](arg1);
 }
@@ -104,6 +112,10 @@ export function CheckSelectedExternalV2Backup(arg1, arg2, arg3) {
 
 export function ClaimManagedV3Pairing(arg1, arg2, arg3) {
   return window['go']['main']['App']['ClaimManagedV3Pairing'](arg1, arg2, arg3);
+}
+
+export function CompleteV3LANJoin(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CompleteV3LANJoin'](arg1, arg2, arg3);
 }
 
 export function ConfigureV3Relay(arg1, arg2, arg3, arg4, arg5) {
@@ -170,6 +182,10 @@ export function CreateV2Vault(arg1) {
   return window['go']['main']['App']['CreateV2Vault'](arg1);
 }
 
+export function CreateV3LANInvitation(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CreateV3LANInvitation'](arg1, arg2, arg3);
+}
+
 export function DeleteAccount(arg1) {
   return window['go']['main']['App']['DeleteAccount'](arg1);
 }
@@ -178,12 +194,20 @@ export function DeleteV3Account(arg1, arg2) {
   return window['go']['main']['App']['DeleteV3Account'](arg1, arg2);
 }
 
+export function DiagnoseV3LAN() {
+  return window['go']['main']['App']['DiagnoseV3LAN']();
+}
+
 export function DisableRecoveryKey(arg1, arg2) {
   return window['go']['main']['App']['DisableRecoveryKey'](arg1, arg2);
 }
 
 export function DisconnectV3Exchange(arg1) {
   return window['go']['main']['App']['DisconnectV3Exchange'](arg1);
+}
+
+export function DiscoverV3LANPeers() {
+  return window['go']['main']['App']['DiscoverV3LANPeers']();
 }
 
 export function ExportEncryptedV2Backup() {
@@ -218,6 +242,10 @@ export function GetStorageLocationStatus() {
   return window['go']['main']['App']['GetStorageLocationStatus']();
 }
 
+export function GetV3LANInvitationStatus(arg1) {
+  return window['go']['main']['App']['GetV3LANInvitationStatus'](arg1);
+}
+
 export function GetVaultStatus() {
   return window['go']['main']['App']['GetVaultStatus']();
 }
@@ -232,6 +260,14 @@ export function IsLocked() {
 
 export function IssueV3DeviceAnswer(arg1, arg2, arg3) {
   return window['go']['main']['App']['IssueV3DeviceAnswer'](arg1, arg2, arg3);
+}
+
+export function JoinV3LANByCode(arg1, arg2, arg3) {
+  return window['go']['main']['App']['JoinV3LANByCode'](arg1, arg2, arg3);
+}
+
+export function ListV3LANAddresses() {
+  return window['go']['main']['App']['ListV3LANAddresses']();
 }
 
 export function Login(arg1) {
@@ -330,6 +366,10 @@ export function ReadV3ConflictVersion(arg1, arg2, arg3) {
   return window['go']['main']['App']['ReadV3ConflictVersion'](arg1, arg2, arg3);
 }
 
+export function RefreshV3LANPeerAddress(arg1) {
+  return window['go']['main']['App']['RefreshV3LANPeerAddress'](arg1);
+}
+
 export function ResetVault(arg1) {
   return window['go']['main']['App']['ResetVault'](arg1);
 }
@@ -406,8 +446,20 @@ export function StartManagedV3Pairing(arg1, arg2) {
   return window['go']['main']['App']['StartManagedV3Pairing'](arg1, arg2);
 }
 
+export function StartV3LANHost(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StartV3LANHost'](arg1, arg2, arg3);
+}
+
+export function StopV3LANHost() {
+  return window['go']['main']['App']['StopV3LANHost']();
+}
+
 export function SubmitManagedV3PairingRequest(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SubmitManagedV3PairingRequest'](arg1, arg2, arg3, arg4);
+}
+
+export function SubmitV3LANRequest(arg1, arg2) {
+  return window['go']['main']['App']['SubmitV3LANRequest'](arg1, arg2);
 }
 
 export function SwitchV3TransportMode(arg1, arg2, arg3, arg4, arg5, arg6) {

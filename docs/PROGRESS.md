@@ -1,3 +1,27 @@
+## 3.0 — режим синхронизации «По локальной сети» (`v3-lan-sync`), 2026-12-07
+
+Ветка `v3-lan-sync` построена поверх экрана выбора способа синхронизации из `v3-sync-transport-modes` (PR #79, базовый `origin/main` `a7b3802`).
+
+- **Пакет встроенного локального транспорта (`internal/lansync`):**
+  - `tls.go`: проверка локальных IPv4-адресов (`ValidateLocalIPv4`), постоянный ECDSA P-256 CA (`tls-ca.crt` + `tls-ca.key`) в `v3-workspace/lan-relay/` и автоматический выпуск листового сертификата TLS 1.3 под актуальный локальный IPv4 при каждом запуске (переживает смену DHCP IP без нарушения привязки CA).
+  - `discovery.go`: несекретное UDP-обнаружение (`Announcement` ≤ 512 байт: только `v`, `kind`, `deviceName`, `host`, `port`, `mode`, 4-байтный `spaceHint`; без ключей, сертификатов, токенов, записей, кодов и полного `SpaceID`), устойчивое к Windows ICMP `WSAECONNRESET`.
+  - `host.go` / `client.go`: встроенный узел `Host` поверх долговечного `syncrelay.Durable` + SQLite, привязанный строго к выбранному локальному IPv4 (`tcp4 <hostIP>:<port>`). Поддержка до 4 одновременных приглашений с неизменяемым TTL 5 минут, короткий код `XXXX-XXXX` + дополнительный QR (`QRInvitation`), 12-значный код сверки (`VerificationCode`), привязывающий ключи и SHA-256 CA, точный повтор забора ответа тем же одобренным устройством в пределах TTL, отклонение чужих устройств (`403`/`ErrUnauthorizedLAN`) и криптографическая проверка подлинности владельца при смене IP (`GET /v1/lan/identity` — Ed25519 challenge-response поверх закреплённого TLS 1.3).
+- **Интеграция в Go-бэкенд (`v3_devices_lan.go`, `v3_devices.go`, `v3_devices_storage.go`, `v3_devices_transport.go`, `v3_devices_pairing.go`, `app.go`):**
+  - Расширен строгий allowlist `validateDeviceDirectory` под `v3-workspace/lan-relay/` (`relay.sqlite*`, `tls-ca.crt`, `tls-ca.key`).
+  - Добавлены Wails-методы: `ListV3LANAddresses`, `StartV3LANHost`, `StopV3LANHost`, `CreateV3LANInvitation`, `GetV3LANInvitationStatus`, `CancelV3LANInvitation`, `ApproveV3LANDevice`, `DiscoverV3LANPeers`, `JoinV3LANByCode`, `SubmitV3LANRequest`, `CompleteV3LANJoin`, `RefreshV3LANPeerAddress`, `DiagnoseV3LAN`.
+  - При `Lock`/`Logout` встроенный локальный хост останавливается и закрывает сокет, а незавершённое состояние подключения (`a.lanJoin`) очищается.
+  - После перезапуска ПК №1 или смены IP/порта оба устройства сохраняют курсор, `SentSequence` и офлайн-очередь через `replicastore.Store.RebindRelay`, а ПК №2 принимает новый адрес только после криптографической проверки Ed25519-подписи подтверждённого владельца.
+- **UI и диагностика (`DevicesView.svelte`, `security.js`, Wails-биндинги, `docs/V3_LAN_SYNC.md`):**
+  - В выбор «Как синхронизировать устройства?» добавлен готовый вариант **«По локальной сети»** с однострочным пояснением.
+  - Реализовано подключение без камеры (поиск в локальной сети + короткий код + имя предлагаемого ПК как подсказка + код сверки + явное подтверждение) и дополнительный путь по QR-коду, без ручного запуска `private-relay.exe`, ввода IP, токенов и сертификатов.
+  - При сетевой изоляции (`client-isolated`, гостевой Wi-Fi / брандмауэр Windows) показывается понятная причина на русском, кнопка **«Повторить проверку»** и явные кнопки перехода на другой доступный режим («Через мой сервер», и «Через сервер PasswordSaver» при его включении) без автоматического переключения.
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race ./internal/lansync . -run 'TestLAN|TestDevicesLAN'` — PASS (покрыты два одновременных приглашения, несекретность UDP-анонса, короткий код и QR-путь, отказ чужому устройству, точный повтор, истечение 5-минутного TTL, двусторонний обмен без ручных реквизитов, остановка хоста при `Logout`, накопление офлайн-очереди на ПК №2, перезапуск ПК №1 на новом порту, отказ поддельному хосту и криптографическая перепривязка `RefreshV3LANPeerAddress` с сохранением курсора и очереди, диагностика изоляции без автопереключения); полный `go test -count=1 ./...` — PASS (все 13 пакетов).
+- Frontend и сборка: `npm test` — 26/26 PASS; `npm run build` — OK; Playwright E2E — **98/98 PASS** (`38` в `devices.spec.js`); сборка Windows desktop-бинарника (`go build -tags "desktop,production"`) — OK.
+- **Границы проверки:** все сетевые сценарии проверены автоматически на одном физическом ПК Windows 11 Pro (`26H2` build `26300.9550`, loopback/локальный интерфейс); полевая приёмка на двух отдельных физических Windows-ПК в реальном домашнем Wi-Fi и гостевом Wi-Fi с AP Isolation в этой одномашинной сессии не выполнялась.
+
 ## 3.0 — выбор способа синхронизации, сервер PasswordSaver и улучшение частного реле (`v3-sync-transport-modes`), 2026-12-07
 
 Ветка `v3-sync-transport-modes` начата от актуального `origin/main` `a7b3802` (после PR #78).
