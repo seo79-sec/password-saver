@@ -18,6 +18,21 @@ type reconnectSessionStore interface {
 // NewReconnectSession consumes a verified relay prefix and starts a locked session
 // with exchange disabled. The factory must connect to the provided local log.
 func NewReconnectSession(ctx context.Context, store reconnectSessionStore, confirmed replicastore.ExchangeContext, log *syncrelay.Log, proof ReconnectRelayVerification, factory func(*syncrelay.Log) (Relay, error)) (*Session, error) {
+	return newVerifiedReconnectSession(ctx, store, confirmed, log, proof, func() (Relay, error) {
+		if factory == nil {
+			return nil, errors.New("reconnect relay factory is required")
+		}
+		return factory(log)
+	})
+}
+
+// NewReconnectHTTPSSession revalidates the current HTTPS prefix before consuming
+// matching-point consent. The client must be the one used for verification.
+func NewReconnectHTTPSSession(ctx context.Context, store reconnectSessionStore, confirmed replicastore.ExchangeContext, client *syncrelay.Client, proof ReconnectRelayVerification) (*Session, error) {
+	return newVerifiedReconnectSession(ctx, store, confirmed, client, proof, func() (Relay, error) { return client, nil })
+}
+
+func newVerifiedReconnectSession(ctx context.Context, store reconnectSessionStore, confirmed replicastore.ExchangeContext, log ReconnectLog, proof ReconnectRelayVerification, factory func() (Relay, error)) (*Session, error) {
 	if log == nil || proof.log != log || proof.replicaID == [16]byte{} || proof.replicaID != store.Identity() {
 		return nil, ErrReconnectRelayLog
 	}
@@ -38,16 +53,23 @@ func NewReconnectSession(ctx context.Context, store reconnectSessionStore, confi
 	if e.ReconnectConfirmation == nil || *e.ReconnectConfirmation != proof.confirmation {
 		return nil, replicastore.ErrReconnectConfirmation
 	}
-	return newReconnectSession(ctx, store, confirmed, log, e, factory, func(id [16]byte) error {
+	verified, err := VerifyReconnectRelayLog(ctx, store, confirmed, log)
+	if err != nil {
+		return nil, err
+	}
+	if verified != proof {
+		return nil, replicastore.ErrReconnectConfirmation
+	}
+	return openReconnectSession(ctx, store, confirmed, e, factory, func(id [16]byte) error {
 		return store.ReconnectExchange(ctx, proof.binding, proof.generation, proof.cursor, proof.confirmation, id)
 	})
 }
 
-func newReconnectSession(ctx context.Context, store ExchangeStore, confirmed replicastore.ExchangeContext, log *syncrelay.Log, e *replicastore.ExchangeState, factory func(*syncrelay.Log) (Relay, error), commit func([16]byte) error) (*Session, error) {
+func openReconnectSession(ctx context.Context, store ExchangeStore, confirmed replicastore.ExchangeContext, e *replicastore.ExchangeState, factory func() (Relay, error), commit func([16]byte) error) (*Session, error) {
 	if factory == nil {
 		return nil, errors.New("reconnect relay factory is required")
 	}
-	relay, err := factory(log)
+	relay, err := factory()
 	if err != nil {
 		return nil, err
 	}

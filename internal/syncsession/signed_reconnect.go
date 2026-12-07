@@ -42,24 +42,9 @@ func ExportReconnectCheckpoint(ctx context.Context, store reconnectReader, confi
 	if len(view.Pending) != 0 {
 		return nil, ErrReconnectExportAhead
 	}
-	var journal [][]byte
-	size := 0
-	for after := uint64(0); after < through; {
-		page, err := readReconnectRelayPage(ctx, list, after, through)
-		if err != nil {
-			return nil, err
-		}
-		for _, entry := range page {
-			if len(entry.Wire) == 0 || len(entry.Wire) > syncrelay.MaxEnvelopeSize {
-				return nil, ErrInvalidPage
-			}
-			if len(entry.Wire) > replicastore.MaxExchangeWireBytes-size {
-				return nil, replicastore.ErrLimit
-			}
-			size += len(entry.Wire)
-			journal = append(journal, entry.Wire)
-			after = entry.Cursor
-		}
+	journal, _, err := readReconnectPrefixList(ctx, list, through)
+	if err != nil {
+		return nil, err
 	}
 	b := confirmed.Binding
 	prefix, err := syncwire.ReplayCheckpoint(confirmed.Checkpoint, journal, b.SpaceID, b.Epoch, confirmed.EpochKey, confirmed.Signers)

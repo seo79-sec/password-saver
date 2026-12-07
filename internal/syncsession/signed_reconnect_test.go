@@ -28,9 +28,13 @@ type signedReconnectFixture struct {
 	log         *syncrelay.Log
 }
 
-func newSignedReconnectFixture(t *testing.T) *signedReconnectFixture {
+func newSignedReconnectFixture(t *testing.T, relayURL ...string) *signedReconnectFixture {
 	t.Helper()
 	f := &signedReconnectFixture{log: syncrelay.NewLog(128, 128*syncrelay.MaxEnvelopeSize)}
+	origin := "https://relay.test"
+	if len(relayURL) != 0 {
+		origin = relayURL[0]
+	}
 	initial, fingerprint, owner, err := syncpair.NewSpace()
 	signedReconnectCheck(t, err)
 	t.Cleanup(owner.Close)
@@ -57,7 +61,7 @@ func newSignedReconnectFixture(t *testing.T) *signedReconnectFixture {
 	}
 	for i, member := range m.Header.Members {
 		c := replicastore.ExchangeContext{Binding: replicastore.ExchangeBinding{SpaceID: m.Header.SpaceID, DeviceID: member.DeviceID, Epoch: m.Header.Epoch,
-			MembershipHash: sha256.Sum256(f.membership), CheckpointHash: sha256.Sum256(checkpoint), RelayURL: "https://relay.test"},
+			MembershipHash: sha256.Sum256(f.membership), CheckpointHash: sha256.Sum256(checkpoint), RelayURL: origin},
 			Checkpoint: checkpoint, EpochKey: epochKey, Signers: signers}
 		f.contexts[i] = c
 		f.paths[i] = filepath.Join(t.TempDir(), "profile.sqlite")

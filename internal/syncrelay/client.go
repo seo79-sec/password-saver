@@ -30,6 +30,9 @@ type Client struct {
 	transport *http.Client
 }
 
+// Origin identifies the configured HTTPS service without exposing its token.
+func (c *Client) Origin() string { return c.endpoint.Scheme + "://" + c.endpoint.Host }
+
 // Revoke retires the recipient and old-owner token with the opaque log in one
 // durable relay transaction. Retry with the next owner token after a lost reply.
 func (c *Client) Revoke(ctx context.Context, device string, transition, nextHash [32]byte) error {

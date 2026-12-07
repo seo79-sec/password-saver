@@ -3,14 +3,17 @@
  import {GetDevicesStatus,PrepareV3Devices,ConfirmV3Devices,CancelV3DevicesPreparation,OpenV3Devices,BeginV3DeviceRequest,SaveV3DeviceRequest,ReviewV3DeviceRequest,IssueV3DeviceAnswer,AcceptV3DeviceAnswer,ConfigureV3Relay,SetV3ExchangeEnabled,RunV3Exchange,PauseV3Exchange,DisconnectV3Exchange,ResolveV3Conflict,RevokeV3Device,ExportV3AndReturnLocal,ExportV3LocalBackup,UpdateV3RelayAccess,CancelV3DeviceSetup,ReadV3ConflictVersion} from '../../wailsjs/go/main/App.js';
  import {friendlyBackendError} from '../security.js';
  import {ExportV3ReconnectCheckpoint,ImportV3ReconnectCheckpoint} from '../../wailsjs/go/main/App.js';
+ import {ReviewV3Reconnect,ApplyV3ReconnectReview,ResumeV3Reconnect} from '../../wailsjs/go/main/App.js';
  const dispatch=createEventDispatcher();
  let state={state:'loading',peers:[],conflicts:[]},error='',message='',busy=false,alive=true;
  let password='',code='',fingerprint='',relay='https://localhost:8443',token='',ca='';
  let inspected=null,showVariantPassword=false;
  let reconnectReview=null;
+ let reconnectFlow=null,reconnectApplyChecked=false,reconnectSendChecked=false;
  let preview=null,migrationChecked=false,fingerprintChecked=false,disconnectChecked=false,revokeChecked=false,cancelChecked=false;
  const labels={'local-v2':'Локальное хранилище v2',closed:'Рабочая копия закрыта',owner:'Подключение: владелец',recipient:'Подключение: второе устройство',ready:'Обмен настроен',disconnected:'Обмен отключён','disconnect-pending':'Завершите отключение','removal-pending':'Завершите отзыв','local-v2-copy':'Локальная копия v2'};
- async function refresh(){const next=await GetDevicesStatus();if(alive){if(next.generation!==state.generation||next.sessionID!==state.sessionID){if(inspected)inspected.password='';inspected=null;showVariantPassword=false;reconnectReview=null;}state=next;}}
+ async function refresh(){const next=await GetDevicesStatus();if(alive){if(next.generation!==state.generation||next.sessionID!==state.sessionID){if(inspected)inspected.password='';inspected=null;showVariantPassword=false;reconnectReview=null;if(next.sessionID!==state.sessionID||reconnectFlow?.generation!==next.generation){reconnectFlow=null;reconnectApplyChecked=false;reconnectSendChecked=false;}}state=next;}}
+ async function reconnectAction(fn){await action(async()=>{const value=await fn();if(alive&&value?.token){reconnectFlow=value;reconnectApplyChecked=false;reconnectSendChecked=false;return value.stage==='connected'?'Сессия подготовлена. Разрешите обмен и запустите его отдельно.':'';}});}
  async function inspect(record,version){await action(async()=>{const value=await ReadV3ConflictVersion(record,version,state.generation);if(alive){if(inspected)inspected.password='';inspected=value;showVariantPassword=false;}});}
  async function action(fn,done=''){
   if(busy)return;busy=true;error='';message='';
@@ -81,9 +84,22 @@
    <p>Отзыв сохранён, обмен и локальные правки приостановлены. Восстановите сеть и повторите отзыв того же устройства ниже. После потери ответа доступ на реле уже мог быть отозван.</p>
   {:else}
    <h3>Сверка с подключённым устройством</h3><p>Выберите подписанную контрольную точку. Проверка выполняется по уже доверенному составу устройств без обращения к реле. Импорт только готовит сверку; применение и повторное подключение выполняются отдельно.</p>
-   <button class="secondary-button" disabled={busy} on:click={()=>action(async()=>{const value=await ImportV3ReconnectCheckpoint(state.sessionID);if(alive&&value?.checkpointSHA256)reconnectReview=value;})}>Проверить файл контрольной точки</button>
+   <button class="secondary-button" disabled={busy} on:click={()=>action(async()=>{const value=await ImportV3ReconnectCheckpoint(state.sessionID);if(alive&&value?.checkpointSHA256){reconnectReview=value;reconnectFlow=null;reconnectApplyChecked=false;reconnectSendChecked=false;}})}>Проверить файл контрольной точки</button>
    {#if reconnectReview}<div role="status"><p>Подпись проверена. Курсор: {reconnectReview.cursor}. {reconnectReview.comparison==='match'?'Снимки совпадают.':reconnectReview.comparison==='mismatch'?'Снимки различаются.':'Сверка отложена: есть неразрешённые зависимости.'}</p><p>Локальных отправок: {reconnectReview.unsent}; ожидающих изменений: {reconnectReview.pending}.</p><p class="fingerprint">SHA-256: {reconnectReview.checkpointSHA256}</p></div>{/if}
-   <p>Для локального продолжения доступен экспорт v2. Интерфейс применения и возобновления очереди будет подключён отдельно.</p>
+   {#if reconnectReview||reconnectFlow}
+    <p>«Сверить» разрешает ограниченное чтение текущего HTTPS-реле. Отправка потребует отдельного согласия, включения обмена и явного запуска.</p>
+    <button class="secondary-button" disabled={busy} on:click={()=>reconnectAction(()=>ReviewV3Reconnect(state.sessionID))}>Сверить с HTTPS-реле</button>
+   {/if}
+   {#if reconnectFlow?.stage==='review'}
+    <p>Проверен префикс до курсора {reconnectFlow.cursor}. Изменившихся записей: {reconnectFlow.records}. Останется локальных отправок: {reconnectFlow.remaining}.</p>
+    <label class="check"><input type="checkbox" bind:checked={reconnectApplyChecked}/>Согласен применить показанную сверку, сохранив обмен выключенным</label>
+    <button class="primary-button" disabled={busy||!reconnectApplyChecked} on:click={()=>reconnectAction(()=>ApplyV3ReconnectReview(state.sessionID,reconnectFlow.token))}>Применить проверенную сверку</button>
+   {:else if reconnectFlow?.stage==='send'||reconnectFlow?.stage==='matching'}
+    {#if reconnectFlow.stage==='send'}<p>Осталось сохранённых операций: {reconnectFlow.remaining}. Будут отправлены их исходные байты в прежнем порядке.</p>{:else}<p>Контрольная точка совпала. Неотправленных операций нет.</p>{/if}
+    <label class="check"><input type="checkbox" bind:checked={reconnectSendChecked}/>{reconnectFlow.stage==='send'?'Отдельно согласен отправить показанную очередь после включения и запуска обмена':'Подтверждаю совпавшую контрольную точку для повторного подключения'}</label>
+    <button class="primary-button" disabled={busy||!reconnectSendChecked} on:click={()=>reconnectAction(()=>ResumeV3Reconnect(state.sessionID,reconnectFlow.token))}>Подготовить повторное подключение</button>
+   {/if}
+   <p>Для локального продолжения также доступен экспорт v2.</p>
    <button class="primary-button" disabled={busy||!password||state.conflicts?.length>0} on:click={()=>action(()=>ExportV3AndReturnLocal(password,code),'Проверенный экспорт сохранён. Открыта локальная копия v2 без сетевой сессии.')}>Экспортировать v2 и продолжить локально</button>
   {/if}
   {#if state.conflicts?.length}<h3>Конфликты ({state.conflicts.length})</h3><p>Выбор учитывает все версии, включая удаление. До решения конфликт не попадает в обычный список или экспорт.</p>{#each state.conflicts as conflict}<fieldset disabled={busy||state.state!=='ready'}><legend>Запись {conflict.recordID}</legend>{#each conflict.versions as v}<div class="conflict"><span>{v.deleted?'Удалено':v.title} {v.login||''}</span><small class="fingerprint">{v.id}</small>{#if !v.deleted}<button class="secondary-button" on:click={()=>inspect(conflict.recordID,v.id)}>Посмотреть вариант</button>{/if}<button class="secondary-button" on:click={()=>action(()=>ResolveV3Conflict(conflict.recordID,v.id,state.generation),'Решение сохранено в очереди; запустите обмен отдельно.')}>Оставить {v.deleted?'удаление':'этот вариант'}</button></div>{/each}</fieldset>{/each}{/if}

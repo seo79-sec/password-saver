@@ -2,9 +2,19 @@
 package syncrelay
 
 import (
+	"context"
 	"errors"
 	"sync"
 )
+
+// Pull adapts the local test log to the same cancellable page contract as Client.
+func (l *Log) Pull(ctx context.Context, after uint64, limit int) ([]Entry, uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, after, err
+	}
+	page, err := l.List(after, limit)
+	return page, after + uint64(len(page)), err
+}
 
 const (
 	// MaxEnvelopeSize is the PasswordSaver v3 change envelope limit in bytes.

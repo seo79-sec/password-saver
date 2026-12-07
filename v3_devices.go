@@ -757,6 +757,9 @@ func (a *App) PauseV3Exchange(sessionID string, paused bool) error {
 		return errDeviceWorkspaceClosed
 	}
 	d.paused = paused
+	if paused && d.adminCancel != nil {
+		d.adminCancel()
+	}
 	d.session.SetPaused(paused)
 	return nil
 }
@@ -796,6 +799,9 @@ func (a *App) DisconnectV3Exchange(sessionID string) error {
 	d := a.devices
 	if d != nil && !challengeMatches(d.authID, sessionID) {
 		return syncsession.ErrSessionChanged
+	}
+	if d != nil && d.adminCancel != nil {
+		d.adminCancel()
 	}
 	if d == nil || d.session == nil {
 		return errDeviceWorkspaceClosed

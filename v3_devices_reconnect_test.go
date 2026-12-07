@@ -14,12 +14,20 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"password-saver/internal/syncrelay"
 	"password-saver/internal/syncsession"
 )
 
 func TestDevicesSignedReconnectPreparation(t *testing.T) {
+	for _, queued := range []bool{false, true} {
+		t.Run(map[bool]string{false: "empty queue", true: "unsent queue"}[queued], func(t *testing.T) { testDevicesSignedReconnectPreparation(t, queued) })
+	}
+	t.Run("cancel in-flight review on lock", func(t *testing.T) { testDevicesSignedReconnectPreparation(t, false, true) })
+}
+
+func testDevicesSignedReconnectPreparation(t *testing.T, queued bool, cancelRead ...bool) {
 	owner, engine, _ := passwordChangeFixture(t, false)
 	owner.idleTimeout = 0
 	deviceTestPrepare(t, owner, "")
@@ -47,8 +55,15 @@ func TestDevicesSignedReconnectPreparation(t *testing.T) {
 	token := bytes.Repeat([]byte{7}, 32)
 	handler := syncrelay.NewHandler(log, sha256.Sum256(token))
 	var requests, writes atomic.Int32
+	var blockRead atomic.Bool
+	entered := make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
+		if r.Method == http.MethodGet && blockRead.CompareAndSwap(true, false) {
+			close(entered)
+			<-r.Context().Done()
+			return
+		}
 		if r.Method != http.MethodGet {
 			writes.Add(1)
 		}
@@ -94,6 +109,13 @@ func TestDevicesSignedReconnectPreparation(t *testing.T) {
 	data := readPasswordChangeTestFile(t, checkpoint)
 	if bytes.Contains(data, []byte("synthetic checkpoint secret")) {
 		t.Fatal("export exposed a password")
+	}
+	var queuedWire []byte
+	if queued {
+		deviceCheck(t, recipient.AddAccount("offline recipient", "synthetic", "synthetic queued secret"))
+		view, err := recipient.devices.store.ReadExchange(t.Context(), *recipient.devices.config.Confirmed)
+		deviceCheck(t, err)
+		queuedWire = bytes.Clone(view.State.Journal[len(view.State.Journal)-1].Wire)
 	}
 	deviceCheck(t, recipient.DisconnectV3Exchange(recipient.devices.authID))
 	disconnected, err := recipient.devices.store.ReadExchange(t.Context(), *recipient.devices.config.Confirmed)
@@ -152,6 +174,74 @@ func TestDevicesSignedReconnectPreparation(t *testing.T) {
 		t.Fatal("import changed persisted profile")
 	}
 	plaintext := saved.point.Wire
+	if len(cancelRead) > 0 && cancelRead[0] {
+		blockRead.Store(true)
+		done := make(chan error, 1)
+		t.Cleanup(func() { recipient.Logout() })
+		go func() { _, err := recipient.ReviewV3Reconnect(d.authID); done <- err }()
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("HTTPS review did not start")
+		}
+		recipient.Logout()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("late read succeeded after lock")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("lock did not cancel HTTPS")
+		}
+		if !bytes.Equal(plaintext, make([]byte, len(plaintext))) || !bytes.Equal(dbBefore, readPasswordChangeTestFile(t, dbPath)) {
+			t.Fatal("cancelled read retained plaintext or changed SQLite")
+		}
+		return
+	}
+	// An explicit read needs full unlock but no exchange opt-in. Applying the
+	// review and authorizing a new session are separate capability-bound actions.
+	oldSessionID := d.authID
+	review, err := recipient.ReviewV3Reconnect(d.authID)
+	deviceCheck(t, err)
+	if review.Stage != "review" || (queued && review.Remaining != 1) || (!queued && review.Remaining != 0) {
+		t.Fatalf("unexpected network review: %+v", review)
+	}
+	current, err := d.store.ReadExchange(t.Context(), *d.config.Confirmed)
+	deviceCheck(t, err)
+	if !reflect.DeepEqual(before, current) {
+		t.Fatal("HTTPS review changed SQLite")
+	}
+	if _, err := recipient.ApplyV3ReconnectReview(d.authID, "stale-token"); !errors.Is(err, syncsession.ErrSessionChanged) {
+		t.Fatal("stale review capability accepted")
+	}
+	stage, err := recipient.ApplyV3ReconnectReview(d.authID, review.Token)
+	deviceCheck(t, err)
+	if (queued && stage.Stage != "send") || (!queued && stage.Stage != "matching") {
+		t.Fatalf("unexpected consent stage: %+v", stage)
+	}
+	writeCount = writes.Load()
+	if _, err := recipient.ResumeV3Reconnect(d.authID, ""); !errors.Is(err, syncsession.ErrSessionChanged) {
+		t.Fatal("empty consent capability accepted")
+	}
+	opened, err := recipient.ResumeV3Reconnect(d.authID, stage.Token)
+	deviceCheck(t, err)
+	if opened.Stage != "connected" || d.authID == oldSessionID || writes.Load() != writeCount || d.enabled {
+		t.Fatal("resume sent data or retained old session authorization")
+	}
+	if err := recipient.RunV3Exchange(d.authID); !errors.Is(err, syncsession.ErrSessionInactive) {
+		t.Fatal("resumed without opt-in")
+	}
+	deviceCheck(t, recipient.SetV3ExchangeEnabled(d.authID, true))
+	deviceCheck(t, recipient.RunV3Exchange(d.authID))
+	if queued {
+		page, err := log.List(1, 1)
+		deviceCheck(t, err)
+		if len(page) != 1 || !bytes.Equal(page[0].Wire, queuedWire) {
+			t.Fatal("UI path resealed the queued envelope")
+		}
+	} else if writes.Load() != writeCount {
+		t.Fatal("empty queue sent a POST")
+	}
 	recipient.Logout()
 	if !bytes.Equal(plaintext, make([]byte, len(plaintext))) {
 		t.Fatal("lock retained prepared checkpoint plaintext")

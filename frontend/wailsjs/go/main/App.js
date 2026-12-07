@@ -10,6 +10,10 @@ export function AddAccount(arg1, arg2, arg3) {
   return window['go']['main']['App']['AddAccount'](arg1, arg2, arg3);
 }
 
+export function ApplyV3ReconnectReview(arg1, arg2) {
+  return window['go']['main']['App']['ApplyV3ReconnectReview'](arg1, arg2);
+}
+
 export function BeginCancelV2Preparation() {
   return window['go']['main']['App']['BeginCancelV2Preparation']();
 }
@@ -290,8 +294,16 @@ export function ResolveV3Conflict(arg1, arg2, arg3) {
   return window['go']['main']['App']['ResolveV3Conflict'](arg1, arg2, arg3);
 }
 
+export function ResumeV3Reconnect(arg1, arg2) {
+  return window['go']['main']['App']['ResumeV3Reconnect'](arg1, arg2);
+}
+
 export function ReviewV3DeviceRequest() {
   return window['go']['main']['App']['ReviewV3DeviceRequest']();
+}
+
+export function ReviewV3Reconnect(arg1) {
+  return window['go']['main']['App']['ReviewV3Reconnect'](arg1);
 }
 
 export function RevokeV3Device(arg1, arg2) {
