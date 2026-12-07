@@ -122,6 +122,15 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 	rawOwner, rawRecipient := bytes.Repeat([]byte{0x41}, 32), bytes.Repeat([]byte{0x42}, 32)
 	deviceCheck(t, owner.ConfigureV3Relay(migrationTestPassword, code, server.URL, base64.RawURLEncoding.EncodeToString(rawOwner), ca))
 	deviceCheck(t, recipient.ConfigureV3Relay(migrationTestPassword, "", server.URL, base64.RawURLEncoding.EncodeToString(rawRecipient), ca))
+	// Relay setup and reopening must not strand an answer whose save was cancelled.
+	deviceCheck(t, owner.OpenV3Devices(migrationTestPassword, code))
+	answerRetry := filepath.Join(transfer, "answer-after-relay.cbor")
+	deviceSaveFile = func(context.Context, string) (string, error) { return answerRetry, nil }
+	_, err = owner.SaveV3DeviceAnswer()
+	deviceCheck(t, err)
+	if !bytes.Equal(readPasswordChangeTestFile(t, answer), readPasswordChangeTestFile(t, answerRetry)) {
+		t.Fatal("relay setup changed prepared answer")
+	}
 	// Signed malformed app data must not consume a relay cursor, even when
 	// the envelope is waiting for a writer-chain predecessor.
 	beforeInvalid, e := owner.devices.store.ReadExchange(t.Context(), *owner.devices.config.Confirmed)
@@ -245,6 +254,14 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 	deviceCheck(t, owner.AddAccount("queued before lock", "local@example.test", "synthetic queued value"))
 	queued, e := owner.GetDevicesStatus()
 	deviceCheck(t, e)
+	if e = owner.SelectV3DeviceRole("recipient", migrationTestPassword, code); e == nil {
+		t.Fatal("role selection discarded a configured workspace")
+	}
+	afterRole, e := owner.GetDevicesStatus()
+	deviceCheck(t, e)
+	if !reflect.DeepEqual(queued, afterRole) {
+		t.Fatal("role selection changed configured records/queue/state")
+	}
 	late := &lateDeviceRelay{entered: make(chan struct{}), release: make(chan struct{})}
 	owner.devices.session, err = syncsession.NewStoredSession(t.Context(), owner.devices.store, *owner.devices.config.Confirmed, late)
 	deviceCheck(t, err)
@@ -294,6 +311,9 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 		t.Fatal("revocation accepted wrong TOTP")
 	}
 	deviceCheck(t, owner.RevokeV3Device(owner.devices.authID, migrationTestPassword, code, recipientState.DeviceID))
+	if _, err = owner.SaveV3DeviceAnswer(); err == nil {
+		t.Fatal("revoked device could still receive its old answer")
+	}
 	if err = recipient.RunV3Exchange(recipient.devices.authID); err == nil {
 		t.Fatal("revoked recipient kept relay access")
 	}

@@ -263,6 +263,8 @@ export namespace main {
 	}
 	
 	export class DevicesStatus {
+	    role: string;
+	    answerPrepared: boolean;
 	    sessionID: string;
 	    state: string;
 	    fingerprint: string;
@@ -286,6 +288,8 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.role = source["role"];
+	        this.answerPrepared = source["answerPrepared"];
 	        this.sessionID = source["sessionID"];
 	        this.state = source["state"];
 	        this.fingerprint = source["fingerprint"];

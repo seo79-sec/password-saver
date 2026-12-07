@@ -16,6 +16,10 @@ func (a *App) CancelV3DeviceSetup(password, code string) error {
 	if err := a.deviceAuthLocked(password, code); err != nil {
 		return err
 	}
+	return a.cancelV3DeviceSetupLocked(password)
+}
+
+func (a *App) cancelV3DeviceSetupLocked(password string) error {
 	d := a.devices
 	if d == nil || d.config.Confirmed != nil || d.config.Local {
 		return errors.New("Активную копию отключайте через обмен и проверенный экспорт")
