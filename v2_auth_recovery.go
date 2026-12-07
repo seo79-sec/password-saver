@@ -45,17 +45,20 @@ var (
 // to the frontend. Credential IDs, salts, wrapped keys, and PRF outputs never
 // leave Go memory.
 type AuthRecoveryStatus struct {
-	Available         bool   `json:"available"`
-	PRFApiReady       bool   `json:"prfApiReady"`
-	APIVersion        uint32 `json:"apiVersion"`
-	UVPAAvailable     bool   `json:"uvpaAvailable"`
-	Configured        bool   `json:"configured"`
-	BackupConfigured  bool   `json:"backupConfigured"`
-	Label             string `json:"label,omitempty"`
-	Method            string `json:"method,omitempty"`
-	AuthenticatorID   string `json:"authenticatorID,omitempty"`
-	WindowsHelloLogin bool   `json:"windowsHelloLogin,omitempty"`
-	V3Blocked         bool   `json:"v3Blocked,omitempty"`
+	Available                  bool   `json:"available"`
+	PRFApiReady                bool   `json:"prfApiReady"`
+	APIVersion                 uint32 `json:"apiVersion"`
+	UVPAAvailable              bool   `json:"uvpaAvailable"`
+	Configured                 bool   `json:"configured"`
+	BackupConfigured           bool   `json:"backupConfigured"`
+	BackupLabel                string `json:"backupLabel,omitempty"`
+	WindowsHelloRecovery       bool   `json:"windowsHelloRecovery,omitempty"`
+	BackupWindowsHelloRecovery bool   `json:"backupWindowsHelloRecovery,omitempty"`
+	Label                      string `json:"label,omitempty"`
+	Method                     string `json:"method,omitempty"`
+	AuthenticatorID            string `json:"authenticatorID,omitempty"`
+	WindowsHelloLogin          bool   `json:"windowsHelloLogin,omitempty"`
+	V3Blocked                  bool   `json:"v3Blocked,omitempty"`
 }
 
 // GetAuthRecoveryStatus returns platform WebAuthn PRF readiness and whether the
@@ -98,12 +101,15 @@ func (a *App) GetAuthRecoveryStatus() AuthRecoveryStatus {
 			status.Label = slot.Label
 			status.Method = slot.Method
 			status.AuthenticatorID = slot.AuthenticatorID
+			status.WindowsHelloRecovery = caps.UVPAAvailable && isHardwareHello(slot.AuthenticatorID)
 			status.WindowsHelloLogin = helloLoginSlotForDevice(slot, a.hello.device)
 		}
 	}
 	if backup, err := readV2File(paths.v2 + ".bak"); err == nil {
 		if slot, slotErr := engine.InspectAuthRecoverySlot(backup); slotErr == nil {
 			status.BackupConfigured = true
+			status.BackupLabel = slot.Label
+			status.BackupWindowsHelloRecovery = caps.UVPAAvailable && isHardwareHello(slot.AuthenticatorID)
 			if !status.Configured {
 				status.Label = slot.Label
 				status.Method = slot.Method

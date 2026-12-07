@@ -74,6 +74,9 @@ export namespace main {
 	    uvpaAvailable: boolean;
 	    configured: boolean;
 	    backupConfigured: boolean;
+	    backupLabel?: string;
+	    windowsHelloRecovery?: boolean;
+	    backupWindowsHelloRecovery?: boolean;
 	    label?: string;
 	    method?: string;
 	    authenticatorID?: string;
@@ -92,6 +95,9 @@ export namespace main {
 	        this.uvpaAvailable = source["uvpaAvailable"];
 	        this.configured = source["configured"];
 	        this.backupConfigured = source["backupConfigured"];
+	        this.backupLabel = source["backupLabel"];
+	        this.windowsHelloRecovery = source["windowsHelloRecovery"];
+	        this.backupWindowsHelloRecovery = source["backupWindowsHelloRecovery"];
 	        this.label = source["label"];
 	        this.method = source["method"];
 	        this.authenticatorID = source["authenticatorID"];

@@ -38,11 +38,17 @@ test('unlocked settings registers, replaces, and disables authenticator recovery
 test('locked recovery via authenticator enforces separate confirmation and handles cancel cleanly', async ({ page }) => {
   await installBridge(page, {
     vault: { authRecoveryConfigured: true, authRecoveryLabel: 'Windows Hello' },
+    authRecovery: {
+      windowsHelloRecovery: true,
+      backupWindowsHelloRecovery: true,
+      backupLabel: 'Windows Hello',
+    },
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Забыли мастер-пароль? Восстановить по ключу', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Восстановление по ключу', exact: true });
+  await expect(dialog.getByRole('option', {name:'Восстановить через Windows Hello',exact:true})).toBeAttached();
   await dialog.getByLabel('Способ восстановления').selectOption('authenticator');
   await expect(dialog).toContainText('Windows Hello');
   await expect(dialog.getByLabel('Сохранённый ключ восстановления')).toHaveCount(0);
@@ -75,4 +81,23 @@ test('locked recovery via authenticator enforces separate confirmation and handl
   expect(await calls(page, 'ConfirmRecoveryKeyReset')).toEqual([
     { name: 'ConfirmRecoveryKeyReset', args: ['synthetic-auth-confirmation'] },
   ]);
+});
+
+test('Windows Hello recovery is offered only for the copy with a registered slot', async ({page}) => {
+  await installBridge(page, {authRecovery: {
+    configured:false, backupConfigured:true,
+    backupWindowsHelloRecovery:true, backupLabel:'Windows Hello',
+  }});
+  await page.goto('/');
+  await page.getByRole('button', {name:'Забыли мастер-пароль? Восстановить по ключу',exact:true}).click();
+  const dialog = page.getByRole('dialog',{name:'Восстановление по ключу',exact:true});
+  const backup = dialog.getByRole('checkbox',{name:/Использовать .bak/});
+  const hello = dialog.getByRole('option',{name:'Восстановить через Windows Hello',exact:true});
+  await expect(hello).toHaveCount(0);
+  await backup.check();
+  await expect(hello).toBeAttached();
+  await dialog.getByLabel('Способ восстановления').selectOption('authenticator');
+  await backup.uncheck();
+  await expect(hello).toHaveCount(0);
+  await expect(dialog.getByLabel('Способ восстановления')).toHaveValue('key');
 });

@@ -45,6 +45,12 @@
   let message = '';
   let error = '';
 
+  $: authRecoveryConfigured = Boolean(authStatus?.prfApiReady && !authStatus.v3Blocked &&
+    (fromBackup ? authStatus.backupConfigured : authStatus.configured));
+  $: recoveryAuthenticatorLabel = fromBackup ? authStatus?.backupLabel : authStatus?.label;
+  $: recoverWithHello = fromBackup ? authStatus?.backupWindowsHelloRecovery : authStatus?.windowsHelloRecovery;
+  $: if (recover && inputMode === 'authenticator' && !authRecoveryConfigured) inputMode = 'key';
+
   async function suggestResetHint() {
     if (busy) return;
     try {
@@ -111,6 +117,7 @@
   }
 
   async function submit() {
+    if (recover && inputMode === 'authenticator' && !authRecoveryConfigured) return;
     const needsKeyOrShares = (recover && inputMode !== 'authenticator') || (!recover && action === 'verify');
     if (busy || token || !password || (needsKeyOrShares && (inputMode === 'shares' ? !firstShare || !secondShare : !key))) return;
     busy = true;
@@ -295,18 +302,14 @@
           <select bind:value={inputMode} on:change={() => { unsetCredentials(); error = message = ''; }} disabled={busy}>
             <option value="shares">Восстановить по двум долям</option>
             <option value="key">Одиночный ключ (прежний режим)</option>
-            {#if recover}
-              <option value="authenticator">Восстановить через аутентификатор (Windows Hello / FIDO2)</option>
+            {#if recover && authRecoveryConfigured}
+              <option value="authenticator">{recoverWithHello ? 'Восстановить через Windows Hello' : 'Восстановить через аутентификатор'}</option>
             {/if}
           </select>
         </label>
         {#if inputMode === 'authenticator' && recover}
           <div class="auth-status-note">
-            {#if authStatus?.configured || authStatus?.backupConfigured}
-              <p>Будет запрошено подтверждение зарегистрированного аутентификатора: <strong>{authStatus.label || 'WebAuthn PRF'}</strong>.</p>
-            {:else}
-              <p class="muted">Система запросит подтверждение аутентификатора, ранее привязанного к выбранной копии хранилища.</p>
-            {/if}
+            <p>Будет запрошено подтверждение аутентификатора выбранной копии. <strong>{recoveryAuthenticatorLabel || (recoverWithHello ? 'Windows Hello' : 'WebAuthn PRF')}</strong></p>
             <p class="muted">6-значный код TOTP не используется для расшифровки контейнера, но проверяется отдельно, если 2FA включена.</p>
           </div>
         {:else if inputMode === 'shares'}
