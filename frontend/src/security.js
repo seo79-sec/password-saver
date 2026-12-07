@@ -106,6 +106,11 @@ export function hasStorageBackup(status) {
 
 export function friendlyBackendError(error) {
   const message = String(error?.message ?? error ?? '').toLowerCase();
+  if (/pairing request is outside its validity interval/.test(message)) return 'Запрос истёк — создай новый на ноутбуке (втором ПК). На втором ПК отмените настройку запроса, откройте приглашение и создайте новый запрос.';
+  if (/pairing.*fingerprint mismatch|membership controller fingerprint mismatch/.test(message)) return 'Запрос для другого ПК — открой актуальное приглашение. Создайте новый запрос на втором ПК.';
+  if (/invalid.*(pairing|membership).*signature|non-canonical pairing|decode pairing request/.test(message)) return 'Подпись или формат файла не прошли проверку. Возьмите актуальный файл с нужного ПК и повторите открытие.';
+  if (/для подключения нужен пустой/.test(message)) return 'Для получения нужен пустой локальный профиль. Сохраните зашифрованный экспорт существующих записей и создайте отдельный профиль.';
+  if (/неверный формат или версия приглашения/.test(message)) return 'Неверный формат или версия приглашения — откройте новое приглашение с первого ПК.';
   if (/relay returned http status 401|relay unauthorized/.test(message)) {
     return 'Доступ к реле отклонён или истёк. Обновите токен в разделе «Исправить доступ или доверие TLS для этого реле» и повторите шаг «Сверить с HTTPS-реле».';
   }

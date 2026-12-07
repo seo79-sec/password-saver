@@ -16,10 +16,26 @@ export async function installBridge(page, options = {}) {
     window.mock = state;
     const later = key => new Promise((resolve, reject) => { state[key] = resolve; state['reject' + key.slice(7)] = reject; });
     const methods = {
-      GetDevicesStatus: async()=>copy(state.devices||{state:'local-v2',peers:[],conflicts:[]}),
+      GetDevicesStatus: async()=>copy(state.devices||{state:'local-v2',role:'',peers:[],conflicts:[]}),
+      SelectV3DeviceRole: async(role)=>{state.devices={state:'local-v2',role,peers:[],conflicts:[]};},
+      OpenV3DeviceInvitation: async()=>{if(options.cancelInvitationOpen)return '';state.devices={...state.devices,role:'recipient',fingerprint:'b'.repeat(64)};return state.devices.fingerprint;},
+      SaveV3DeviceInvitation: async()=>options.cancelDeviceSave?'':'passwordsaver-invitation.json',
+      CreateAndSaveV3DeviceRequest: async()=>{
+        state.devices={state:'recipient',role:'recipient',sessionID:'pairing-session',fingerprint:'b'.repeat(64),requestFingerprint:'c'.repeat(64),peers:[],conflicts:[]};
+        state.preparedRequest='synthetic-immutable-request-bytes';
+        state.calls.push({name:'NativeSaveDialog',args:['passwordsaver-request.cbor',state.preparedRequest]});
+        if(options.delayDeviceRequestSave)return later('resolveDeviceRequestSave');
+        return options.cancelDeviceSave?'':'passwordsaver-request.cbor';
+      },
+      SaveV3DeviceRequest: async()=>{state.calls.push({name:'NativeSaveDialog',args:['passwordsaver-request.cbor',state.preparedRequest]});return state.cancelDeviceSave?'':'passwordsaver-request.cbor';},
+      ReviewV3DeviceRequest: async()=>{if(options.cancelRequestOpen)return '';state.devices.requestFingerprint='c'.repeat(64);return state.devices.requestFingerprint;},
+      IssueV3DeviceAnswer: async()=>{state.devices.answerPrepared=true;state.devices.peers=[{owner:true},{owner:false}];state.calls.push({name:'NativeSaveDialog',args:['passwordsaver-answer.cbor']});return options.cancelDeviceSave?'':'passwordsaver-answer.cbor';},
+      SaveV3DeviceAnswer: async()=> 'passwordsaver-answer.cbor',
+      OpenAndAcceptV3DeviceAnswer: async()=>{if(options.cancelAnswerOpen)return false;state.devices.peers=[{owner:true},{owner:false}];return true;},
+      ConfigureV3Relay: async()=>{state.devices.state='ready';},
       PrepareV3Devices: async()=>options.delayDevicePrepare?later('resolveDevicePrepare'):{token:'synthetic-device-preview',count:accounts.length,sourceSHA256:'a'.repeat(64)},
       CancelV3DevicesPreparation: async()=>{},
-      ConfirmV3Devices: async()=>{state.devices={state:'owner',fingerprint:'b'.repeat(64),peers:[],conflicts:[]};},
+      ConfirmV3Devices: async()=>{state.devices={state:'owner',role:'owner',fingerprint:'b'.repeat(64),peers:[],conflicts:[]};},
       OpenV3Devices: async()=>{state.devices={...state.devices,state:'ready',enabled:false,paused:false};},
       SetV3ExchangeEnabled: async(sessionID,enabled)=>{state.devices.enabled=enabled;},
       RunV3Exchange: async()=>{

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -66,6 +67,8 @@ type DeviceExchangeResult struct {
 	Summary      string `json:"summary"`
 }
 type DevicesStatus struct {
+	Role               string                `json:"role"`
+	AnswerPrepared     bool                  `json:"answerPrepared"`
 	SessionID          string                `json:"sessionID"`
 	State              string                `json:"state"`
 	Fingerprint        string                `json:"fingerprint"`
@@ -93,6 +96,7 @@ type deviceConfig struct {
 	WrappedKey                 []byte
 	Fingerprint                [32]byte
 	Initial                    []byte
+	Request                    []byte
 	Membership                 []byte
 	Seed, Exchange, Controller []byte
 	Confirmed                  *replicastore.ExchangeContext
@@ -114,6 +118,7 @@ type deviceWorkspace struct {
 	localHash       [32]byte
 	enabled, paused bool
 	request         []byte
+	answer          []byte
 	adminCancel     context.CancelFunc
 	reconnect       *deviceReconnect
 	lastRun         *DeviceExchangeResult
@@ -147,6 +152,8 @@ func (d *deviceWorkspace) close() {
 	d.config.Token = ""
 	d.config.NextToken = ""
 	clear(d.request)
+	clear(d.answer)
+	d.answer = nil
 }
 func (a *App) deviceDirLocked() string {
 	if a.v2Session == nil {
@@ -221,6 +228,14 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 		return DevicesStatus{}, err
 	}
 	s := DevicesStatus{State: "local-v2", Peers: []DevicePeer{}, Conflicts: []DeviceConflict{}}
+	s.Role = a.vault.DeviceSetupRole
+	if len(a.vault.DeviceInvitation) > 0 {
+		inv, err := parseDeviceInvitation(a.vault.DeviceInvitation)
+		if err != nil {
+			return s, err
+		}
+		s.Fingerprint = inv.Fingerprint
+	}
 	d := a.devices
 	if d == nil {
 		if a.deviceWorkspaceExistsLocked() {
@@ -231,6 +246,8 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 	c := &d.config
 	s.SessionID = d.authID
 	s.State = c.Role
+	s.Role = c.Role
+	s.AnswerPrepared = len(d.answer) > 0
 	s.Fingerprint = hex.EncodeToString(c.Fingerprint[:])
 	s.Enabled = d.enabled
 	s.Paused = d.paused
@@ -508,6 +525,23 @@ func (a *App) openDevicesLocked(password string) error {
 		defer state.wipe()
 		if state.Pending != nil {
 			d.request = append([]byte{}, state.Pending.Request...)
+		}
+	}
+	if d.config.Role == "owner" && d.config.Confirmed == nil {
+		d.request = bytes.Clone(d.config.Request)
+		profile, e := openV3PairingProfile(filepath.Join(dir, "pairing"), a.v2Session.engine)
+		if e == nil {
+			state, _, readErr := profile.read(password)
+			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+				return readErr
+			}
+			d.answer = bytes.Clone(state.IssuedAnswer)
+			if state.OwnerAccepted != nil {
+				d.config.Membership = bytes.Clone(state.OwnerAccepted.Membership)
+			}
+			state.wipe()
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
 		}
 	}
 	a.devices = d
@@ -938,7 +972,7 @@ func (a *App) DisconnectV3Exchange(sessionID string) error {
 // File dialogs run without a.mu. The caller must recheck the owning workspace
 // after the dialog returns; a lock/navigation may have cancelled the action.
 var deviceOpenFile = func(ctx context.Context) (string, error) {
-	return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{Title: "Подписанный файл подключения", Filters: []wailsruntime.FileFilter{{DisplayName: "PasswordSaver pairing", Pattern: "*.cbor"}}})
+	return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{Title: "Открыть файл подключения PasswordSaver", Filters: []wailsruntime.FileFilter{{DisplayName: "Приглашение или подписанный файл PasswordSaver", Pattern: "*.json;*.cbor"}}})
 }
 var deviceSaveFile = func(ctx context.Context, name string) (string, error) {
 	return wailsruntime.SaveFileDialog(ctx, wailsruntime.SaveDialogOptions{Title: "Сохранить проверенный файл", DefaultFilename: name})

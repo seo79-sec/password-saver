@@ -159,15 +159,20 @@ func TestV3ReconnectPauseAccessTLSAndPathHardening(t *testing.T) {
 	_, err = owner.ReviewV3DeviceRequest()
 	deviceCheck(t, err)
 
-	// IssueV3DeviceAnswer rejects paths inside vault directory without mutating membership.
+	// The answer is prepared before the picker. Reject an unsafe destination
+	// without exporting anything; retain the exact approved result for retry.
 	insideOwner := filepath.Join(filepath.Dir(owner.v2Session.path), "answer.cbor")
 	deviceSaveFile = func(context.Context, string) (string, error) { return insideOwner, nil }
 	origMembership := bytes.Clone(owner.devices.config.Membership)
 	if _, err := owner.IssueV3DeviceAnswer(migrationTestPassword, "", fp); err == nil {
 		t.Fatal("IssueV3DeviceAnswer allowed saving inside vault directory")
 	}
-	if !bytes.Equal(owner.devices.config.Membership, origMembership) {
-		t.Fatal("IssueV3DeviceAnswer mutated membership on rejected path")
+	if bytes.Equal(owner.devices.config.Membership, origMembership) || len(owner.devices.answer) == 0 {
+		t.Fatal("IssueV3DeviceAnswer lost its prepared result on rejected path")
+	}
+	preparedAnswer := bytes.Clone(owner.devices.answer)
+	if _, err = os.Stat(insideOwner); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unsafe export was written")
 	}
 
 	// AcceptV3DeviceAnswer accepts reading files >2 MiB up to syncpair.MaxAnswerSize
@@ -188,16 +193,19 @@ func TestV3ReconnectPauseAccessTLSAndPathHardening(t *testing.T) {
 	rawRecipient := bytes.Repeat([]byte{0x52}, 32)
 	ownerTok := base64.RawURLEncoding.EncodeToString(rawOwner)
 	recipientTok := base64.RawURLEncoding.EncodeToString(rawRecipient)
-	if err := owner.ConfigureV3Relay(migrationTestPassword, "", "https://localhost:8443", ownerTok, ""); err == nil {
+	if err := recipient.ConfigureV3Relay(migrationTestPassword, "", "https://localhost:8443", recipientTok, ""); err == nil {
 		t.Fatal("ConfigureV3Relay succeeded before pairing completed")
 	}
-	if owner.devices.config.RelayURL != "" || owner.devices.config.Token != "" {
+	if recipient.devices.config.RelayURL != "" || recipient.devices.config.Token != "" {
 		t.Fatal("ConfigureV3Relay mutated in-memory config on error")
 	}
 
 	deviceSaveFile = func(context.Context, string) (string, error) { return ansPath, nil }
 	_, err = owner.IssueV3DeviceAnswer(migrationTestPassword, "", fp)
 	deviceCheck(t, err)
+	if !bytes.Equal(preparedAnswer, readPasswordChangeTestFile(t, ansPath)) {
+		t.Fatal("retry changed approved answer")
+	}
 	deviceOpenFile = func(context.Context) (string, error) { return ansPath, nil }
 	deviceCheck(t, recipient.AcceptV3DeviceAnswer(migrationTestPassword, "", status.Fingerprint))
 

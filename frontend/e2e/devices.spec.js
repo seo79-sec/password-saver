@@ -117,6 +117,7 @@ test('conflict decision includes observed SQLite generation',async({page})=>{
 
 test('late migration preparation is cancelled after lock',async({page})=>{
  await devices(page,{delayDevicePrepare:true});
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption('owner');
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByRole('button',{name:'Подготовить перенос в v3',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>typeof window.mock.resolveDevicePrepare)).toBe('function');
@@ -246,4 +247,117 @@ test('reconnect errors show actionable step guidance for TLS, expired access, ne
  await page.getByRole('button',{name:'Применить проверенную сверку',exact:true}).click();
  await expect(page.getByRole('button',{name:'Применить проверенную сверку',exact:true})).toHaveCount(0);
  await expect(page.getByRole('alert').first()).toContainText('Сверить с HTTPS-реле');
+});
+
+for(const role of ['owner','recipient'])test('pairing shows only chosen role: '+role,async({page})=>{
+ await devices(page);
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption(role);
+ await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue(role);
+ await expect(page.getByRole('button',{name:role==='owner'?'Подготовить перенос в v3':'Открыть приглашение с другого ПК',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:role==='recipient'?'Подготовить перенос в v3':'Открыть приглашение с другого ПК',exact:true})).toHaveCount(0);
+ await page.getByRole('navigation').getByRole('button',{name:'Мои пароли',exact:true}).click();
+ await page.getByRole('navigation').getByRole('button',{name:'Устройства',exact:true}).click();
+ await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue(role);
+});
+
+test('request creation immediately saves, cancelled save retries identical request without credentials',async({page})=>{
+ await devices(page,{cancelDeviceSave:true});
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByLabel('Код TOTP, если включён',{exact:true}).fill('123456');
+ await page.getByRole('button',{name:'Обновить состояние',exact:true}).click();
+ await page.getByRole('button',{name:'Открыть приглашение с другого ПК',exact:true}).click();
+ await expect(page.getByLabel('Мастер-пароль',{exact:true})).toHaveValue('Synthetic-master!42');
+ await expect(page.getByLabel('Код TOTP, если включён',{exact:true})).toHaveValue('123456');
+ await page.getByRole('button',{name:'Создать и сохранить запрос',exact:true}).click();
+ await expect(page.locator('p[role="status"]')).toHaveText('Файл подготовлен. Выберите папку, чтобы сохранить');
+ expect((await calls(page,'CreateAndSaveV3DeviceRequest'))[0].args).toEqual(['Synthetic-master!42','123456','b'.repeat(64)]);
+ await expect(page.getByLabel('Мастер-пароль',{exact:true})).toHaveValue('');
+ await expect(page.getByLabel('Код TOTP, если включён',{exact:true})).toHaveValue('');
+ await page.getByRole('button',{name:'Сохранить подготовленный запрос',exact:true}).click();
+ await expect(page.locator('p[role="status"]')).toContainText('Запрос сохранён');
+ const saves=await calls(page,'NativeSaveDialog');expect(saves).toHaveLength(2);expect(saves[1].args).toEqual(saves[0].args);
+ expect(await calls(page,'CreateAndSaveV3DeviceRequest')).toHaveLength(1);
+ await expect(page.locator('output').last()).toHaveText('c'.repeat(64));
+});
+
+for(const role of ['owner','recipient'])test('unfinished '+role+' role change needs explicit confirmation and returns to selected role',async({page})=>{
+ await devices(page,{devices:{state:role,role,sessionID:'pairing-session',fingerprint:'b'.repeat(64),requestFingerprint:role==='recipient'?'c'.repeat(64):'',peers:[],conflicts:[]}});
+ const other=role==='owner'?'recipient':'owner';
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('discard-this');
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption(other);
+ await expect(page.getByText('Сменить роль этого компьютера?',{exact:true})).toBeVisible();
+ expect(await calls(page,'SelectV3DeviceRole')).toHaveLength(0);
+ await expect(page.getByLabel('Мастер-пароль',{exact:true})).toHaveValue('');
+ const confirm=page.getByRole('button',{name:'Подтвердить смену роли',exact:true});await expect(confirm).toBeDisabled();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');await confirm.click();
+ expect((await calls(page,'SelectV3DeviceRole'))[0].args).toEqual([other,'Synthetic-master!42','']);
+ await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue(other);
+ await expect(page.getByRole('button',{name:other==='owner'?'Подготовить перенос в v3':'Открыть приглашение с другого ПК',exact:true})).toBeVisible();
+});
+
+test('owner request picker preserves password; confirmation prepares and opens save; response retry needs no password',async({page})=>{
+ await devices(page,{devices:{state:'owner',role:'owner',fingerprint:'b'.repeat(64),peers:[],conflicts:[]},cancelDeviceSave:true});
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByRole('button',{name:'Открыть запрос со второго ПК',exact:true}).click();
+ await expect(page.getByLabel('Мастер-пароль',{exact:true})).toHaveValue('Synthetic-master!42');
+ await page.getByLabel('Сверил отпечаток запроса на обоих ПК и разрешаю передать записи этому устройству').check();
+ await page.getByRole('button',{name:'Подтвердить и сохранить ответ',exact:true}).click();
+ await expect(page.locator('p[role="status"]')).toHaveText('Файл подготовлен. Выберите папку, чтобы сохранить');
+ expect((await calls(page,'NativeSaveDialog'))[0].args).toEqual(['passwordsaver-answer.cbor']);
+ await page.getByRole('button',{name:'Сохранить подготовленный ответ',exact:true}).click();
+ await expect(page.locator('p[role="status"]')).toContainText('Ответ сохранён');
+ expect(await calls(page,'IssueV3DeviceAnswer')).toHaveLength(1);
+});
+
+for(const [error,guide] of [['pairing request is outside its validity interval','Запрос истёк'],['pairing fingerprint mismatch','Запрос для другого ПК']])test('request rejection explains action: '+error,async({page})=>{
+ await devices(page,{devices:{state:'owner',role:'owner',fingerprint:'b'.repeat(64),peers:[],conflicts:[]}});
+ await page.evaluate(error=>window.mock.errors={ReviewV3DeviceRequest:error},error);
+ await page.getByRole('button',{name:'Открыть запрос со второго ПК',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText(guide);
+ expect(await calls(page,'IssueV3DeviceAnswer')).toHaveLength(0);
+});
+
+test('cancelled response picker never claims file stage completed',async({page})=>{
+ await devices(page,{cancelAnswerOpen:true,devices:{state:'recipient',role:'recipient',fingerprint:'b'.repeat(64),requestFingerprint:'c'.repeat(64),peers:[],conflicts:[]}});
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByLabel('Сверил отпечаток владельца и мой запрос с первым ПК').check();
+ await page.getByRole('button',{name:'Открыть ответ с первого ПК',exact:true}).click();
+ await expect(page.getByLabel('Мастер-пароль',{exact:true})).toHaveValue('');
+ await expect(page.getByText('Файловый этап завершён',{exact:true})).toHaveCount(0);
+ await expect(page.locator('p[role="status"]')).toHaveCount(0);
+});
+
+test('locking during request save suppresses late file success and clears UI',async({page})=>{
+ await devices(page,{delayDeviceRequestSave:true});
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await page.getByRole('button',{name:'Открыть приглашение с другого ПК',exact:true}).click();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByRole('button',{name:'Создать и сохранить запрос',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>typeof window.mock.resolveDeviceRequestSave)).toBe('function');
+ await page.getByRole('button',{name:'Заблокировать',exact:true}).click();
+ await page.evaluate(()=>window.mock.resolveDeviceRequestSave('passwordsaver-request.cbor'));
+ await expect(page.getByText('Запрос сохранён',{exact:false})).toHaveCount(0);
+ await expect(page.getByRole('region',{name:'Управление устройствами'})).toHaveCount(0);
+});
+
+test('connected device uses existing disconnect/revocation rather than role cancellation',async({page})=>{
+ await devices(page,{devices:{...ready,role:'owner'}});
+ await expect(page.getByLabel('Что сделать на этом компьютере?')).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Отозвать устройство',exact:true})).toBeVisible();
+ expect(await calls(page,'SelectV3DeviceRole')).toHaveLength(0);
+});
+
+test('changing role with an imported invitation requires confirmation before discarding it',async({page})=>{
+ await devices(page);
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await page.getByRole('button',{name:'Открыть приглашение с другого ПК',exact:true}).click();
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption('owner');
+ await expect(page.getByRole('heading',{name:'Сменить роль этого компьютера?',exact:true})).toBeVisible();
+ expect(await calls(page,'SelectV3DeviceRole')).toHaveLength(1);
+ await page.getByRole('button',{name:'Оставить текущую роль',exact:true}).click();
+ await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue('recipient');
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption('owner');
+ await page.getByRole('button',{name:'Подтвердить смену роли',exact:true}).click();
+ await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue('owner');
 });

@@ -71,6 +71,8 @@ export function ConfirmV3Devices(arg1:string,arg2:string,arg3:string):Promise<vo
 
 export function ConfirmVaultRecovery(arg1:string):Promise<boolean>;
 
+export function CreateAndSaveV3DeviceRequest(arg1:string,arg2:string,arg3:string):Promise<string>;
+
 export function CreateRecoveryKey(arg1:string,arg2:string):Promise<string>;
 
 export function CreateRecoveryKeyShares(arg1:string,arg2:string):Promise<Array<string>>;
@@ -115,9 +117,13 @@ export function LoginV2(arg1:string):Promise<boolean>;
 
 export function Logout():Promise<void>;
 
+export function OpenAndAcceptV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promise<boolean>;
+
 export function OpenLegacyStorageFolder():Promise<void>;
 
 export function OpenStorageFolder():Promise<void>;
+
+export function OpenV3DeviceInvitation():Promise<string>;
 
 export function OpenV3Devices(arg1:string,arg2:string):Promise<void>;
 
@@ -161,6 +167,10 @@ export function RevokeV3Device(arg1:string,arg2:string,arg3:string,arg4:string):
 
 export function RunV3Exchange(arg1:string):Promise<void>;
 
+export function SaveV3DeviceAnswer():Promise<string>;
+
+export function SaveV3DeviceInvitation():Promise<string>;
+
 export function SaveV3DeviceRequest():Promise<string>;
 
 export function SelectExternalV2Backup():Promise<string>;
@@ -168,6 +178,8 @@ export function SelectExternalV2Backup():Promise<string>;
 export function SelectExternalV2Import(arg1:boolean):Promise<main.ExternalImportSelection>;
 
 export function SelectLegacyStorageDirectory():Promise<main.LegacyStorageSelection>;
+
+export function SelectV3DeviceRole(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function SetIdleTimeout(arg1:number):Promise<void>;
 

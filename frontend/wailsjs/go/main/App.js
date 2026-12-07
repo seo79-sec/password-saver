@@ -138,6 +138,10 @@ export function ConfirmVaultRecovery(arg1) {
   return window['go']['main']['App']['ConfirmVaultRecovery'](arg1);
 }
 
+export function CreateAndSaveV3DeviceRequest(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CreateAndSaveV3DeviceRequest'](arg1, arg2, arg3);
+}
+
 export function CreateRecoveryKey(arg1, arg2) {
   return window['go']['main']['App']['CreateRecoveryKey'](arg1, arg2);
 }
@@ -226,12 +230,20 @@ export function Logout() {
   return window['go']['main']['App']['Logout']();
 }
 
+export function OpenAndAcceptV3DeviceAnswer(arg1, arg2, arg3) {
+  return window['go']['main']['App']['OpenAndAcceptV3DeviceAnswer'](arg1, arg2, arg3);
+}
+
 export function OpenLegacyStorageFolder() {
   return window['go']['main']['App']['OpenLegacyStorageFolder']();
 }
 
 export function OpenStorageFolder() {
   return window['go']['main']['App']['OpenStorageFolder']();
+}
+
+export function OpenV3DeviceInvitation() {
+  return window['go']['main']['App']['OpenV3DeviceInvitation']();
 }
 
 export function OpenV3Devices(arg1, arg2) {
@@ -318,6 +330,14 @@ export function RunV3Exchange(arg1) {
   return window['go']['main']['App']['RunV3Exchange'](arg1);
 }
 
+export function SaveV3DeviceAnswer() {
+  return window['go']['main']['App']['SaveV3DeviceAnswer']();
+}
+
+export function SaveV3DeviceInvitation() {
+  return window['go']['main']['App']['SaveV3DeviceInvitation']();
+}
+
 export function SaveV3DeviceRequest() {
   return window['go']['main']['App']['SaveV3DeviceRequest']();
 }
@@ -332,6 +352,10 @@ export function SelectExternalV2Import(arg1) {
 
 export function SelectLegacyStorageDirectory() {
   return window['go']['main']['App']['SelectLegacyStorageDirectory']();
+}
+
+export function SelectV3DeviceRole(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SelectV3DeviceRole'](arg1, arg2, arg3);
 }
 
 export function SetIdleTimeout(arg1) {

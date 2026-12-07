@@ -42,6 +42,15 @@ func (a *App) BeginV3DeviceRequest(password, code, fingerprint string) (string, 
 	if err = a.deviceAuthLocked(password, code); err != nil {
 		return "", err
 	}
+	if len(a.vault.DeviceInvitation) > 0 {
+		inv, e := parseDeviceInvitation(a.vault.DeviceInvitation)
+		if e != nil {
+			return "", e
+		}
+		if inv.Fingerprint != fingerprint {
+			return "", errV3PairingFingerprint
+		}
+	}
 	if a.devices != nil || a.deviceWorkspaceExistsLocked() || len(a.vault.Accounts) != 0 {
 		return "", errors.New("Для подключения нужен пустой локальный профиль. Сначала сохраните зашифрованный экспорт существующих записей")
 	}
@@ -92,33 +101,15 @@ func (a *App) BeginV3DeviceRequest(password, code, fingerprint string) (string, 
 }
 func (a *App) SaveV3DeviceRequest() (string, error) {
 	a.mu.Lock()
-	if _, e := a.replicaKeySessionLocked(); e != nil {
-		a.mu.Unlock()
-		return "", e
-	}
 	d := a.devices
-	if d == nil || len(d.request) == 0 {
+	if d == nil || d.config.Role != "recipient" || len(d.request) == 0 {
 		a.mu.Unlock()
 		return "", errV3PairingState
 	}
-	ctx := a.ctx
+	wire := bytes.Clone(d.request)
 	a.mu.Unlock()
-	path, err := deviceSaveFile(ctx, "device-request.cbor")
-	if err != nil || path == "" {
-		return "", err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.devices != d || a.isLockedLocked() {
-		return "", ErrVaultSessionClosed
-	}
-	if path, err = externalBackupPath(path, filepath.Dir(a.v2Session.path)); err != nil {
-		return "", err
-	}
-	if err = writeFileAtomicNoReplaceChecked(path, d.request, func() error { return nil }); err != nil {
-		return "", err
-	}
-	return path, nil
+	defer clear(wire)
+	return a.savePreparedDeviceFile(d, "passwordsaver-request.cbor", wire)
 }
 func (a *App) ReviewV3DeviceRequest() (string, error) {
 	a.mu.Lock()
@@ -127,7 +118,7 @@ func (a *App) ReviewV3DeviceRequest() (string, error) {
 		return "", err
 	}
 	d := a.devices
-	if d == nil || d.config.Role != "owner" || d.config.Confirmed != nil {
+	if d == nil || d.config.Role != "owner" || d.config.Confirmed != nil || len(d.answer) > 0 {
 		a.mu.Unlock()
 		return "", errV3PairingState
 	}
@@ -154,6 +145,10 @@ func (a *App) ReviewV3DeviceRequest() (string, error) {
 		return "", errV3PairingFingerprint
 	}
 	d.request = wire
+	d.config.Request = bytes.Clone(wire)
+	if err = d.save(); err != nil {
+		return "", err
+	}
 	return hex.EncodeToString(fp[:]), nil
 }
 
@@ -174,31 +169,31 @@ func (a *App) IssueV3DeviceAnswer(password, code, fingerprint string) (string, e
 		a.mu.Unlock()
 		return "", errV3PairingFingerprint
 	}
-	ctx := a.ctx
+	err = a.prepareV3DeviceAnswerLocked(d, password, fp)
+	wire := bytes.Clone(d.answer)
 	a.mu.Unlock()
-	path, err := deviceSaveFile(ctx, "device-answer.cbor")
-	if err != nil || path == "" {
+	defer clear(wire)
+	if err != nil {
 		return "", err
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.devices != d {
-		return "", ErrVaultSessionClosed
-	}
-	if err = a.deviceAuthLocked(password, code); err != nil {
-		return "", err
-	}
-	if path, err = externalBackupPath(path, filepath.Dir(a.v2Session.path)); err != nil {
-		return "", err
+	return a.savePreparedDeviceFile(d, "passwordsaver-answer.cbor", wire)
+}
+
+func (a *App) prepareV3DeviceAnswerLocked(d *deviceWorkspace, password string, fp [32]byte) error {
+	if len(d.answer) > 0 {
+		if !syncpair.IssuedAnswerMatchesRequest(d.answer, fp) {
+			return errV3PairingReplay
+		}
+		return nil
 	}
 	keys, err := syncpair.RestoreSpaceKeys(d.config.Seed, d.config.Exchange, d.config.Controller)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer keys.Close()
 	initial, err := syncpair.VerifySignedMembership(d.config.Initial, d.config.Fingerprint)
 	if err != nil {
-		return "", err
+		return err
 	}
 	var epochKey [32]byte
 	rand.Read(epochKey[:])
@@ -207,7 +202,7 @@ func (a *App) IssueV3DeviceAnswer(password, code, fingerprint string) (string, e
 	source := syncwire.NewReceiver(initial.Header.SpaceID, initial.Header.Epoch, epochKey[:], map[[16]byte]ed25519.PublicKey{owner.DeviceID: owner.SigningPub[:]})
 	accounts, err := d.accounts(context.Background())
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer clear(accounts)
 	signer := keys.DeviceSigningKey()
@@ -216,98 +211,104 @@ func (a *App) IssueV3DeviceAnswer(password, code, fingerprint string) (string, e
 	for i, acc := range accounts {
 		data, e := json.Marshal(acc)
 		if e != nil {
-			return "", e
+			return e
 		}
 		wire, digest, e := syncwire.SealOperation(syncwire.Header{Type: 1, Version: 1, SpaceID: initial.Header.SpaceID, Epoch: initial.Header.Epoch, DeviceID: owner.DeviceID, Seq: uint64(i + 1), PrevHash: previous}, syncwire.LocalOperation{RecordID: deviceRecordID(acc.ID), Action: syncmerge.Put, Data: data}, epochKey[:], signer)
 		clear(data)
 		if e != nil {
-			return "", e
+			return e
 		}
 		if result := source.Receive(wire); result.Status != syncmerge.Applied {
-			return "", errors.Join(ErrVaultMigrationMismatch, result.Err)
+			return errors.Join(ErrVaultMigrationMismatch, result.Err)
 		}
 		previous = digest
 	}
 	pairDir := filepath.Join(d.dir, "pairing")
 	if err = os.Mkdir(pairDir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", err
+		return err
 	}
 	profile, err := openV3PairingProfile(pairDir, a.v2Session.engine)
 	if err != nil {
-		return "", err
+		return err
 	}
 	answer, err := profile.issuePairingAnswer(password, keys, d.config.Initial, d.request, fp, source, time.Now())
 	if err != nil {
-		return "", err
+		return err
 	}
 	state, _, err := profile.read(password)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer state.wipe()
 	if state.OwnerAccepted == nil {
-		return "", errV3PairingState
+		return errV3PairingState
 	}
-	d.config.Membership = state.OwnerAccepted.Membership
+	d.config.Membership = bytes.Clone(state.OwnerAccepted.Membership)
+	d.config.Request = bytes.Clone(d.request)
 	if err = d.save(); err != nil {
-		return "", err
+		return err
 	}
-	if err = writeFileAtomicNoReplaceChecked(path, answer, func() error { return nil }); err != nil {
-		return "", err
-	}
-	return path, nil
+	d.answer = bytes.Clone(answer)
+	return nil
 }
 func (a *App) AcceptV3DeviceAnswer(password, code, fingerprint string) error {
+	_, err := a.OpenAndAcceptV3DeviceAnswer(password, code, fingerprint)
+	return err
+}
+func (a *App) OpenAndAcceptV3DeviceAnswer(password, code, fingerprint string) (bool, error) {
 	fp, err := deviceFingerprint(fingerprint)
 	if err != nil {
-		return err
+		return false, err
 	}
 	a.mu.Lock()
 	if err = a.deviceAuthLocked(password, code); err != nil {
 		a.mu.Unlock()
-		return err
+		return false, err
 	}
 	d := a.devices
 	if d == nil || d.config.Role != "recipient" || fp != d.config.Fingerprint {
 		a.mu.Unlock()
-		return errV3PairingFingerprint
+		return false, errV3PairingFingerprint
 	}
 	ctx := a.ctx
 	a.mu.Unlock()
 	path, err := deviceOpenFile(ctx)
 	if err != nil || path == "" {
-		return err
+		return false, err
 	}
 	wire, err := readDeviceFile(path, syncpair.MaxAnswerSize)
 	if err != nil {
-		return err
+		return false, err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.devices != d {
-		return ErrVaultSessionClosed
+		return false, ErrVaultSessionClosed
 	}
-	if err = a.deviceAuthLocked(password, code); err != nil {
-		return err
+	if _, err = a.replicaKeySessionLocked(); err != nil {
+		return false, err
 	}
 	profile, err := openV3PairingProfile(filepath.Join(d.dir, "pairing"), a.v2Session.engine)
 	if err != nil {
-		return err
+		return false, err
 	}
 	profile.validateSnapshot = validateDeviceSnapshot
 	if _, err = profile.acceptPairingAnswer(password, wire, fp, time.Now()); err != nil {
-		return err
+		return false, err
 	}
 	state, _, err := profile.read(password)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer state.wipe()
 	if state.Accepted == nil {
-		return errV3PairingState
+		return false, errV3PairingState
 	}
 	d.config.Membership = state.Accepted.Membership
-	return d.save()
+	if err = d.save(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 func (a *App) ConfigureV3Relay(password, code, origin, token, caPEM string) error {
 	a.mu.Lock()

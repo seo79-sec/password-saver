@@ -245,6 +245,14 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 	deviceCheck(t, owner.AddAccount("queued before lock", "local@example.test", "synthetic queued value"))
 	queued, e := owner.GetDevicesStatus()
 	deviceCheck(t, e)
+	if e = owner.SelectV3DeviceRole("recipient", migrationTestPassword, code); e == nil {
+		t.Fatal("role selection discarded a configured workspace")
+	}
+	afterRole, e := owner.GetDevicesStatus()
+	deviceCheck(t, e)
+	if !reflect.DeepEqual(queued, afterRole) {
+		t.Fatal("role selection changed configured records/queue/state")
+	}
 	late := &lateDeviceRelay{entered: make(chan struct{}), release: make(chan struct{})}
 	owner.devices.session, err = syncsession.NewStoredSession(t.Context(), owner.devices.store, *owner.devices.config.Confirmed, late)
 	deviceCheck(t, err)
