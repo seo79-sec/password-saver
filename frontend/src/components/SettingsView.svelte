@@ -7,6 +7,7 @@
   export let theme, idleMinutes, clipboardSeconds;
   export let canChangeMasterPassword = false;
   export let vaultState = '';
+  export let masterPasswordHint = '';
   const dispatch = createEventDispatcher();
 </script>
 <header class="page-heading"><div><h1>Настройки</h1><p>Подстройте PasswordSaver под себя</p></div></header>
@@ -18,7 +19,13 @@
   <div class="button-row">
     <button class="secondary-button" disabled={!canChangeMasterPassword} on:click={() => dispatch('changePassword')}>Изменить мастер-пароль</button>
     {#if canChangeMasterPassword}<button class="secondary-button" on:click={() => dispatch('recoveryKey')}>Ключ восстановления</button>{/if}
+    <button class="secondary-button" on:click={() => dispatch('masterHint')}>Настроить подсказку к мастер-паролю</button>
   </div>
+  {#if masterPasswordHint}
+    <p class="muted settings-hint-status">Подсказка на экране входа для этого профиля: <strong>{masterPasswordHint}</strong></p>
+  {:else}
+    <p class="muted settings-hint-status">Подсказка на экране входа не включена (экран входа отображается в обычном виде).</p>
+  {/if}
 </section>
 <section class="panel settings-section"><h2>Оформление</h2><p class="muted">System автоматически следует цветовой схеме устройства.</p><ThemeSelector value={theme} on:change={e => dispatch('theme', e.detail)}/></section>
 <section class="panel settings-section"><h2>Блокировка и буфер обмена</h2><label>Автоматическая блокировка<select value={idleMinutes} on:change={e => dispatch('idle', Number(e.currentTarget.value))}>{#each IDLE_MINUTES as minutes}<option value={minutes}>{minutes} мин.</option>{/each}</select></label><label>Очистка скопированного пароля<select value={clipboardSeconds} on:change={e => dispatch('clipboard', Number(e.currentTarget.value))}>{#each CLIPBOARD_SECONDS as seconds}<option value={seconds}>{seconds} сек.</option>{/each}</select></label><p class="muted">Буфер очищается, только если в нём остался тот же пароль.</p></section>

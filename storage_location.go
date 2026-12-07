@@ -455,7 +455,7 @@ func ensureStorageScaffold(location storageLocation, createVaultRoot bool) error
 				}
 				continue
 			}
-			if _, known := knownVaultFileLimits()[entry.Name()]; !known && entry.Name() != storageMigrationReceiptFile && !isVaultDiagnosticArchive(entry.Name()) {
+			if _, known := knownVaultFileLimits()[entry.Name()]; !known && entry.Name() != storageMigrationReceiptFile && entry.Name() != masterHintFile && !isVaultDiagnosticArchive(entry.Name()) {
 				return ErrVaultStorageUnsafe
 			}
 			info, err := os.Lstat(path)

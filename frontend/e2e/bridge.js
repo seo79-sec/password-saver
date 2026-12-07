@@ -234,6 +234,63 @@ export async function installBridge(page, options = {}) {
       Logout:async()=>{state.locked=true;state.pending=false;}, IsLocked:async()=>state.locked || state.pending,
       ChangeMasterPassword: async () => {
         if (options.delayPasswordChange) await later('resolvePasswordChange');
+        state.vault.masterPasswordHint = '';
+        state.locked = true;
+        state.pending = false;
+      },
+      ChangeMasterPasswordWithHint: async (cur, next, conf, code, hintAction, hintText) => {
+        if (options.delayPasswordChange) await later('resolvePasswordChange');
+        state.vault.masterPasswordHint = hintAction === 'set' ? String(hintText || '').trim() : '';
+        state.locked = true;
+        state.pending = false;
+      },
+      ListMasterPasswordHintThemes: async () => [
+        { id: 'random', label: 'Случайный нейтральный образ' },
+        { id: 'nature', label: 'Природа и пейзаж' },
+        { id: 'travel', label: 'Путешествия и места' },
+        { id: 'home', label: 'Дом и повседневные вещи' },
+        { id: 'books', label: 'Книги, музыка и образы' },
+        { id: 'memory', label: 'Личная ассоциация' },
+      ],
+      GenerateMasterPasswordHint: async (theme) => {
+        const map = {
+          nature: 'Сосновый берег после утреннего дождя',
+          travel: 'Старый маяк на каменистом мысе',
+          home: 'Теплая кружка чая на деревянном столе',
+          books: 'Закладка в середине любимого романа',
+          memory: 'Место, где прошло самое спокойное лето',
+        };
+        return map[theme] || 'Каменный мост через тихую реку';
+      },
+      GetMasterPasswordHintStatus: async () => {
+        const text = state.vault.masterPasswordHint || '';
+        return text ? { configured: true, mode: 'login-visible', text, updatedAt: 1794600000 } : { configured: false, mode: 'none' };
+      },
+      SetMasterPasswordHint: async (pw, code, text, showOnLogin) => {
+        if (state.locked) throw Error('Разблокируйте хранилище для управления подсказкой к мастер-паролю');
+        if (pw === 'wrong-password') throw Error('неверный мастер-пароль');
+        if (!showOnLogin) {
+          state.vault.masterPasswordHint = '';
+          return { configured: false, mode: 'none' };
+        }
+        const cleaned = String(text || '').trim();
+        if (!cleaned) throw Error('Введите текст подсказки или выберите предложенную фразу');
+        if ([...cleaned].length > 160) throw Error('Подсказка к мастер-паролю не должна превышать 160 символов');
+        if (cleaned.toLowerCase().includes('secret')) throw Error('Подсказка для экрана входа не должна содержать слова, начало, окончание, последовательности цифр или фрагменты мастер-пароля');
+        state.vault.masterPasswordHint = cleaned;
+        return { configured: true, mode: 'login-visible', text: cleaned, updatedAt: 1794600000 };
+      },
+      DeleteMasterPasswordHint: async (pw) => {
+        if (state.locked) throw Error('Разблокируйте хранилище для управления подсказкой к мастер-паролю');
+        if (pw === 'wrong-password') throw Error('неверный мастер-пароль');
+        state.vault.masterPasswordHint = '';
+      },
+      CreateV2VaultWithHint: async (pw, hintAction, hintText) => {
+        state.vault.state = 'v2-active';
+        state.vault.masterPasswordHint = hintAction === 'set' ? String(hintText || '').trim() : '';
+      },
+      ConfirmRecoveryKeyResetWithHint: async (token, hintAction, hintText) => {
+        state.vault.masterPasswordHint = hintAction === 'set' ? String(hintText || '').trim() : '';
         state.locked = true;
         state.pending = false;
       },

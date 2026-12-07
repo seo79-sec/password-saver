@@ -29,6 +29,7 @@ type VaultPublicStatus struct {
 	V2ContainerPresent bool   `json:"v2ContainerPresent"`
 	V2BackupPresent    bool   `json:"v2BackupPresent"`
 	PreparationFresh   bool   `json:"preparationFresh"`
+	MasterPasswordHint string `json:"masterPasswordHint,omitempty"`
 }
 
 var (
@@ -158,6 +159,10 @@ func openStorageFolder(path string) error {
 
 func vaultPublicStatusLocked(directory string) VaultPublicStatus {
 	paths := vaultPaths(directory)
+	hint := ""
+	if rec, ok, hintErr := readMasterHintRecord(directory); hintErr == nil && ok {
+		hint = rec.Text
+	}
 	record, err := readVaultSelector(paths.selector)
 	if errors.Is(err, os.ErrNotExist) {
 		candidate, candidateErr := pathExists(paths.v2)
@@ -173,7 +178,7 @@ func vaultPublicStatusLocked(directory string) VaultPublicStatus {
 			}
 			if present {
 				if legacy == paths.v1 {
-					return VaultPublicStatus{State: VaultStateV1Active}
+					return VaultPublicStatus{State: VaultStateV1Active, MasterPasswordHint: hint}
 				}
 				return VaultPublicStatus{State: VaultStateAmbiguous}
 			}
@@ -193,15 +198,15 @@ func vaultPublicStatusLocked(directory string) VaultPublicStatus {
 	}
 	switch record.Mode {
 	case selectorActiveV1:
-		return VaultPublicStatus{State: VaultStateV1Active, V2ContainerPresent: candidate}
+		return VaultPublicStatus{State: VaultStateV1Active, V2ContainerPresent: candidate, MasterPasswordHint: hint}
 	case selectorPreparedV2:
 		fresh := false
 		if selection, selectionErr := resolveVaultSelectionLocked(directory); selectionErr == nil {
 			fresh = selection.Fresh
 		}
-		return VaultPublicStatus{State: VaultStateV1Prepared, V2ContainerPresent: candidate, PreparationFresh: fresh}
+		return VaultPublicStatus{State: VaultStateV1Prepared, V2ContainerPresent: candidate, PreparationFresh: fresh, MasterPasswordHint: hint}
 	case selectorActiveV2:
-		return VaultPublicStatus{State: VaultStateV2Active, V2ContainerPresent: candidate, V2BackupPresent: backup}
+		return VaultPublicStatus{State: VaultStateV2Active, V2ContainerPresent: candidate, V2BackupPresent: backup, MasterPasswordHint: hint}
 	default:
 		return VaultPublicStatus{State: VaultStateAmbiguous}
 	}

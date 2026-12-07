@@ -242,6 +242,15 @@ func (a *App) ConfirmStorageLocationMigration(token string) error {
 	if err != nil || !sameInventory(sourceSnapshot, staged) || !validStorageMigrationReceipt(stageDir, pending.sourceDir, sourceSnapshot) {
 		return errors.New("staged encrypted copy failed byte verification")
 	}
+	// Preserve a valid profile-bound login hint if the source profile had one.
+	if hintRec, hasHint, hintErr := readMasterHintRecord(pending.sourceDir); hintErr == nil && hasHint {
+		if hintRaw, readErr := readStorageFile(masterHintPath(pending.sourceDir), maxMasterHintFileSize); readErr == nil {
+			_ = hintRec
+			if err := storageMigrationWriteFile(masterHintPath(stageDir), hintRaw); err != nil {
+				return fmt.Errorf("cannot stage master password hint: %w", err)
+			}
+		}
+	}
 	if err := storageMigrationSyncDirectory(stageDir); err != nil {
 		return fmt.Errorf("cannot synchronize staged vault directory: %w", err)
 	}

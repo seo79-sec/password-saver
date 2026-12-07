@@ -110,6 +110,8 @@ func scanVaultDirectoryDetails(directory string, kind storageDirectoryKind) (vau
 			limit := vaultWriteTemporaryLimit()
 			if entry.Name() == storageMigrationReceiptFile {
 				limit = storageReceiptLimit
+			} else if entry.Name() == masterHintFile {
+				limit = maxMasterHintFileSize
 			} else if !isVaultDiagnosticArchive(entry.Name()) {
 				return out, ErrVaultStorageUnsafe
 			}

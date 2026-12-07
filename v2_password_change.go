@@ -187,6 +187,7 @@ func (a *App) ChangeMasterPassword(currentPassword, newPassword, confirmation, t
 	if err := checkFiles(newRevision, newRevision); err != nil {
 		return unconfirmed(err)
 	}
+	_ = removeMasterHintRecord(dir)
 	return nil
 }
 

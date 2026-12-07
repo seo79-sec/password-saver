@@ -4,12 +4,22 @@
   import { friendlyBackendError } from '../security.js';
   import {
     CreateRecoveryKeyShares, VerifyRecoveryKey, VerifyRecoveryKeyShares, DisableRecoveryKey, PrepareRecoveryKeyReset, PrepareRecoverySharesReset,
-    ConfirmRecoveryKeyReset, CancelRecoveryKeyReset, IsLocked,
+    ConfirmRecoveryKeyReset, ConfirmRecoveryKeyResetWithHint, CancelRecoveryKeyReset, IsLocked, GenerateMasterPasswordHint,
   } from '../../wailsjs/go/main/App.js';
 
   export let recover = false;
   export let totpEnabled = false;
+  export let hasExistingHint = false;
   const dispatch = createEventDispatcher();
+  const MAX_HINT_RUNES = 160;
+  const hintThemes = [
+    { id: 'random', label: 'Случайный нейтральный образ' },
+    { id: 'nature', label: 'Природа и пейзаж' },
+    { id: 'travel', label: 'Путешествия и места' },
+    { id: 'home', label: 'Дом и повседневные вещи' },
+    { id: 'books', label: 'Книги, музыка и образы' },
+    { id: 'memory', label: 'Личная ассоциация' },
+  ];
   let action = 'create';
   let password = '';
   let confirmation = '';
@@ -21,10 +31,26 @@
   let inputMode = recover ? 'key' : 'shares';
   let fromBackup = false;
   let token = '';
+  let resetHintAction = 'delete';
+  let resetHintTheme = 'random';
+  let resetHintText = '';
+  let resetHintConfirmFinal = false;
+  let resetHintConfirmLogin = false;
   let busy = false;
   let alive = true;
   let message = '';
   let error = '';
+
+  async function suggestResetHint() {
+    if (busy) return;
+    try {
+      const phrase = await GenerateMasterPasswordHint(resetHintTheme);
+      if (alive && phrase) {
+        resetHintText = phrase;
+        resetHintConfirmFinal = false;
+      }
+    } catch { /* Non-fatal if unavailable in synthetic bridge. */ }
+  }
 
   function unsetCredentials() {
     password = confirmation = code = key = firstShare = secondShare = '';
@@ -98,11 +124,30 @@
 
   async function confirmReset() {
     if (!token || busy) return;
+    const trimmedHint = resetHintText.trim();
+    if (resetHintAction === 'set') {
+      if (!trimmedHint) {
+        error = 'Введите новую нейтральную подсказку или выберите удаление прежней.';
+        return;
+      }
+      if ([...trimmedHint].length > MAX_HINT_RUNES) {
+        error = `Подсказка не должна превышать ${MAX_HINT_RUNES} символов.`;
+        return;
+      }
+      if (!resetHintConfirmFinal || !resetHintConfirmLogin) {
+        error = 'Подтвердите окончательный текст новой подсказки и её отображение на экране входа.';
+        return;
+      }
+    }
     busy = true;
     error = '';
     const confirmationToken = token;
     try {
-      await ConfirmRecoveryKeyReset(confirmationToken);
+      if ((resetHintAction === 'set' || hasExistingHint) && typeof ConfirmRecoveryKeyResetWithHint === 'function') {
+        await ConfirmRecoveryKeyResetWithHint(confirmationToken, resetHintAction, resetHintAction === 'set' ? trimmedHint : '');
+      } else {
+        await ConfirmRecoveryKeyReset(confirmationToken);
+      }
       if (alive) dispatch('reset');
     } catch (failure) {
       if (alive) error = formatError(failure);
@@ -124,6 +169,43 @@
   {:else if token}
     <p>Контейнер и данные доступа проверены. Подтвердите запись нового мастер-пароля. Использованный ключ перестанет открывать текущее хранилище.</p>
     {#if fromBackup}<p class="warning-text">Записи и настройки TOTP будут восстановлены из .bak. Изменения, сделанные после этой копии, могут отсутствовать.</p>{/if}
+    <fieldset class="reset-hint-box" disabled={busy}>
+      <legend>Подсказка к новому мастер-паролю</legend>
+      <label class="backup-choice">
+        <input type="radio" name="reset-hint-action" value="delete" bind:group={resetHintAction} />
+        <span>Удалить прежнюю подсказку с экрана входа</span>
+      </label>
+      <label class="backup-choice">
+        <input type="radio" name="reset-hint-action" value="separate" bind:group={resetHintAction} />
+        <span>Подобрать новую мнемонику для отдельной памятки (удалить прежнюю с экрана входа)</span>
+      </label>
+      <label class="backup-choice">
+        <input type="radio" name="reset-hint-action" value="set" bind:group={resetHintAction} />
+        <span>Подтвердить новую нейтральную подсказку для экрана входа</span>
+      </label>
+      {#if resetHintAction === 'separate' || resetHintAction === 'set'}
+        <div class="reset-hint-gen">
+          <select aria-label="Тема подсказки при сбросе" bind:value={resetHintTheme} disabled={busy}>
+            {#each hintThemes as t}<option value={t.id}>{t.label}</option>{/each}
+          </select>
+          <button type="button" class="secondary-button" disabled={busy} on:click={suggestResetHint}>Предложить фразу</button>
+        </div>
+        <label>Новая подсказка (обычный текст, до {MAX_HINT_RUNES} символов)
+          <input type="text" maxlength={MAX_HINT_RUNES} bind:value={resetHintText} on:input={() => resetHintConfirmFinal = false} autocomplete="off" disabled={busy} />
+        </label>
+      {/if}
+      {#if resetHintAction === 'set'}
+        <p class="warning-text">Эту подсказку увидит любой, кто откроет окно входа на этом компьютере. Не включайте части пароля.</p>
+        <label class="backup-choice">
+          <input type="checkbox" bind:checked={resetHintConfirmFinal} />
+          <span>Подтверждаю окончательный текст новой подсказки</span>
+        </label>
+        <label class="backup-choice">
+          <input type="checkbox" bind:checked={resetHintConfirmLogin} />
+          <span>Понимаю, что подсказка будет видна на экране входа этого компьютера</span>
+        </label>
+      {/if}
+    </fieldset>
   {:else}
     <form id="recovery-key-form" on:submit|preventDefault={submit}>
       {#if recover}
@@ -195,5 +277,8 @@
 
 <style>
   .backup-choice { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
+  .backup-choice input { width: auto; margin-top: 3px; }
   .key-display { font-family: monospace; width: 100%; resize: none; overflow-wrap: anywhere; }
+  .reset-hint-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 10px 0; display: grid; gap: 8px; }
+  .reset-hint-gen { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 </style>

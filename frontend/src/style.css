@@ -227,4 +227,8 @@ dd { margin:0; font-size:13px; }
   .login-footer { flex-wrap:wrap; justify-content:center; }.modal-overlay { padding:10px; }.modal-panel { padding:20px; max-height:calc(100dvh - 20px); }
   .dialog-buttons>* { flex:1; }.theme-options button { padding:8px 10px; }
 }
+.master-hint-box { width: 100%; text-align: left; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt, var(--surface)); display: grid; gap: 4px; margin: 4px 0 8px; }
+.master-hint-label { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #64748b); }
+.master-hint-text { margin: 0; font-size: 0.96rem; line-height: 1.4; overflow-wrap: anywhere; }
+.settings-hint-status { margin: 8px 0 0; overflow-wrap: anywhere; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }

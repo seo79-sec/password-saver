@@ -115,6 +115,9 @@ test('backend errors are rendered as safe actionable messages', () => {
   assert.match(friendlyBackendError('lan invitation expired'), /5 минут/);
   assert.match(friendlyBackendError('owner confirmation required'), /код сверки/);
   assert.match(friendlyBackendError('unauthorized lan request'), /Отклонено основным ПК/);
+  assert.match(friendlyBackendError('Введите текст подсказки или выберите предложенную фразу'), /Предложить фразу/);
+  assert.match(friendlyBackendError('Подсказка к мастер-паролю не должна превышать 160 символов'), /160 символов/);
+  assert.match(friendlyBackendError('Подсказка для экрана входа не должна содержать слова, начало, окончание, последовательности цифр или фрагменты мастер-пароля'), /нейтральный образ/);
 });
 
 test('password visibility is hidden initially and toggles per record', () => {
