@@ -16,16 +16,16 @@ import (
 )
 
 type fakeWebAuthnAuthenticator struct {
-	name            string
-	aaguidHex       string
-	secretSeed      []byte
-	credID          []byte
-	omitCreatePRF   bool
-	registerErr     error
-	assertErr       error
-	apiVersion      uint32
-	uvpaAvailable   bool
-	available       bool
+	name          string
+	aaguidHex     string
+	secretSeed    []byte
+	credID        []byte
+	omitCreatePRF bool
+	registerErr   error
+	assertErr     error
+	apiVersion    uint32
+	uvpaAvailable bool
+	available     bool
 }
 
 func newFakeWebAuthnAuthenticator(name string, seedByte byte) *fakeWebAuthnAuthenticator {
@@ -130,6 +130,9 @@ func TestAuthRecoveryRegisterRestartAndRecover(t *testing.T) {
 	}
 	if !status.Configured || status.Label != "Windows Hello PC" || status.Method != cryptov2.AuthRecoveryMethodWebAuthnPRF {
 		t.Fatalf("unexpected auth status: %+v", status)
+	}
+	if !status.WindowsHelloRecovery || !status.BackupWindowsHelloRecovery || status.WindowsHelloLogin {
+		t.Fatalf("unexpected Hello recovery or login capabilities: %+v", status)
 	}
 
 	// Ordinary CRUD after registration must keep the rev 4 AuthRecoverySlot intact.
