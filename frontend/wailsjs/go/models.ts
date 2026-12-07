@@ -81,6 +81,8 @@ export namespace main {
 	    sent: number;
 	    received: number;
 	    summary: string;
+	    errorReason?: string;
+	    completedAt?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new DeviceExchangeResult(source);
@@ -96,6 +98,8 @@ export namespace main {
 	        this.sent = source["sent"];
 	        this.received = source["received"];
 	        this.summary = source["summary"];
+	        this.errorReason = source["errorReason"];
+	        this.completedAt = source["completedAt"];
 	    }
 	}
 	export class DeviceMigrationPreview {
@@ -262,8 +266,34 @@ export namespace main {
 		}
 	}
 	
+	export class ManagedPairingView {
+	    code: string;
+	    state: string;
+	    expiresAt: number;
+	    requestFingerprint?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ManagedPairingView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.state = source["state"];
+	        this.expiresAt = source["expiresAt"];
+	        this.requestFingerprint = source["requestFingerprint"];
+	    }
+	}
 	export class DevicesStatus {
 	    role: string;
+	    transportMode: string;
+	    managedRelayAvailable: boolean;
+	    managedRelayURL?: string;
+	    relayIsLocal: boolean;
+	    localRelayDir?: string;
+	    lastSyncAt?: number;
+	    exchangeStatusText?: string;
+	    managedPairing?: ManagedPairingView;
 	    answerPrepared: boolean;
 	    sessionID: string;
 	    state: string;
@@ -289,6 +319,14 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.role = source["role"];
+	        this.transportMode = source["transportMode"];
+	        this.managedRelayAvailable = source["managedRelayAvailable"];
+	        this.managedRelayURL = source["managedRelayURL"];
+	        this.relayIsLocal = source["relayIsLocal"];
+	        this.localRelayDir = source["localRelayDir"];
+	        this.lastSyncAt = source["lastSyncAt"];
+	        this.exchangeStatusText = source["exchangeStatusText"];
+	        this.managedPairing = this.convertValues(source["managedPairing"], ManagedPairingView);
 	        this.answerPrepared = source["answerPrepared"];
 	        this.sessionID = source["sessionID"];
 	        this.state = source["state"];
@@ -449,6 +487,7 @@ export namespace main {
 	        this.targetPath = source["targetPath"];
 	    }
 	}
+	
 	export class PhoneTransferInvitation {
 	    id: string;
 	    qr: string;
@@ -467,6 +506,40 @@ export namespace main {
 	        this.invitation = source["invitation"];
 	        this.expires = source["expires"];
 	        this.count = source["count"];
+	    }
+	}
+	export class RelayProbeResult {
+	    ok: boolean;
+	    category: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RelayProbeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.category = source["category"];
+	        this.message = source["message"];
+	    }
+	}
+	export class RelaySwitchResult {
+	    transportMode: string;
+	    relayURL: string;
+	    queue: number;
+	    peerToken?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RelaySwitchResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.transportMode = source["transportMode"];
+	        this.relayURL = source["relayURL"];
+	        this.queue = source["queue"];
+	        this.peerToken = source["peerToken"];
 	    }
 	}
 	export class StorageLocationStatus {

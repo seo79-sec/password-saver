@@ -14,6 +14,10 @@ export function ApplyV3ReconnectReview(arg1, arg2) {
   return window['go']['main']['App']['ApplyV3ReconnectReview'](arg1, arg2);
 }
 
+export function ApproveManagedV3Pairing(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ApproveManagedV3Pairing'](arg1, arg2, arg3);
+}
+
 export function BeginCancelV2Preparation() {
   return window['go']['main']['App']['BeginCancelV2Preparation']();
 }
@@ -40,6 +44,10 @@ export function CancelExternalV2Restore(arg1) {
 
 export function CancelLegacyStorageSelection(arg1) {
   return window['go']['main']['App']['CancelLegacyStorageSelection'](arg1);
+}
+
+export function CancelManagedV3Pairing() {
+  return window['go']['main']['App']['CancelManagedV3Pairing']();
 }
 
 export function CancelPhoneTransfer(arg1) {
@@ -86,8 +94,16 @@ export function CheckInactivity() {
   return window['go']['main']['App']['CheckInactivity']();
 }
 
+export function CheckManagedV3Pairing() {
+  return window['go']['main']['App']['CheckManagedV3Pairing']();
+}
+
 export function CheckSelectedExternalV2Backup(arg1, arg2, arg3) {
   return window['go']['main']['App']['CheckSelectedExternalV2Backup'](arg1, arg2, arg3);
+}
+
+export function ClaimManagedV3Pairing(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ClaimManagedV3Pairing'](arg1, arg2, arg3);
 }
 
 export function ConfigureV3Relay(arg1, arg2, arg3, arg4, arg5) {
@@ -230,6 +246,10 @@ export function Logout() {
   return window['go']['main']['App']['Logout']();
 }
 
+export function LookupManagedV3Pairing(arg1) {
+  return window['go']['main']['App']['LookupManagedV3Pairing'](arg1);
+}
+
 export function OpenAndAcceptV3DeviceAnswer(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenAndAcceptV3DeviceAnswer'](arg1, arg2, arg3);
 }
@@ -248,6 +268,10 @@ export function OpenV3DeviceInvitation() {
 
 export function OpenV3Devices(arg1, arg2) {
   return window['go']['main']['App']['OpenV3Devices'](arg1, arg2);
+}
+
+export function OpenV3RelayFolder() {
+  return window['go']['main']['App']['OpenV3RelayFolder']();
 }
 
 export function PauseV3Exchange(arg1, arg2) {
@@ -296,6 +320,10 @@ export function PrepareV3Devices(arg1, arg2) {
 
 export function PrepareVaultRecovery(arg1) {
   return window['go']['main']['App']['PrepareVaultRecovery'](arg1);
+}
+
+export function ProbeV3RelayConnection(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ProbeV3RelayConnection'](arg1, arg2, arg3);
 }
 
 export function ReadV3ConflictVersion(arg1, arg2, arg3) {
@@ -358,12 +386,32 @@ export function SelectV3DeviceRole(arg1, arg2, arg3) {
   return window['go']['main']['App']['SelectV3DeviceRole'](arg1, arg2, arg3);
 }
 
+export function SelectV3RelayFolder() {
+  return window['go']['main']['App']['SelectV3RelayFolder']();
+}
+
+export function SelectV3TransportMode(arg1) {
+  return window['go']['main']['App']['SelectV3TransportMode'](arg1);
+}
+
 export function SetIdleTimeout(arg1) {
   return window['go']['main']['App']['SetIdleTimeout'](arg1);
 }
 
 export function SetV3ExchangeEnabled(arg1, arg2) {
   return window['go']['main']['App']['SetV3ExchangeEnabled'](arg1, arg2);
+}
+
+export function StartManagedV3Pairing(arg1, arg2) {
+  return window['go']['main']['App']['StartManagedV3Pairing'](arg1, arg2);
+}
+
+export function SubmitManagedV3PairingRequest(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SubmitManagedV3PairingRequest'](arg1, arg2, arg3, arg4);
+}
+
+export function SwitchV3TransportMode(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['SwitchV3TransportMode'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
 export function TouchActivity() {

@@ -52,6 +52,7 @@ type App struct {
 	lastActivity               time.Time
 	totpFailures               int
 	totpBlockedUntil           time.Time
+	managedJoinCode            string
 }
 
 type totpSetupChallenge struct {
@@ -174,6 +175,7 @@ func (a *App) logoutLocked() {
 		a.phoneTransfer.Close()
 		a.phoneTransfer = nil
 	}
+	a.managedJoinCode = ""
 	if a.idleTimer != nil {
 		a.idleTimer.Stop()
 		a.idleTimer = nil

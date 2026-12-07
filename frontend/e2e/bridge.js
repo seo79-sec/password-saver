@@ -16,8 +16,63 @@ export async function installBridge(page, options = {}) {
     window.mock = state;
     const later = key => new Promise((resolve, reject) => { state[key] = resolve; state['reject' + key.slice(7)] = reject; });
     const methods = {
-      GetDevicesStatus: async()=>copy(state.devices||{state:'local-v2',role:'',peers:[],conflicts:[]}),
-      SelectV3DeviceRole: async(role)=>{state.devices={state:'local-v2',role,peers:[],conflicts:[]};},
+      GetDevicesStatus: async()=>copy(state.devices||{state:'local-v2',role:'',transportMode:options.managedRelayAvailable?'managed':'private',managedRelayAvailable:Boolean(options.managedRelayAvailable),managedRelayURL:options.managedRelayAvailable?'https://sync.example.test':'',relayIsLocal:true,peers:[],conflicts:[]}),
+      SelectV3DeviceRole: async(role)=>{
+        const base = state.devices || {transportMode:options.managedRelayAvailable?'managed':'private',managedRelayAvailable:Boolean(options.managedRelayAvailable),managedRelayURL:options.managedRelayAvailable?'https://sync.example.test':'',relayIsLocal:true};
+        state.devices={...base,state:'local-v2',role,peers:[],conflicts:[]};
+      },
+      SelectV3TransportMode: async(mode)=>{state.devices={...(state.devices||{state:'local-v2',role:'',peers:[],conflicts:[]}),transportMode:mode};},
+      ProbeV3RelayConnection: async(origin,token,ca)=>{
+        if(options.probeHandler)return options.probeHandler(origin,token,ca);
+        if(origin && !origin.startsWith('https://'))return {ok:false,category:'invalid-url',message:'Неверный адрес реле: укажите корректный HTTPS-адрес.'};
+        if(token==='bad-token')return {ok:false,category:'unauthorized',message:'Доступ отклонён (401): сервер не принял токен этого устройства.'};
+        if(ca==='bad-ca')return {ok:false,category:'tls-error',message:'Ошибка TLS: сертификат сервера не прошёл проверку.'};
+        if(origin==='https://unreachable.test:8443')return {ok:false,category:'unreachable',message:'Сервер недоступен: не удалось установить соединение.'};
+        return {ok:true,category:'ok',message:'Подключение к HTTPS-реле проверено: TLS и токен доступа приняты. Записи не отправлялись.'};
+      },
+      SelectV3RelayFolder: async()=>{
+        if(options.cancelRelayFolder)return '';
+        const dir=options.relayFolderPath||'C:\\Users\\Test\\Папка реле тест 1';
+        state.devices={...(state.devices||{}),localRelayDir:dir,relayIsLocal:true};
+        return dir;
+      },
+      OpenV3RelayFolder: async()=>{},
+      SwitchV3TransportMode: async(pass,code,targetMode,origin,token)=>{
+        state.devices={
+          ...(state.devices||{}),
+          transportMode:targetMode,
+          relayURL:targetMode==='managed'?'https://sync.example.test':origin,
+          relayIsLocal:targetMode==='private'&&String(origin||'').includes('localhost'),
+          enabled:false,
+          cursor:0,
+        };
+        return {transportMode:targetMode,relayURL:state.devices.relayURL,queue:state.devices.queue||0,peerToken:targetMode==='managed'&&state.devices.role==='owner'?'synthetic-peer-token-for-second-pc':''};
+      },
+      StartManagedV3Pairing: async()=>{
+        state.devices={...(state.devices||{}),transportMode:'managed',managedPairing:{code:'ABCD-EFGH-JKLM',state:'open',expiresAt:Math.floor(Date.now()/1000)+600}};
+        return copy(state.devices.managedPairing);
+      },
+      CheckManagedV3Pairing: async()=>{
+        state.devices={...(state.devices||{}),requestFingerprint:'c'.repeat(64),managedPairing:{...(state.devices?.managedPairing||{code:'ABCD-EFGH-JKLM',expiresAt:Math.floor(Date.now()/1000)+600}),state:'requested',requestFingerprint:'c'.repeat(64)}};
+        return copy(state.devices.managedPairing);
+      },
+      ApproveManagedV3Pairing: async()=>{
+        state.devices={...(state.devices||{}),state:'ready',transportMode:'managed',relayURL:'https://sync.example.test',relayIsLocal:false,enabled:false,paused:false,sessionID:'managed-owner-session',deviceID:'1'.repeat(32),peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],canRevoke:true,managedPairing:null,exchangeStatusText:'Готов к обмену (выключен до согласия)'};
+      },
+      CancelManagedV3Pairing: async()=>{
+        state.devices={...(state.devices||{}),requestFingerprint:'',managedPairing:null};
+      },
+      LookupManagedV3Pairing: async()=>{
+        state.devices={...(state.devices||{}),role:'recipient',transportMode:'managed',fingerprint:'b'.repeat(64)};
+        return 'b'.repeat(64);
+      },
+      SubmitManagedV3PairingRequest: async()=>{
+        state.devices={...(state.devices||{}),state:'recipient',role:'recipient',transportMode:'managed',sessionID:'managed-rec-pairing',fingerprint:'b'.repeat(64),requestFingerprint:'c'.repeat(64),managedPairing:{code:'ABCD-EFGH-JKLM',state:'requested',requestFingerprint:'c'.repeat(64)},peers:[],conflicts:[]};
+        return 'c'.repeat(64);
+      },
+      ClaimManagedV3Pairing: async()=>{
+        state.devices={...(state.devices||{}),state:'ready',transportMode:'managed',relayURL:'https://sync.example.test',relayIsLocal:false,enabled:false,paused:false,sessionID:'managed-rec-session',deviceID:'2'.repeat(32),peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],canRevoke:false,managedPairing:null,exchangeStatusText:'Готов к обмену (выключен до согласия)'};
+      },
       OpenV3DeviceInvitation: async()=>{if(options.cancelInvitationOpen)return '';state.devices={...state.devices,role:'recipient',fingerprint:'b'.repeat(64)};return state.devices.fingerprint;},
       SaveV3DeviceInvitation: async()=>options.cancelDeviceSave?'':'passwordsaver-invitation.json',
       CreateAndSaveV3DeviceRequest: async()=>{

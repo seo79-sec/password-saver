@@ -368,3 +368,104 @@ test('prepared answer remains savable after relay setup without new password',as
  await expect(page.locator('p[role="status"]')).toContainText('Ответ сохранён');
  expect((await calls(page,'SaveV3DeviceAnswer'))[0].args).toEqual([]);
 });
+
+test('transport selector hides LAN and gates managed mode on build readiness',async({page})=>{
+ await devices(page);
+ const select=page.getByLabel('Как синхронизировать устройства?');
+ await expect(select.locator('option')).toHaveText(['Через мой сервер']);
+ await expect(page.getByText('По локальной сети')).toHaveCount(0);
+
+ await devices(page,{managedRelayAvailable:true});
+ const selectReady=page.getByLabel('Как синхронизировать устройства?');
+ await expect(selectReady.locator('option')).toHaveText(['Через сервер PasswordSaver','Через мой сервер']);
+ await expect(page.getByText('По локальной сети')).toHaveCount(0);
+ await expect(page.getByText('адрес, TLS и отдельный токен устройства настраиваются программой')).toBeVisible();
+});
+
+test('managed pairing connects owner and recipient without manual IP, token or CA',async({page})=>{
+ // Owner flow
+ await devices(page,{managedRelayAvailable:true,devices:{state:'owner',role:'owner',transportMode:'managed',managedRelayAvailable:true,managedRelayURL:'https://sync.example.test',fingerprint:'b'.repeat(64),peers:[],conflicts:[]}});
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByRole('button',{name:'Добавить устройство',exact:true}).click();
+ await expect(page.getByText('ABCD-EFGH-JKLM')).toBeVisible();
+ await expect(page.getByText('только для поиска приглашения')).toBeVisible();
+ await page.getByRole('button',{name:'Проверить запрос',exact:true}).click();
+ await expect(page.getByText('c'.repeat(64))).toBeVisible();
+ const approve=page.getByRole('button',{name:'Подтвердить устройство',exact:true});
+ await expect(approve).toBeDisabled();
+ await page.getByLabel('Сверил отпечаток запроса на обоих ПК и разрешаю передать записи этому устройству').check();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await approve.click();
+ await expect(page.getByRole('heading',{name:'Обмен настроен',exact:true})).toBeVisible();
+ await expect(page.locator('dd').first()).toHaveText('Через сервер PasswordSaver');
+ await expect(page.getByRole('button',{name:'Запустить обмен',exact:true})).toBeDisabled();
+
+ // Recipient flow
+ await devices(page,{managedRelayAvailable:true});
+ await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await page.getByLabel('Код подключения с основного ПК').fill('ABCD-EFGH-JKLM');
+ await page.getByRole('button',{name:'Найти приглашение по коду',exact:true}).click();
+ await expect(page.getByText('b'.repeat(64))).toBeVisible();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByRole('button',{name:'Отправить запрос на подключение',exact:true}).click();
+ await expect(page.getByText('c'.repeat(64))).toBeVisible();
+ const claim=page.getByRole('button',{name:'Принять ответ и завершить подключение',exact:true});
+ await expect(claim).toBeDisabled();
+ await page.getByLabel('Сверил отпечаток владельца и мой запрос с первым ПК').check();
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await claim.click();
+ await expect(page.getByRole('heading',{name:'Обмен настроен',exact:true})).toBeVisible();
+ await expect(page.getByLabel('HTTPS-адрес реле')).toHaveCount(0);
+});
+
+test('private relay probes connection error categories without sending records and manages local vs remote relay folder',async({page})=>{
+ // Setup with local private relay & connection probe
+ await devices(page,{devices:{state:'owner',role:'owner',transportMode:'private',relayIsLocal:true,fingerprint:'b'.repeat(64),peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],conflicts:[]}});
+ await expect(page.getByText('Дополнительные настройки',{exact:true})).toBeVisible();
+ await page.getByLabel('HTTPS-адрес реле').fill('http://bad.local');
+ await page.getByRole('button',{name:'Проверить подключение',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('invalid-url');
+ await page.getByLabel('HTTPS-адрес реле').fill('https://unreachable.test:8443');
+ await page.getByRole('button',{name:'Проверить подключение',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('unreachable');
+ await page.getByLabel('HTTPS-адрес реле').fill('https://localhost:8443');
+ await page.getByLabel('Доверенный сертификат CA (PEM; пусто для системного доверия)').fill('bad-ca');
+ await page.getByRole('button',{name:'Проверить подключение',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('tls-error');
+ await page.getByLabel('Доверенный сертификат CA (PEM; пусто для системного доверия)').fill('');
+ await page.getByLabel('Токен этого устройства').fill('bad-token');
+ await page.getByRole('button',{name:'Проверить подключение',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('unauthorized');
+ await page.getByLabel('Токен этого устройства').fill('good-token');
+ await page.getByRole('button',{name:'Проверить подключение',exact:true}).click();
+ await expect(page.getByText('Записи не отправлялись')).toBeVisible();
+ expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+
+ // Local relay folder: choose -> open
+ await page.getByRole('button',{name:'Выбрать папку реле',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Открыть папку реле',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Открыть папку реле',exact:true}).click();
+ expect(await calls(page,'OpenV3RelayFolder')).toHaveLength(1);
+
+ // Remote relay shows admin explanation and no open folder button
+ await devices(page,{devices:{...ready,transportMode:'private',relayURL:'https://198.51.100.10:8443',relayIsLocal:false,lastSyncAt:1794600000,exchangeStatusText:'Готов к обмену (выключен до согласия)'}});
+ await expect(page.getByText('Файлы удалённого сервера находятся на сервере администратора.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Открыть папку реле',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Выбрать папку реле',exact:true})).toHaveCount(0);
+});
+
+test('switching transport mode confirms before rebinding and cancel preserves existing binding and queue',async({page})=>{
+ await devices(page,{managedRelayAvailable:true,devices:{...ready,role:'owner',transportMode:'private',managedRelayAvailable:true,managedRelayURL:'https://sync.example.test',queue:2,relayIsLocal:true}});
+ await page.getByLabel('Как синхронизировать устройства?').selectOption('managed');
+ await expect(page.getByRole('heading',{name:'Переключить способ синхронизации на «Через сервер PasswordSaver»?'})).toBeVisible();
+ await page.getByRole('button',{name:'Отмена',exact:true}).click();
+ expect(await calls(page,'SwitchV3TransportMode')).toHaveLength(0);
+ await expect(page.locator('dd').first()).toHaveText('Через мой сервер');
+
+ await page.getByLabel('Как синхронизировать устройства?').selectOption('managed');
+ await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
+ await page.getByRole('button',{name:'Подтвердить переключение',exact:true}).click();
+ expect((await calls(page,'SwitchV3TransportMode'))[0].args).toEqual(['Synthetic-master!42','','managed','','','']);
+ await expect(page.locator('dd').first()).toHaveText('Через сервер PasswordSaver');
+ await expect(page.getByText('synthetic-peer-token-for-second-pc')).toBeVisible();
+});

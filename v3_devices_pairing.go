@@ -88,7 +88,7 @@ func (a *App) BeginV3DeviceRequest(password, code, fingerprint string) (string, 
 		return "", err
 	}
 	defer state.wipe()
-	d := &deviceWorkspace{dir: dir, meta: a.v2Session.crypto, request: request, config: deviceConfig{Version: 1, Role: "recipient", Fingerprint: fp, Seed: state.Pending.Keys.SigningSeed, Exchange: state.Pending.Keys.ExchangePrivate}}
+	d := &deviceWorkspace{dir: dir, meta: a.v2Session.crypto, request: request, config: deviceConfig{Version: 1, Role: "recipient", TransportMode: a.vault.DeviceTransportMode, LocalRelayDir: a.vault.DeviceLocalRelayDir, Fingerprint: fp, Seed: state.Pending.Keys.SigningSeed, Exchange: state.Pending.Keys.ExchangePrivate}}
 	if retErr = d.save(); retErr != nil {
 		return "", retErr
 	}
@@ -316,12 +316,16 @@ func (a *App) ConfigureV3Relay(password, code, origin, token, caPEM string) erro
 	if err := a.deviceAuthLocked(password, code); err != nil {
 		return err
 	}
+	return a.finalizeV3RelayLocked(password, "private", origin, token, caPEM)
+}
+
+func (a *App) finalizeV3RelayLocked(password, transportMode, origin, token, caPEM string) error {
 	d := a.devices
 	if d == nil {
 		return errDeviceWorkspaceClosed
 	}
 	if d.config.Confirmed != nil {
-		return errors.New("Привязка реле уже зафиксирована. Для смены адреса используйте отключение и проверенный экспорт")
+		return errors.New("Привязка реле уже зафиксирована. Используйте переключение способа обмена ниже или отключение и проверенный экспорт")
 	}
 	if len(caPEM) > 64<<10 || len(token) > 64 || len(origin) > 2048 {
 		return ErrVaultSelectionAmbiguous
@@ -392,6 +396,13 @@ func (a *App) ConfigureV3Relay(password, code, origin, token, caPEM string) erro
 		d.store.Close()
 	}
 	d.store = store
+	if transportMode == "managed" {
+		d.config.TransportMode = "managed"
+		d.config.LocalRelayDir = ""
+	} else {
+		d.config.TransportMode = "private"
+	}
+	d.config.PendingPairingCode = ""
 	d.config.RelayURL, d.config.Token, d.config.CAPEM = normalizedOrigin, token, caPEM
 	d.config.ID = id
 	d.config.WrappedKey = wrap

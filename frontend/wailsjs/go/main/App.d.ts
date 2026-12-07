@@ -9,6 +9,8 @@ export function AddAccount(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ApplyV3ReconnectReview(arg1:string,arg2:string):Promise<main.DeviceReconnectReview>;
 
+export function ApproveManagedV3Pairing(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function BeginCancelV2Preparation():Promise<string>;
 
 export function BeginPhoneTransfer(arg1:string):Promise<main.PhoneTransferInvitation>;
@@ -22,6 +24,8 @@ export function CancelExternalV2Import(arg1:string):Promise<void>;
 export function CancelExternalV2Restore(arg1:string):Promise<void>;
 
 export function CancelLegacyStorageSelection(arg1:string):Promise<void>;
+
+export function CancelManagedV3Pairing():Promise<void>;
 
 export function CancelPhoneTransfer(arg1:string):Promise<void>;
 
@@ -45,7 +49,11 @@ export function ChangeMasterPassword(arg1:string,arg2:string,arg3:string,arg4:st
 
 export function CheckInactivity():Promise<boolean>;
 
+export function CheckManagedV3Pairing():Promise<main.ManagedPairingView>;
+
 export function CheckSelectedExternalV2Backup(arg1:string,arg2:string,arg3:string):Promise<main.ExternalImportReview>;
+
+export function ClaimManagedV3Pairing(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ConfigureV3Relay(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<void>;
 
@@ -117,6 +125,8 @@ export function LoginV2(arg1:string):Promise<boolean>;
 
 export function Logout():Promise<void>;
 
+export function LookupManagedV3Pairing(arg1:string):Promise<string>;
+
 export function OpenAndAcceptV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 
 export function OpenLegacyStorageFolder():Promise<void>;
@@ -126,6 +136,8 @@ export function OpenStorageFolder():Promise<void>;
 export function OpenV3DeviceInvitation():Promise<string>;
 
 export function OpenV3Devices(arg1:string,arg2:string):Promise<void>;
+
+export function OpenV3RelayFolder():Promise<void>;
 
 export function PauseV3Exchange(arg1:string,arg2:boolean):Promise<void>;
 
@@ -150,6 +162,8 @@ export function PrepareV2VaultRecovery(arg1:string):Promise<string>;
 export function PrepareV3Devices(arg1:string,arg2:string):Promise<main.DeviceMigrationPreview>;
 
 export function PrepareVaultRecovery(arg1:string):Promise<string>;
+
+export function ProbeV3RelayConnection(arg1:string,arg2:string,arg3:string):Promise<main.RelayProbeResult>;
 
 export function ReadV3ConflictVersion(arg1:string,arg2:string,arg3:number):Promise<main.Account>;
 
@@ -181,9 +195,19 @@ export function SelectLegacyStorageDirectory():Promise<main.LegacyStorageSelecti
 
 export function SelectV3DeviceRole(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function SelectV3RelayFolder():Promise<string>;
+
+export function SelectV3TransportMode(arg1:string):Promise<void>;
+
 export function SetIdleTimeout(arg1:number):Promise<void>;
 
 export function SetV3ExchangeEnabled(arg1:string,arg2:boolean):Promise<void>;
+
+export function StartManagedV3Pairing(arg1:string,arg2:string):Promise<main.ManagedPairingView>;
+
+export function SubmitManagedV3PairingRequest(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function SwitchV3TransportMode(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string):Promise<main.RelaySwitchResult>;
 
 export function TouchActivity():Promise<void>;
 

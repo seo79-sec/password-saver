@@ -6,22 +6,37 @@
   ConfigureV3Relay,SetV3ExchangeEnabled,RunV3Exchange,PauseV3Exchange,DisconnectV3Exchange,
   ResolveV3Conflict,RevokeV3Device,ExportV3AndReturnLocal,ExportV3LocalBackup,UpdateV3RelayAccess,
   CancelV3DeviceSetup,ReadV3ConflictVersion,ExportV3ReconnectCheckpoint,ImportV3ReconnectCheckpoint,
-  CancelV3Reconnect,ReviewV3Reconnect,ApplyV3ReconnectReview,ResumeV3Reconnect
+  CancelV3Reconnect,ReviewV3Reconnect,ApplyV3ReconnectReview,ResumeV3Reconnect,
+  SelectV3TransportMode,ProbeV3RelayConnection,SelectV3RelayFolder,OpenV3RelayFolder,SwitchV3TransportMode,
+  StartManagedV3Pairing,CheckManagedV3Pairing,ApproveManagedV3Pairing,CancelManagedV3Pairing,
+  LookupManagedV3Pairing,SubmitManagedV3PairingRequest,ClaimManagedV3Pairing
  } from '../../wailsjs/go/main/App.js';
  import {friendlyBackendError} from '../security.js';
  const dispatch=createEventDispatcher();
- let state={state:'loading',peers:[],conflicts:[]},error='',message='',busy=false,alive=true;
+ let state={state:'loading',peers:[],conflicts:[],transportMode:'private',managedRelayAvailable:false,relayIsLocal:true},error='',message='',busy=false,alive=true;
  let password='',code='',fingerprint='',relay='https://localhost:8443',token='',ca='';
+ let pairingCode='',probeResult=null,pendingTransportSwitch='',switchRelay='https://localhost:8443',switchToken='',switchCA='',switchPeerToken='';
  let inspected=null,showVariantPassword=false,pendingRole='';
  let reconnectReview=null,reconnectFlow=null,reconnectApplyChecked=false,reconnectSendChecked=false,reconnectStaleNotice='';
  let preview=null,migrationChecked=false,fingerprintChecked=false,disconnectChecked=false,revokeChecked=false,cancelChecked=false;
  const labels={'local-v2':'Локальное хранилище v2',closed:'Рабочая копия закрыта',owner:'Подключение: владелец',recipient:'Подключение: второе устройство',ready:'Обмен настроен',disconnected:'Обмен отключён','disconnect-pending':'Завершите отключение','removal-pending':'Завершите отзыв','local-v2-copy':'Локальная копия v2'};
+ const transportLabels={managed:'Через сервер PasswordSaver',private:'Через мой сервер'};
  const isEditDeleteConflict = versions => Array.isArray(versions) && versions.some(v=>v.deleted) && versions.some(v=>!v.deleted);
+ function formatTimestamp(unixSec){
+  if(!unixSec)return 'Ещё не выполнялась';
+  try{return new Date(unixSec*1000).toLocaleString('ru-RU');}catch(_){return String(unixSec);}
+ }
  function clearReconnectUI(keepReview=false){
   if(!keepReview) reconnectReview=null;
   reconnectFlow=null;
   reconnectApplyChecked=false;
   reconnectSendChecked=false;
+ }
+ function clearSwitchUI(){
+  pendingTransportSwitch='';
+  switchToken='';
+  switchCA='';
+  probeResult=null;
  }
  async function refresh(){
   const next=await GetDevicesStatus();
@@ -32,6 +47,7 @@
    if(inspected)inspected.password='';
    inspected=null;showVariantPassword=false;
    clearReconnectUI(false);
+   clearSwitchUI();
    reconnectStaleNotice='';
   }else if(generationChanged){
    if(inspected)inspected.password='';
@@ -42,6 +58,7 @@
    }
   }
   if(next.fingerprint)fingerprint=next.fingerprint;
+  if(next.managedPairing?.code && !pairingCode)pairingCode=next.managedPairing.code;
   state=next;
  }
  async function reconnectAction(fn){
@@ -87,12 +104,12 @@
  }
  async function action(fn,done='',secured=false){
   if(busy)return;busy=true;error='';message='';
-  try{const task=fn();if(secured){password='';code='';token='';}const value=await task;if(!alive)return;message=done||(typeof value==='string'?value:'');await refresh();if(alive)dispatch('change',state);}
+  try{const task=fn();if(secured){password='';code='';token='';switchToken='';}const value=await task;if(!alive)return;message=done||(typeof value==='string'?value:'');await refresh();if(alive)dispatch('change',state);}
   catch(e){if(alive){error=friendlyBackendError(e);try{await refresh();if(alive)dispatch('change',state);}catch(_){}}}
-  finally{if(secured){password='';code='';token='';}if(alive)busy=false;}
+  finally{if(secured){password='';code='';token='';switchToken='';}if(alive)busy=false;}
  }
  const securedAction=(fn,done='')=>action(fn,done,true);
- function clearSetupUI(){password='';code='';token='';fingerprint='';fingerprintChecked=false;cancelChecked=false;migrationChecked=false;}
+ function clearSetupUI(){password='';code='';token='';fingerprint='';pairingCode='';probeResult=null;fingerprintChecked=false;cancelChecked=false;migrationChecked=false;}
  async function chooseRole(role){
   clearSetupUI();
   if(role===state.role)return;
@@ -102,16 +119,58 @@
  async function confirmRole(){
   await securedAction(async()=>{await SelectV3DeviceRole(pendingRole,password,code);if(alive){pendingRole='';preview=null;clearSetupUI();}},'Роль изменена. Начните настройку заново с новым приглашением.');
  }
+ async function chooseTransport(mode){
+  probeResult=null;switchPeerToken='';
+  if(mode===effectiveMode && !pendingTransportSwitch)return;
+  if(['ready','disconnected'].includes(state.state)){
+   pendingTransportSwitch=mode;
+   switchRelay=mode==='private'?'https://localhost:8443':'';
+   switchToken='';
+   switchCA='';
+   return;
+  }
+  await action(()=>SelectV3TransportMode(mode),'Способ синхронизации обновлён.');
+ }
+ async function confirmTransportSwitch(){
+  const target=pendingTransportSwitch;
+  await securedAction(async()=>{
+   const res=await SwitchV3TransportMode(password,code,target,target==='private'?switchRelay:'',switchToken,target==='private'?switchCA:'');
+   if(alive){
+    clearSwitchUI();
+    switchPeerToken=res?.peerToken||'';
+    return `Способ синхронизации переключён на «${transportLabels[res?.transportMode]||target}». Локальные записи и очередь (${res?.queue??0}) сохранены; включите обмен и нажмите «Запустить обмен».`;
+   }
+  });
+ }
+ async function probeConnection(originVal,tokenVal,caVal){
+  probeResult=null;
+  await action(async()=>{
+   const res=await ProbeV3RelayConnection(originVal,tokenVal,caVal);
+   if(alive)probeResult=res;
+  });
+ }
+ async function selectRelayFolder(){
+  await action(async()=>{
+   const dir=await SelectV3RelayFolder();
+   return dir?'Папка частного реле сохранена: '+dir:'';
+  });
+ }
+ async function openRelayFolder(){
+  await action(()=>OpenV3RelayFolder(),'Открыта папка частного реле.');
+ }
  async function saveFile(fn,done){await action(async()=>{const path=await fn();return path?done+': '+path:'Файл подготовлен. Выберите папку, чтобы сохранить';});}
  async function createRequest(){await securedAction(async()=>{const path=await CreateAndSaveV3DeviceRequest(password,code,fingerprint);return path?'Запрос сохранён: '+path+'. Перенесите его на первый ПК и откройте в «Устройства».':'Файл подготовлен. Выберите папку, чтобы сохранить';});}
  async function issueAnswer(){await securedAction(async()=>{const path=await IssueV3DeviceAnswer(password,code,state.requestFingerprint);return path?'Ответ сохранён: '+path+'. Перенесите его на второй ПК и откройте в «Устройства».':'Файл подготовлен. Выберите папку, чтобы сохранить';});}
  async function acceptAnswer(){await securedAction(async()=>{const accepted=await OpenAndAcceptV3DeviceAnswer(password,code,state.fingerprint);return accepted?'Ответ проверен: владелец, подпись и снимок подтверждены. Следующий шаг — настроить HTTPS-реле.':'';});}
  async function pause(){error='';try{await PauseV3Exchange(state.sessionID,!state.paused);await refresh();if(alive)dispatch('change',state);}catch(e){if(alive){error=friendlyBackendError(e);try{await refresh();if(alive)dispatch('change',state);}catch(_){}}}}
  onMount(()=>action(refresh));
- onDestroy(()=>{alive=false;if(inspected)inspected.password='';inspected=null;showVariantPassword=false;clearReconnectUI(false);reconnectStaleNotice='';password='';code='';token='';fingerprint='';ca='';if(preview)CancelV3DevicesPreparation(preview.token).catch(()=>{});preview=null;});
+ onDestroy(()=>{alive=false;if(inspected)inspected.password='';inspected=null;showVariantPassword=false;clearReconnectUI(false);clearSwitchUI();switchPeerToken='';reconnectStaleNotice='';password='';code='';token='';fingerprint='';ca='';pairingCode='';if(preview)CancelV3DevicesPreparation(preview.token).catch(()=>{});preview=null;});
  async function prepare(){await securedAction(async()=>{const value=await PrepareV3Devices(password,code);if(!alive){await CancelV3DevicesPreparation(value.token);return;}preview=value;migrationChecked=false;});}
  async function confirm(){if(!preview||!migrationChecked)return;await securedAction(async()=>{await ConfirmV3Devices(preview.token,password,code);preview=null;},'Копия v3 проверена и открыта. Исходный v2 сохранён.');}
  async function cancel(){password='';code='';token='';if(preview){const id=preview.token;preview=null;await action(()=>CancelV3DevicesPreparation(id));}}
+ $: effectiveMode = state.transportMode==='managed' ? 'managed' : 'private';
+ $: showManagedOption = Boolean(state.managedRelayAvailable || state.transportMode==='managed');
+ $: isConnectedState = ['ready','disconnected','disconnect-pending','removal-pending'].includes(state.state);
  $: step1Done = Boolean(reconnectReview);
  $: step2Done = Boolean(reconnectFlow);
  $: step3Short = Boolean(reconnectFlow?.shortPath);
@@ -120,19 +179,77 @@
 <header class="page-heading"><div><h1>Устройства</h1><p>Подключение Windows и ручной обмен</p></div></header>
 <section class="panel devices-panel" aria-label="Управление устройствами">
  <div class="state-row"><h2>{labels[state.state]||'Проверка состояния'}</h2><button class="secondary-button" disabled={busy} on:click={()=>action(refresh)}>Обновить состояние</button></div>
+
+ <div class="transport-box">
+  <label>Как синхронизировать устройства?
+   <select value={pendingTransportSwitch||effectiveMode} disabled={busy||['loading','closed','local-v2-copy','disconnect-pending','removal-pending'].includes(state.state)} on:change={e=>{const mode=e.currentTarget.value;e.currentTarget.value=effectiveMode;chooseTransport(mode);}}>
+    {#if showManagedOption}<option value="managed">Через сервер PasswordSaver</option>{/if}
+    <option value="private">Через мой сервер</option>
+   </select>
+  </label>
+  <ul class="transport-notes">
+   {#if showManagedOption}<li><strong>Через сервер PasswordSaver:</strong> адрес, TLS и отдельный токен устройства настраиваются программой; сервер хранит только зашифрованные сообщения.</li>{/if}
+   <li><strong>Через мой сервер:</strong> ваше частное HTTPS-реле под контролем администратора с проверкой TLS и отдельными токенами.</li>
+  </ul>
+  {#if !showManagedOption}
+   <p class="muted">В обычной сборке сейчас доступен проверенный режим «Через мой сервер». Режим «Через сервер PasswordSaver» включается в сборках с проверенным HTTPS-адресом сервера.</p>
+  {/if}
+ </div>
+
  <label>Что сделать на этом компьютере?
   <select value={state.role||''} disabled={busy||!['local-v2','owner','recipient'].includes(state.state)} on:change={e=>{const role=e.currentTarget.value;e.currentTarget.value=state.role||'';chooseRole(role);}}>
    <option value="" disabled>Выберите действие</option><option value="owner">Передать пароли с этого ПК</option><option value="recipient">Получить пароли на этот ПК</option>
   </select>
  </label>
- {#if ['ready','disconnected','disconnect-pending','removal-pending'].includes(state.state)}<p>Для подключённого устройства используйте отключение обмена или отзыв ниже. Записи и очередь сохраняются по правилам этих действий.</p>{/if}
+
+ {#if isConnectedState}<p>Для подключённого устройства используйте отключение обмена, переключение способа синхронизации или отзыв ниже. Записи и очередь сохраняются по правилам этих действий.</p>{/if}
  <p>Рабочая копия v3 хранится отдельно от исходного v2 и используется списком паролей. После блокировки откройте её здесь снова; исходник не подставляется автоматически.</p>
  {#if error}<div class="device-error" role="alert">{error}<p>Исправьте указанную причину и повторите указанный шаг. «Обновить состояние» перечитывает SQLite без обращения к реле.</p></div>{/if}
  {#if message}<p role="status">{message}</p>{/if}
+ {#if probeResult}
+  <div class={probeResult.ok?'reconnect-box':'device-error'} role={probeResult.ok?'status':'alert'}>
+   <strong>Проверка подключения ({probeResult.category}):</strong> {probeResult.message}
+  </div>
+ {/if}
+ {#if switchPeerToken}
+  <div class="reconnect-box" role="status">
+   <p><strong>Токен для второго устройства после переключения на сервер PasswordSaver</strong> (показан один раз — передайте его на второе устройство и введите при переключении режима):</p>
+   <output class="fingerprint">{switchPeerToken}</output>
+   <button class="text-button" on:click={()=>{switchPeerToken='';}}>Скрыть токен второго устройства</button>
+  </div>
+ {/if}
  {#if !['loading','local-v2-copy'].includes(state.state)}
  <fieldset disabled={busy} class="credentials"><legend>Мастер-пароль и TOTP для следующего защищённого действия</legend><label>Мастер-пароль<input type="password" autocomplete="off" bind:value={password}/></label><label>Код TOTP, если включён<input inputmode="numeric" autocomplete="off" maxlength="6" bind:value={code}/></label></fieldset>
  {/if}
- {#if pendingRole}
+
+ {#if pendingTransportSwitch}
+  <div class="reconnect-box">
+   <h3>Переключить способ синхронизации на «{transportLabels[pendingTransportSwitch]}»?</h3>
+   <p>Перед переключением программа проверит подключение и доступ на новом сервере без отправки записей. При отмене или ошибке локальные записи, очередь и прежнее подтверждённое состояние сохранятся без изменений. Уже отправленные операции повторно не отправляются.</p>
+   {#if pendingTransportSwitch==='private'}
+    <details open><summary>Дополнительные настройки</summary>
+     <label>HTTPS-адрес нового реле<input type="url" autocomplete="off" bind:value={switchRelay}/></label>
+     <label>Токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={switchToken}/></label>
+     <label>Доверенный сертификат CA (PEM; пусто для системного доверия)<textarea rows="3" bind:value={switchCA}/></label>
+    </details>
+    <div class="button-row">
+     <button class="secondary-button" disabled={busy} on:click={()=>probeConnection(switchRelay,switchToken,switchCA)}>Проверить подключение</button>
+     <button class="primary-button" disabled={busy||!password||!switchToken} on:click={confirmTransportSwitch}>Подтвердить переключение</button>
+     <button class="secondary-button" disabled={busy} on:click={clearSwitchUI}>Отмена</button>
+    </div>
+   {:else}
+    {#if state.role==='recipient'}
+     <label>Токен второго устройства с основного ПК<input type="password" autocomplete="off" maxlength="64" bind:value={switchToken}/></label>
+    {:else}
+     <p>Основной ПК зарегистрирует пространство на сервере PasswordSaver ({state.managedRelayURL}) и автоматически получит новые токены доступа.</p>
+    {/if}
+    <div class="button-row">
+     <button class="primary-button" disabled={busy||!password||(state.role==='recipient'&&!switchToken)} on:click={confirmTransportSwitch}>Подтвердить переключение</button>
+     <button class="secondary-button" disabled={busy} on:click={clearSwitchUI}>Отмена</button>
+    </div>
+   {/if}
+  </div>
+ {:else if pendingRole}
   <h3>Сменить роль этого компьютера?</h3><p>Смена роли отменит текущую настройку. Потребуется новое приглашение и новый запрос. Исходные локальные записи сохранятся; уже выданный снимок может остаться на втором ПК.</p>
   <button class="primary-button" disabled={busy||(['owner','recipient'].includes(state.state)&&!password)} on:click={confirmRole}>Подтвердить смену роли</button>
   <button class="secondary-button" disabled={busy} on:click={()=>{pendingRole='';clearSetupUI();}}>Оставить текущую роль</button>
@@ -142,7 +259,7 @@
  {:else if state.state==='local-v2'}
   {#if state.role==='owner'}
    <h3>1. Подготовьте пароли для второго ПК</h3>
-   <p>На этом ПК уже есть пароли. Подготовьте отдельную рабочую копию v3, затем сохраните приглашение на флешку.</p>
+   <p>{effectiveMode==='managed'?'На этом ПК уже есть пароли. Подготовьте рабочую копию v3, затем нажмите «Добавить устройство», чтобы получить одноразовый код подключения.':'На этом ПК уже есть пароли. Подготовьте отдельную рабочую копию v3, затем сохраните приглашение на флешку.'}</p>
    {#if preview}
     <h3>Проверенный перенос</h3><p>Записей: {preview.count}</p><p class="fingerprint">SHA-256 исходника: {preview.sourceSHA256}</p>
     <label class="check"><input type="checkbox" bind:checked={migrationChecked}/>Проверил количество и хочу активировать отдельную копию v3</label><p>Введите пароль и TOTP повторно для активации.</p>
@@ -151,57 +268,142 @@
     <button class="primary-button" disabled={busy||!password} on:click={prepare}>Подготовить перенос в v3</button>
    {/if}
   {:else if state.role==='recipient'}
-   <h3>1. Возьмите приглашение с первого ПК</h3>
-   <p>На первом ПК, где уже есть пароли, сохраните passwordsaver-invitation.json на флешку. Откройте его здесь. Для получения нужен пустой локальный профиль.</p>
-   <button class="secondary-button" disabled={busy} on:click={()=>action(async()=>{const fp=await OpenV3DeviceInvitation();if(fp&&alive){fingerprint=fp;return 'Приглашение проверено. Введите мастер-пароль этого ПК и создайте запрос.';}})}>Открыть приглашение с другого ПК</button>
-   {#if state.fingerprint}<p>Приглашение проверено в Go. Отпечаток владельца:</p><output class="fingerprint">{state.fingerprint}</output>{/if}
-   <details><summary>Дополнительные параметры</summary><label>Отпечаток владельца (64 hex)<input autocomplete="off" maxlength="64" bind:value={fingerprint}/></label><p>Для ручного подключения сверьте отпечаток с первым ПК по доверенному каналу.</p></details>
-   <h3>2. Сохраните запрос для первого ПК</h3><p>Введите мастер-пароль этого ПК. Запрос действует 10 минут. Окно сохранения откроется сразу; выберите флешку.</p>
-   <button class="primary-button" disabled={busy||!password||fingerprint.length!==64} on:click={createRequest}>Создать и сохранить запрос</button>
+   {#if effectiveMode==='managed'}
+    <h3>1. Введите одноразовый код с первого ПК</h3>
+    <p>Код используется только чтобы найти подписанное приглашение на сервере PasswordSaver. Доверие устанавливается криптографической проверкой отпечатка владельца и подтверждением на обоих ПК.</p>
+    <label>Код подключения с основного ПК<input autocomplete="off" placeholder="XXXX-XXXX-XXXX" maxlength="20" bind:value={pairingCode}/></label>
+    <div class="button-row">
+     <button class="secondary-button" disabled={busy||!pairingCode.trim()} on:click={()=>action(async()=>{const fp=await LookupManagedV3Pairing(pairingCode);if(fp&&alive){fingerprint=fp;return 'Приглашение найдено и криптографически проверено. Сверьте отпечаток владельца и отправьте запрос.';}})}>Найти приглашение по коду</button>
+     <button class="secondary-button" disabled={busy} on:click={()=>action(async()=>{const fp=await OpenV3DeviceInvitation();if(fp&&alive){fingerprint=fp;return 'Приглашение проверено. Введите мастер-пароль этого ПК и отправьте запрос.';}})}>Открыть приглашение с другого ПК</button>
+    </div>
+    {#if state.fingerprint}<p>Приглашение проверено в Go. Сверьте отпечаток владельца с экраном основного ПК:</p><output class="fingerprint">{state.fingerprint}</output>{/if}
+    <h3>2. Отправьте подписанный запрос на основной ПК</h3>
+    <p>Введите мастер-пароль этого ПК. После отправки подтвердите запрос на основном ПК; сервер настроит TLS и выдаст отдельный токен этому устройству.</p>
+    <button class="primary-button" disabled={busy||!password||fingerprint.length!==64||!pairingCode.trim()} on:click={()=>securedAction(async()=>{await SubmitManagedV3PairingRequest(password,code,pairingCode,fingerprint);return 'Запрос отправлен. Сверьте отпечаток запроса на основном ПК и подтвердите подключение.';})}>Отправить запрос на подключение</button>
+   {:else}
+    <h3>1. Возьмите приглашение с первого ПК</h3>
+    <p>На первом ПК, где уже есть пароли, сохраните passwordsaver-invitation.json на флешку. Откройте его здесь. Для получения нужен пустой локальный профиль.</p>
+    <button class="secondary-button" disabled={busy} on:click={()=>action(async()=>{const fp=await OpenV3DeviceInvitation();if(fp&&alive){fingerprint=fp;return 'Приглашение проверено. Введите мастер-пароль этого ПК и создайте запрос.';}})}>Открыть приглашение с другого ПК</button>
+    {#if state.fingerprint}<p>Приглашение проверено в Go. Отпечаток владельца:</p><output class="fingerprint">{state.fingerprint}</output>{/if}
+    <details><summary>Дополнительные параметры</summary><label>Отпечаток владельца (64 hex)<input autocomplete="off" maxlength="64" bind:value={fingerprint}/></label><p>Для ручного подключения сверьте отпечаток с первым ПК по доверенному каналу.</p></details>
+    <h3>2. Сохраните запрос для первого ПК</h3><p>Введите мастер-пароль этого ПК. Запрос действует 10 минут. Окно сохранения откроется сразу; выберите флешку.</p>
+    <button class="primary-button" disabled={busy||!password||fingerprint.length!==64} on:click={createRequest}>Создать и сохранить запрос</button>
+   {/if}
   {:else}<p>Выберите роль этого компьютера в списке выше.</p>{/if}
  {:else if state.state==='owner'||state.state==='recipient'}
   <p>Отпечаток владельца:</p><output class="fingerprint">{state.fingerprint}</output>
   {#if state.requestFingerprint}<p>Отпечаток запроса второго ПК:</p><output class="fingerprint">{state.requestFingerprint}</output>{/if}
-  {#if state.state==='owner'}
-   {#if !state.answerPrepared && state.peers?.length!==2}
-    <h3>2. Передайте приглашение на второй ПК</h3><p>Сохраните passwordsaver-invitation.json на флешку. На втором ПК выберите «Получить пароли на этот ПК» и откройте это приглашение. В приглашении только версия и публичные данные владельца, без паролей и записей.</p>
-    <button class="secondary-button" disabled={busy} on:click={()=>saveFile(SaveV3DeviceInvitation,'Приглашение сохранено. Откройте passwordsaver-invitation.json на втором ПК')}>Сохранить приглашение для второго ПК</button>
-    <h3>3. Подтвердите запрос со второго ПК</h3><p>Возьмите с флешки passwordsaver-request.cbor, созданный на втором ПК.</p>
-    <button class="secondary-button" disabled={busy} on:click={()=>{fingerprintChecked=false;action(async()=>{const fp=await ReviewV3DeviceRequest();return fp?'Запрос проверен. Сверьте его отпечаток на обоих ПК и подтвердите передачу записей.':'';});}}>Открыть запрос со второго ПК</button>
-    <label class="check"><input type="checkbox" bind:checked={fingerprintChecked}/>Сверил отпечаток запроса на обоих ПК и разрешаю передать записи этому устройству</label>
-    <button class="primary-button" disabled={busy||!password||!fingerprintChecked||!state.requestFingerprint} on:click={issueAnswer}>Подтвердить и сохранить ответ</button>
+  {#if effectiveMode==='managed'}
+   {#if state.state==='owner'}
+    <h3>2. Подключите второе устройство через сервер PasswordSaver</h3>
+    {#if !state.managedPairing?.code}
+     <p>Нажмите «Добавить устройство», чтобы опубликовать подписанное приглашение и получить одноразовый код поиска. Мастер-пароль, TOTP и приватные ключи остаются на этом ПК.</p>
+     <button class="primary-button" disabled={busy||!password} on:click={()=>securedAction(async()=>{const slot=await StartManagedV3Pairing(password,code);if(alive&&slot?.code)pairingCode=slot.code;return 'Одноразовый код подключения создан. Введите его на втором ПК и затем нажмите «Проверить запрос».';})}>Добавить устройство</button>
+    {:else}
+     <div class="reconnect-box">
+      <p><strong>Код подключения (только для поиска приглашения):</strong></p>
+      <output class="fingerprint pairing-code">{state.managedPairing.code}</output>
+      <p class="muted">Код действует до {formatTimestamp(state.managedPairing.expiresAt)}. Доверие устанавливается криптографической проверкой подписи и вашим явным подтверждением ниже.</p>
+      <div class="button-row">
+       <button class="secondary-button" disabled={busy} on:click={()=>action(async()=>{const st=await CheckManagedV3Pairing();return st?.requestFingerprint?'Запрос со второго ПК проверен. Сверьте отпечаток запроса и подтвердите устройство.':'Запрос со второго ПК ещё не поступил. Введите код на втором ПК и нажмите «Проверить запрос» снова.';})}>Проверить запрос</button>
+       <button class="secondary-button" disabled={busy} on:click={()=>action(()=>CancelManagedV3Pairing(),'Код подключения отменён.')}>Отменить код подключения</button>
+      </div>
+     </div>
+     {#if state.requestFingerprint}
+      <h3>3. Подтвердите второе устройство</h3>
+      <label class="check"><input type="checkbox" bind:checked={fingerprintChecked}/>Сверил отпечаток запроса на обоих ПК и разрешаю передать записи этому устройству</label>
+      <button class="primary-button" disabled={busy||!password||!fingerprintChecked} on:click={()=>securedAction(()=>ApproveManagedV3Pairing(password,code,state.requestFingerprint),'Устройство подтверждено, сервер и отдельный токен настроены автоматически. Разрешите и запустите обмен отдельно.')}>Подтвердить устройство</button>
+     {/if}
+    {/if}
    {:else}
-    <h3>Ответ подготовлен для второго ПК</h3><p>Сохраните passwordsaver-answer.cbor на флешку и откройте его на втором ПК кнопкой «Открыть ответ с первого ПК». Повтор сохранения использует тот же ответ.</p>
-    <button class="secondary-button" disabled={busy||!state.answerPrepared} on:click={()=>saveFile(SaveV3DeviceAnswer,'Ответ сохранён. Откройте passwordsaver-answer.cbor на втором ПК')}>Сохранить подготовленный ответ</button>
+    <h3>3. Завершите подключение после подтверждения на основном ПК</h3>
+    <p>После того как основной ПК подтвердит ваш запрос, отметьте сверку отпечатков, введите мастер-пароль этого ПК и завершите подключение. Адрес сервера, TLS и отдельный токен настроятся автоматически.</p>
+    <label class="check"><input type="checkbox" bind:checked={fingerprintChecked}/>Сверил отпечаток владельца и мой запрос с первым ПК</label>
+    <button class="primary-button" disabled={busy||!password||!fingerprintChecked} on:click={()=>securedAction(()=>ClaimManagedV3Pairing(password,code,state.fingerprint),'Подключение завершено: ответ проверен, сервер и токен настроены автоматически. Разрешите и запустите обмен отдельно.')}>Принять ответ и завершить подключение</button>
    {/if}
-  {:else if state.peers?.length!==2}
-   <h3>3. Передайте запрос на первый ПК</h3><p>Откройте passwordsaver-request.cbor на первом ПК кнопкой «Открыть запрос со второго ПК». После подтверждения верните passwordsaver-answer.cbor сюда. Повтор сохранения использует тот же запрос и отпечаток.</p>
-   <button class="secondary-button" disabled={busy} on:click={()=>saveFile(SaveV3DeviceRequest,'Запрос сохранён. Откройте passwordsaver-request.cbor на первом ПК')}>Сохранить подготовленный запрос</button>
-   <label class="check"><input type="checkbox" bind:checked={fingerprintChecked}/>Сверил отпечаток владельца и мой запрос с первым ПК</label>
-   <button class="primary-button" disabled={busy||!password||!fingerprintChecked} on:click={acceptAnswer}>Открыть ответ с первого ПК</button>
   {:else}
-   <h3>Файловый этап завершён</h3><p>Подтверждены владелец, подпись ответа и снимок. Полученные записи станут доступны после настройки HTTPS-реле следующим шагом.</p>
-  {/if}
-  {#if state.peers?.length===2}
-   <h3>Следующий шаг: частное HTTPS-реле</h3><p>Администратор выдаёт HTTPS-адрес, отдельный токен для каждого ПК и при необходимости сертификат CA. Сохранение привязки откроет проверенный снимок локально и не запускает обмен.</p>
-   <label>HTTPS-адрес реле<input type="url" autocomplete="off" bind:value={relay}/></label><label>Токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={token}/></label><label>Доверенный сертификат CA (PEM; пусто для системного доверия)<textarea rows="3" bind:value={ca}/></label>
-   <button class="primary-button" disabled={busy||!password||!token} on:click={()=>securedAction(()=>ConfigureV3Relay(password,code,relay,token,ca),'Привязка сохранена. Записи доступны в списке паролей. Разрешите и запустите обмен отдельно.')}>Сохранить привязку реле</button>
+   {#if state.state==='owner'}
+    {#if !state.answerPrepared && state.peers?.length!==2}
+     <h3>2. Передайте приглашение на второй ПК</h3><p>Сохраните passwordsaver-invitation.json на флешку. На втором ПК выберите «Получить пароли на этот ПК» и откройте это приглашение. В приглашении только версия и публичные данные владельца, без паролей и записей.</p>
+     <button class="secondary-button" disabled={busy} on:click={()=>saveFile(SaveV3DeviceInvitation,'Приглашение сохранено. Откройте passwordsaver-invitation.json на втором ПК')}>Сохранить приглашение для второго ПК</button>
+     <h3>3. Подтвердите запрос со второго ПК</h3><p>Возьмите с флешки passwordsaver-request.cbor, созданный на втором ПК.</p>
+     <button class="secondary-button" disabled={busy} on:click={()=>{fingerprintChecked=false;action(async()=>{const fp=await ReviewV3DeviceRequest();return fp?'Запрос проверен. Сверьте его отпечаток на обоих ПК и подтвердите передачу записей.':'';});}}>Открыть запрос со второго ПК</button>
+     <label class="check"><input type="checkbox" bind:checked={fingerprintChecked}/>Сверил отпечаток запроса на обоих ПК и разрешаю передать записи этому устройству</label>
+     <button class="primary-button" disabled={busy||!password||!fingerprintChecked||!state.requestFingerprint} on:click={issueAnswer}>Подтвердить и сохранить ответ</button>
+    {:else}
+     <h3>Ответ подготовлен для второго ПК</h3><p>Сохраните passwordsaver-answer.cbor на флешку и откройте его на втором ПК кнопкой «Открыть ответ с первого ПК». Повтор сохранения использует тот же ответ.</p>
+     <button class="secondary-button" disabled={busy||!state.answerPrepared} on:click={()=>saveFile(SaveV3DeviceAnswer,'Ответ сохранён. Откройте passwordsaver-answer.cbor на втором ПК')}>Сохранить подготовленный ответ</button>
+    {/if}
+   {:else if state.peers?.length!==2}
+    <h3>3. Передайте запрос на первый ПК</h3><p>Откройте passwordsaver-request.cbor на первом ПК кнопкой «Открыть запрос со второго ПК». После подтверждения верните passwordsaver-answer.cbor сюда. Повтор сохранения использует тот же запрос и отпечаток.</p>
+    <button class="secondary-button" disabled={busy} on:click={()=>saveFile(SaveV3DeviceRequest,'Запрос сохранён. Откройте passwordsaver-request.cbor на первом ПК')}>Сохранить подготовленный запрос</button>
+    <label class="check"><input type="checkbox" bind:checked={fingerprintChecked}/>Сверил отпечаток владельца и мой запрос с первым ПК</label>
+    <button class="primary-button" disabled={busy||!password||!fingerprintChecked} on:click={acceptAnswer}>Открыть ответ с первого ПК</button>
+   {:else}
+    <h3>Файловый этап завершён</h3><p>Подтверждены владелец, подпись ответа и снимок. Полученные записи станут доступны после настройки HTTPS-реле следующим шагом.</p>
+   {/if}
+   {#if state.peers?.length===2}
+    <h3>Следующий шаг: частное HTTPS-реле</h3><p>Администратор выдаёт HTTPS-адрес, отдельный токен для каждого ПК и при необходимости сертификат CA. Сохранение привязки откроет проверенный снимок локально и не запускает обмен.</p>
+    <details open><summary>Дополнительные настройки</summary>
+     <label>HTTPS-адрес реле<input type="url" autocomplete="off" bind:value={relay}/></label>
+     <label>Токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={token}/></label>
+     <label>Доверенный сертификат CA (PEM; пусто для системного доверия)<textarea rows="3" bind:value={ca}/></label>
+    </details>
+    <div class="button-row">
+     <button class="secondary-button" disabled={busy} on:click={()=>probeConnection(relay,token,ca)}>Проверить подключение</button>
+     <button class="primary-button" disabled={busy||!password||!token} on:click={()=>securedAction(()=>ConfigureV3Relay(password,code,relay,token,ca),'Привязка сохранена. Записи доступны в списке паролей. Разрешите и запустите обмен отдельно.')}>Сохранить привязку реле</button>
+    </div>
+    {#if state.relayIsLocal}
+     <div class="button-row">
+      {#if state.localRelayDir}
+       <button class="secondary-button" disabled={busy} on:click={openRelayFolder}>Открыть папку реле</button>
+       <button class="secondary-button" disabled={busy} on:click={selectRelayFolder}>Изменить папку реле</button>
+      {:else}
+       <button class="secondary-button" disabled={busy} on:click={selectRelayFolder}>Выбрать папку реле</button>
+      {/if}
+     </div>
+    {/if}
+   {/if}
   {/if}
   <label class="check"><input type="checkbox" bind:checked={cancelChecked}/>Отменить настройку и удалить только эту неподключённую копию. Исходный v2 сохранён; уже выданный снимок может остаться у получателя.</label>
   <button class="secondary-button" disabled={busy||!password||!cancelChecked} on:click={()=>securedAction(async()=>{await CancelV3DeviceSetup(password,code);if(alive)clearSetupUI();},'Настройка отменена. Открыт исходный v2 без сетевых запросов.')}>Отменить настройку устройства</button>
- {:else if ['ready','disconnected','disconnect-pending','removal-pending'].includes(state.state)}
+ {:else if isConnectedState}
   {#if state.answerPrepared && state.peers?.length===2 && state.state==='ready'}
    <p>Если ответ ещё не перенесён на второй ПК, сохраните подготовленный passwordsaver-answer.cbor на флешку и откройте его там.</p>
    <button class="secondary-button" disabled={busy} on:click={()=>saveFile(SaveV3DeviceAnswer,'Ответ сохранён. Откройте passwordsaver-answer.cbor на втором ПК')}>Сохранить подготовленный ответ</button>
   {/if}
   <dl>
+   <dt>Способ синхронизации</dt><dd>{transportLabels[effectiveMode]||'Через мой сервер'}</dd>
+   <dt>Состояние обмена</dt><dd>{state.exchangeStatusText||labels[state.state]}</dd>
+   <dt>Последняя синхронизация</dt><dd>{formatTimestamp(state.lastSyncAt)}</dd>
    <dt>ID этого устройства</dt><dd class="fingerprint">{state.deviceID}</dd>
    <dt>Реле</dt><dd>{state.relayURL}</dd>
    <dt>Очередь отправки</dt><dd>{state.queue}</dd>
    <dt>Ожидание зависимостей</dt><dd>{state.pending}</dd>
    <dt>Курсор / поколение</dt><dd>{state.cursor} / {state.generation}</dd>
-   <dt>Последний запуск обмена</dt><dd>{state.lastRun?.summary || 'В этой сессии обмен ещё не запускался.'}</dd>
+   <dt>Последний запуск обмена</dt><dd>{state.lastRun?.summary || 'В этой сессии обмен ещё не запускался.'}{#if state.lastRun?.errorReason} <span class="error-inline">Причина: {state.lastRun.errorReason}</span>{/if}</dd>
   </dl>
+  <div class="button-row">
+   <button class="secondary-button" disabled={busy} on:click={()=>probeConnection('','','')}>Проверить подключение</button>
+   {#if effectiveMode==='private'}
+    {#if state.relayIsLocal}
+     {#if state.localRelayDir}
+      <button class="secondary-button" disabled={busy} on:click={openRelayFolder}>Открыть папку реле</button>
+      <button class="secondary-button" disabled={busy} on:click={selectRelayFolder}>Изменить папку реле</button>
+     {:else}
+      <button class="secondary-button" disabled={busy} on:click={selectRelayFolder}>Выбрать папку реле</button>
+     {/if}
+    {/if}
+    {#if ['ready','disconnected'].includes(state.state)}
+     <button class="secondary-button" disabled={busy} on:click={()=>{pendingTransportSwitch='private';switchRelay='https://localhost:8443';switchToken='';switchCA='';probeResult=null;}}>Сменить адрес реле</button>
+    {/if}
+   {/if}
+  </div>
+  {#if effectiveMode==='private' && state.relayURL && !state.relayIsLocal}
+   <p class="muted">Файлы удалённого сервера находятся на сервере администратора.</p>
+  {:else if effectiveMode==='private' && state.localRelayDir}
+   <p class="muted">Папка локального реле: <code>{state.localRelayDir}</code></p>
+  {/if}
   {#if state.state==='ready'}
    <label class="check"><input type="checkbox" checked={state.enabled} disabled={busy} on:change={e=>{const enabled=e.currentTarget.checked;action(()=>SetV3ExchangeEnabled(state.sessionID,enabled));}}/>Разрешаю обмен с этим реле в текущей разблокированной сессии</label>
    <div class="button-row">
@@ -294,7 +496,7 @@
    <button class="primary-button" disabled={busy||!password||state.conflicts?.length>0} on:click={()=>securedAction(()=>ExportV3AndReturnLocal(password,code),'Проверенный экспорт сохранён. Открыта локальная копия v2 без сетевой сессии.')}>Экспортировать v2 и продолжить локально</button>
   {/if}
   {#if ['ready','disconnected','removal-pending'].includes(state.state)}
-   <details><summary>Исправить доступ или доверие TLS для этого реле</summary><p>Адрес и журнал сохраняются. Сетевой проверки нет; потребуется новое согласие на обмен или повторная сверка.</p><label>Новый токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={token}/></label><label>Доверенный CA (PEM)<textarea rows="3" bind:value={ca}/></label><button class="secondary-button" disabled={busy||!password||!token} on:click={()=>securedAction(()=>UpdateV3RelayAccess(password,code,token,ca),'Доступ обновлён. Повторите сверку или разрешите обмен отдельно.')}>Обновить доступ к реле</button></details>
+   <details><summary>Исправить доступ или доверие TLS для этого реле</summary><p>Адрес и журнал сохраняются. Сетевой проверки нет; потребуется новое согласие на обмен или повторная сверка.</p><details open><summary>Дополнительные настройки</summary><label>Новый токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={token}/></label><label>Доверенный CA (PEM)<textarea rows="3" bind:value={ca}/></label></details><div class="button-row"><button class="secondary-button" disabled={busy} on:click={()=>probeConnection(state.relayURL,token,ca)}>Проверить подключение</button><button class="secondary-button" disabled={busy||!password||!token} on:click={()=>securedAction(()=>UpdateV3RelayAccess(password,code,token,ca),'Доступ обновлён. Повторите сверку или разрешите обмен отдельно.')}>Обновить доступ к реле</button></div></details>
   {/if}
   {#if state.conflicts?.length}
    <h3>Конфликты ({state.conflicts.length})</h3>
@@ -321,5 +523,5 @@
  {#if ['owner','ready','disconnected','disconnect-pending','removal-pending','local-v2-copy'].includes(state.state)}<button class="secondary-button" disabled={busy} on:click={()=>dispatch('records')}>Открыть список записей</button>{/if}
 </section>
 <style>
- .devices-panel{padding:24px;display:grid;gap:14px}.state-row{display:flex;justify-content:space-between;align-items:center;gap:16px}.devices-panel label{display:grid;gap:6px}.devices-panel .check{display:flex;align-items:flex-start;gap:10px}.check input{width:auto}.credentials{display:grid;grid-template-columns:2fr 1fr;gap:12px;border:1px solid var(--border);padding:16px}.devices-panel input,.devices-panel textarea,.devices-panel select{font:inherit;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:inherit}.fingerprint{font-family:monospace;overflow-wrap:anywhere;user-select:text}.device-error{padding:16px;border:1px solid #b94a48;border-radius:8px}.conflict{display:grid;gap:8px;margin:12px 0}.reconnect-steps{margin:0;padding-left:20px;display:grid;gap:6px}.reconnect-steps li.done{color:var(--accent,#2d6a4f)}.reconnect-box{padding:14px;border:1px solid var(--border);border-radius:8px;display:grid;gap:10px}.diff-list,.variant-list{margin:0;padding-left:18px;display:grid;gap:6px}dl{display:grid;grid-template-columns:1fr 2fr;gap:8px}dd{margin:0}@media(max-width:700px){.credentials{grid-template-columns:1fr}.state-row{align-items:flex-start;flex-direction:column}dl{grid-template-columns:1fr}}
+ .devices-panel{padding:24px;display:grid;gap:14px}.state-row{display:flex;justify-content:space-between;align-items:center;gap:16px}.devices-panel label{display:grid;gap:6px}.devices-panel .check{display:flex;align-items:flex-start;gap:10px}.check input{width:auto}.credentials{display:grid;grid-template-columns:2fr 1fr;gap:12px;border:1px solid var(--border);padding:16px}.devices-panel input,.devices-panel textarea,.devices-panel select{font:inherit;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:inherit}.fingerprint{font-family:monospace;overflow-wrap:anywhere;user-select:text}.pairing-code{font-size:1.3rem;font-weight:700;letter-spacing:0.08em}.device-error{padding:16px;border:1px solid #b94a48;border-radius:8px}.error-inline{color:#b94a48}.conflict{display:grid;gap:8px;margin:12px 0}.reconnect-steps{margin:0;padding-left:20px;display:grid;gap:6px}.reconnect-steps li.done{color:var(--accent,#2d6a4f)}.reconnect-box,.transport-box{padding:14px;border:1px solid var(--border);border-radius:8px;display:grid;gap:10px}.transport-notes{margin:0;padding-left:18px;display:grid;gap:4px}.diff-list,.variant-list{margin:0;padding-left:18px;display:grid;gap:6px}dl{display:grid;grid-template-columns:1fr 2fr;gap:8px}dd{margin:0}@media(max-width:700px){.credentials{grid-template-columns:1fr}.state-row{align-items:flex-start;flex-direction:column}dl{grid-template-columns:1fr}}
 </style>

@@ -65,26 +65,53 @@ type DeviceExchangeResult struct {
 	Sent         int    `json:"sent"`
 	Received     int    `json:"received"`
 	Summary      string `json:"summary"`
+	ErrorReason  string `json:"errorReason,omitempty"`
+	CompletedAt  int64  `json:"completedAt,omitempty"`
+}
+type ManagedPairingView struct {
+	Code               string `json:"code"`
+	State              string `json:"state"`
+	ExpiresAt          int64  `json:"expiresAt"`
+	RequestFingerprint string `json:"requestFingerprint,omitempty"`
+}
+type RelayProbeResult struct {
+	OK       bool   `json:"ok"`
+	Category string `json:"category"`
+	Message  string `json:"message"`
+}
+type RelaySwitchResult struct {
+	TransportMode string `json:"transportMode"`
+	RelayURL      string `json:"relayURL"`
+	Queue         int    `json:"queue"`
+	PeerToken     string `json:"peerToken,omitempty"`
 }
 type DevicesStatus struct {
-	Role               string                `json:"role"`
-	AnswerPrepared     bool                  `json:"answerPrepared"`
-	SessionID          string                `json:"sessionID"`
-	State              string                `json:"state"`
-	Fingerprint        string                `json:"fingerprint"`
-	RequestFingerprint string                `json:"requestFingerprint"`
-	DeviceID           string                `json:"deviceID"`
-	Peers              []DevicePeer          `json:"peers"`
-	Queue              int                   `json:"queue"`
-	Pending            int                   `json:"pending"`
-	Cursor             uint64                `json:"cursor"`
-	Generation         int64                 `json:"generation"`
-	Enabled            bool                  `json:"enabled"`
-	Paused             bool                  `json:"paused"`
-	Conflicts          []DeviceConflict      `json:"conflicts"`
-	CanRevoke          bool                  `json:"canRevoke"`
-	RelayURL           string                `json:"relayURL"`
-	LastRun            *DeviceExchangeResult `json:"lastRun,omitempty"`
+	Role                  string                `json:"role"`
+	TransportMode         string                `json:"transportMode"`
+	ManagedRelayAvailable bool                  `json:"managedRelayAvailable"`
+	ManagedRelayURL       string                `json:"managedRelayURL,omitempty"`
+	RelayIsLocal          bool                  `json:"relayIsLocal"`
+	LocalRelayDir         string                `json:"localRelayDir,omitempty"`
+	LastSyncAt            int64                 `json:"lastSyncAt,omitempty"`
+	ExchangeStatusText    string                `json:"exchangeStatusText,omitempty"`
+	ManagedPairing        *ManagedPairingView   `json:"managedPairing,omitempty"`
+	AnswerPrepared        bool                  `json:"answerPrepared"`
+	SessionID             string                `json:"sessionID"`
+	State                 string                `json:"state"`
+	Fingerprint           string                `json:"fingerprint"`
+	RequestFingerprint    string                `json:"requestFingerprint"`
+	DeviceID              string                `json:"deviceID"`
+	Peers                 []DevicePeer          `json:"peers"`
+	Queue                 int                   `json:"queue"`
+	Pending               int                   `json:"pending"`
+	Cursor                uint64                `json:"cursor"`
+	Generation            int64                 `json:"generation"`
+	Enabled               bool                  `json:"enabled"`
+	Paused                bool                  `json:"paused"`
+	Conflicts             []DeviceConflict      `json:"conflicts"`
+	CanRevoke             bool                  `json:"canRevoke"`
+	RelayURL              string                `json:"relayURL"`
+	LastRun               *DeviceExchangeResult `json:"lastRun,omitempty"`
 }
 
 // Every secret field stays behind the Go boundary in an authenticated container.
@@ -92,6 +119,10 @@ type deviceConfig struct {
 	Format                     string
 	Version                    int
 	Role                       string
+	TransportMode              string
+	LocalRelayDir              string
+	LastSyncAt                 int64
+	PendingPairingCode         string
 	ID                         [16]byte
 	WrappedKey                 []byte
 	Fingerprint                [32]byte
@@ -121,11 +152,13 @@ type deviceWorkspace struct {
 	answer          []byte
 	adminCancel     context.CancelFunc
 	reconnect       *deviceReconnect
+	managedPairing  *ManagedPairingView
 	lastRun         *DeviceExchangeResult
 }
 
 func (d *deviceWorkspace) close() {
 	d.lastRun = nil
+	d.managedPairing = nil
 	if d.reconnect != nil {
 		clear(d.reconnect.point.Wire)
 		d.reconnect = nil
@@ -228,7 +261,14 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 		return DevicesStatus{}, err
 	}
 	s := DevicesStatus{State: "local-v2", Peers: []DevicePeer{}, Conflicts: []DeviceConflict{}}
+	managedOrigin, _, managedOK := configuredManagedRelay()
+	s.ManagedRelayAvailable = managedOK
+	if managedOK {
+		s.ManagedRelayURL = managedOrigin
+	}
 	s.Role = a.vault.DeviceSetupRole
+	s.TransportMode = effectiveTransportMode(a.vault.DeviceTransportMode, "", managedOK)
+	s.LocalRelayDir = a.vault.DeviceLocalRelayDir
 	if len(a.vault.DeviceInvitation) > 0 {
 		inv, err := parseDeviceInvitation(a.vault.DeviceInvitation)
 		if err != nil {
@@ -247,10 +287,28 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 	s.SessionID = d.authID
 	s.State = c.Role
 	s.Role = c.Role
+	s.TransportMode = effectiveTransportMode(c.TransportMode, c.RelayURL, managedOK)
 	s.Fingerprint = hex.EncodeToString(c.Fingerprint[:])
 	s.Enabled = d.enabled
 	s.Paused = d.paused
 	s.RelayURL = c.RelayURL
+	s.LastSyncAt = c.LastSyncAt
+	if c.LocalRelayDir != "" {
+		s.LocalRelayDir = c.LocalRelayDir
+	}
+	if s.TransportMode == "private" {
+		if c.RelayURL != "" {
+			s.RelayIsLocal = isLocalRelayHost(c.RelayURL)
+		} else {
+			s.RelayIsLocal = true
+		}
+	}
+	if d.managedPairing != nil {
+		copyPairing := *d.managedPairing
+		s.ManagedPairing = &copyPairing
+	} else if c.PendingPairingCode != "" {
+		s.ManagedPairing = &ManagedPairingView{Code: c.PendingPairingCode, State: "requested"}
+	}
 	if c.Local {
 		s.State = "local-v2-copy"
 		return s, nil
@@ -287,6 +345,7 @@ func (a *App) GetDevicesStatus() (DevicesStatus, error) {
 		s.Cursor = v.State.Cursor
 		s.Pending = len(v.Pending)
 		s.DeviceID = hex.EncodeToString(c.Confirmed.Binding.DeviceID[:])
+		s.ExchangeStatusText = formatExchangeStatusText(s.State, s.Enabled, s.Paused, len(v.Pending))
 		if d.lastRun != nil {
 			copyRun := *d.lastRun
 			s.LastRun = &copyRun
@@ -418,7 +477,7 @@ func (a *App) ConfirmV3Devices(token, password, code string) error {
 	defer clear(seed)
 	defer clear(exchange)
 	defer clear(controller)
-	d := &deviceWorkspace{dir: dir, meta: a.v2Session.crypto, config: deviceConfig{Version: 1, Role: "owner", ID: p.candidate.id, WrappedKey: p.candidate.wrappedKey, Fingerprint: fp, Initial: initial, Membership: initial, Seed: seed, Exchange: exchange, Controller: controller}}
+	d := &deviceWorkspace{dir: dir, meta: a.v2Session.crypto, config: deviceConfig{Version: 1, Role: "owner", TransportMode: a.vault.DeviceTransportMode, LocalRelayDir: a.vault.DeviceLocalRelayDir, ID: p.candidate.id, WrappedKey: p.candidate.wrappedKey, Fingerprint: fp, Initial: initial, Membership: initial, Seed: seed, Exchange: exchange, Controller: controller}}
 	// Use a separately owned crypto session after authenticating the new metadata.
 	if retErr = d.save(); retErr != nil {
 		return retErr
@@ -890,7 +949,7 @@ func (a *App) RunV3Exchange(sessionID string) error {
 	err := s.RunOnce(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.devices != d || a.isLockedLocked() {
+	if a.devices != d || a.isLockedLocked() || d.session != s || !challengeMatches(d.authID, sessionID) {
 		return errors.Join(err, ErrVaultSessionClosed)
 	}
 	afterCursor, afterQueue := beforeCursor, beforeQueue
@@ -913,6 +972,7 @@ func (a *App) RunV3Exchange(sessionID string) error {
 	if afterCursor > beforeCursor {
 		received = int(afterCursor - beforeCursor)
 	}
+	nowUnix := time.Now().Unix()
 	result := &DeviceExchangeResult{
 		CursorBefore: beforeCursor,
 		CursorAfter:  afterCursor,
@@ -920,17 +980,22 @@ func (a *App) RunV3Exchange(sessionID string) error {
 		QueueAfter:   afterQueue,
 		Sent:         sent,
 		Received:     received,
+		CompletedAt:  nowUnix,
 	}
 	switch {
 	case err == nil:
 		result.Status = "ok"
 		result.Summary = fmt.Sprintf("Успешно: отправлено %d, получено до курсора %d, в очереди %d.", sent, afterCursor, afterQueue)
+		d.config.LastSyncAt = nowUnix
+		_ = d.save()
 	case errors.Is(err, syncrelay.ErrQuotaExceeded):
 		result.Status = "quota"
 		result.Summary = fmt.Sprintf("Квота реле заполнена: чтение до курсора %d, в очереди %d.", afterCursor, afterQueue)
+		result.ErrorReason = "Квота активного журнала реле заполнена (4096 конвертов / 4 МиБ)."
 	default:
 		result.Status = "error"
 		result.Summary = fmt.Sprintf("Запуск не завершён: курсор %d, в очереди %d.", afterCursor, afterQueue)
+		result.ErrorReason = classifyRelayErrorMessage(err)
 	}
 	d.lastRun = result
 	return errors.Join(err, a.refreshDeviceAccountsLocked())
