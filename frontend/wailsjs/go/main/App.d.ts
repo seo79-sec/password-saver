@@ -7,6 +7,8 @@ export function AcceptV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promis
 
 export function AddAccount(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function ApplyV3ReconnectReview(arg1:string,arg2:string):Promise<main.DeviceReconnectReview>;
+
 export function BeginCancelV2Preparation():Promise<string>;
 
 export function BeginPhoneTransfer(arg1:string):Promise<main.PhoneTransferInvitation>;
@@ -147,7 +149,11 @@ export function ResetVault(arg1:string):Promise<void>;
 
 export function ResolveV3Conflict(arg1:string,arg2:string,arg3:number):Promise<void>;
 
+export function ResumeV3Reconnect(arg1:string,arg2:string):Promise<main.DeviceReconnectReview>;
+
 export function ReviewV3DeviceRequest():Promise<string>;
+
+export function ReviewV3Reconnect(arg1:string):Promise<main.DeviceReconnectReview>;
 
 export function RevokeV3Device(arg1:string,arg2:string):Promise<void>;
 

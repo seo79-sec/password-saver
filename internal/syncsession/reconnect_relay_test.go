@@ -96,8 +96,10 @@ func TestVerifyReconnectRelayLog(t *testing.T) {
 
 	proof, err := VerifyReconnectRelayLog(ctx, store, confirmed, matching)
 	require(err)
+	_, relayHash, err := readReconnectPrefixList(ctx, matching.List, count)
+	require(err)
 	if proof != (ReconnectRelayVerification{replicaID: store.Identity(), log: matching, binding: b, generation: before.Generation,
-		cursor: count, confirmation: owner}) {
+		cursor: count, confirmation: owner, relayHash: relayHash}) {
 		t.Fatal("verification lost the identity or state it checked")
 	}
 	assertRejected(store, short, ErrReconnectRelayLog)

@@ -72,7 +72,8 @@ func (s *Store) applyReconnectSuffix(ctx context.Context, confirmed ExchangeCont
 	}
 	if sent < e.SentSequence || sent > sequence ||
 		(receipt == nil && sent != sequence) ||
-		(len(wires) == 0 && (receipt != nil || sent == e.SentSequence)) {
+		(len(wires) == 0 && receipt == nil && sent == e.SentSequence) ||
+		(len(wires) == 0 && receipt != nil && sent == sequence) {
 		return ErrExchange
 	}
 	for _, wire := range wires {

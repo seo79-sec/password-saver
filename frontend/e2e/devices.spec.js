@@ -3,6 +3,35 @@ import {installBridge,unlock} from './bridge.js';
 const ready={state:'ready',sessionID:'synthetic-desktop-session',fingerprint:'b'.repeat(64),deviceID:'1'.repeat(32),relayURL:'https://localhost:8443',queue:2,pending:0,cursor:4,generation:31,enabled:false,paused:false,peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],canRevoke:true,conflicts:[]};
 const calls=(page,name)=>page.evaluate(name=>window.mock.calls.filter(c=>c.name===name),name);
 
+for(const empty of [false,true])test(`HTTPS reconnect requires review, application and separate ${empty?'point':'queue'} consent`,async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'},emptyReconnectQueue:empty});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ expect(await calls(page,'ReviewV3Reconnect')).toHaveLength(0);
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ expect(await calls(page,'SetV3ExchangeEnabled')).toHaveLength(0);expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+ const apply=page.getByRole('button',{name:'Применить проверенную сверку',exact:true});await expect(apply).toBeDisabled();
+ await page.getByLabel('Согласен применить показанную сверку, сохранив обмен выключенным').check();await apply.click();
+ expect((await calls(page,'ApplyV3ReconnectReview'))[0].args).toEqual(['synthetic-desktop-session','review-capability']);
+ const resume=page.getByRole('button',{name:'Подготовить повторное подключение',exact:true});await expect(resume).toBeDisabled();
+ await page.getByLabel(empty?'Подтверждаю совпавшую контрольную точку для повторного подключения':'Отдельно согласен отправить показанную очередь после включения и запуска обмена').check();await resume.click();
+ expect((await calls(page,'ResumeV3Reconnect'))[0].args).toEqual(['synthetic-desktop-session','consent-capability']);
+ const run=page.getByRole('button',{name:'Выполнить обмен',exact:true});await expect(run).toBeDisabled();
+ expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+ await page.getByLabel('Разрешаю обмен с этим реле в текущей разблокированной сессии').check();await run.click();
+ expect((await calls(page,'RunV3Exchange'))[0].args).toEqual(['resumed-desktop-session']);
+});
+
+test('locking cancels display of a late HTTPS review',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'},delayReconnectReview:true});
+ await page.getByRole('button',{name:'Проверить файл контрольной точки',exact:true}).click();
+ await page.getByRole('button',{name:'Сверить с HTTPS-реле',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>typeof window.mock.resolveReconnectReview)).toBe('function');
+ await page.getByRole('button',{name:'Заблокировать',exact:true}).click();
+ await page.evaluate(()=>window.mock.resolveReconnectReview({token:'late-review',generation:31,stage:'review',cursor:9,remaining:2,records:1}));
+ await expect(page.getByRole('button',{name:'Применить проверенную сверку',exact:true})).toHaveCount(0);
+ expect(await calls(page,'ApplyV3ReconnectReview')).toHaveLength(0);expect(await calls(page,'RunV3Exchange')).toHaveLength(0);
+});
+
 test('checkpoint export requires opt-in and reports ahead snapshot without running exchange',async({page})=>{
  await devices(page,{devices:ready});
  const exportPoint=page.getByRole('button',{name:'Экспортировать подписанную контрольную точку',exact:true});

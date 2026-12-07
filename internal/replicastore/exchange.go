@@ -48,6 +48,9 @@ type ExchangeEnvelope struct {
 type ReconnectConfirmation struct {
 	Generation     int64
 	CheckpointHash [32]byte
+	// RelayHash optionally pins the ordered prefix for reviewed HTTPS reconnect.
+	// Zero retains compatibility with the earlier local-only confirmation path.
+	RelayHash [32]byte `json:",omitzero"`
 }
 
 type ExchangeState struct {

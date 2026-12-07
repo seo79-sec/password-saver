@@ -17,6 +17,12 @@ import (
 type deviceReconnect struct {
 	point  syncsession.ReconnectCheckpoint
 	cursor uint64
+	client *syncrelay.Client
+	token  string
+	stage  string
+	review *syncsession.ReconnectMergePreview
+	send   *syncsession.ReconnectSendPreview
+	proof  *syncsession.ReconnectRelayVerification
 }
 
 // DeviceReconnectPreview exposes only the result of an offline verification.
@@ -157,6 +163,10 @@ func (a *App) ImportV3ReconnectCheckpoint(sessionID string) (DeviceReconnectPrev
 		a.mu.Unlock()
 		return DeviceReconnectPreview{}, syncsession.ErrSessionChanged
 	}
+	if d.adminCancel != nil {
+		a.mu.Unlock()
+		return DeviceReconnectPreview{}, syncsession.ErrRunInProgress
+	}
 	dialogCtx := a.ctx
 	a.mu.Unlock()
 	path, err := deviceOpenFile(dialogCtx)
@@ -170,6 +180,9 @@ func (a *App) ImportV3ReconnectCheckpoint(sessionID string) (DeviceReconnectPrev
 	}
 	if !challengeMatches(d.authID, sessionID) {
 		return DeviceReconnectPreview{}, syncsession.ErrSessionChanged
+	}
+	if d.adminCancel != nil {
+		return DeviceReconnectPreview{}, syncsession.ErrRunInProgress
 	}
 	data, err := readDeviceFile(path, syncpair.MaxReconnectCheckpointSize)
 	if err != nil {

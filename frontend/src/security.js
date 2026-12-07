@@ -106,6 +106,9 @@ export function hasStorageBackup(status) {
 
 export function friendlyBackendError(error) {
   const message = String(error?.message ?? error ?? '').toLowerCase();
+  if (/relay returned http status 401/.test(message)) return 'Доступ к реле отклонён. Проверьте текущий токен и состав устройств; повторное подключение не подтверждено.';
+  if (/replica generation changed|exchange session changed|invalid replica reconnect confirmation/.test(message)) return 'Сверка устарела. Нажмите «Сверить с HTTPS-реле» снова и проверьте новый результат.';
+  if (/relay log does not match|invalid relay response|x509|tls|certificate/.test(message)) return 'Не удалось проверить HTTPS-реле или полный префикс журнала. Проверьте доступ и повторите сверку.';
   if (/checkpoint differs from the verified relay prefix|снимок содержит правки сверх проверенного курсора/.test(message)) return 'Снимок содержит правки сверх проверенного курсора. Сначала завершите штатный обмен и повторите экспорт.';
   if (/invalid reconnect checkpoint/.test(message)) return 'Контрольная точка не прошла проверку подписи или текущего состава устройств. Выберите новый файл с доверенного подключённого устройства.';
   if (/выбранная копия уже совпадает/.test(message)) return 'Эта копия уже совпадает с основным хранилищем.';

@@ -165,8 +165,9 @@ func TestPreviewAndApplyReconnectMerge(t *testing.T) {
 	prefixPoint := point(common)
 	noIncoming, err := PreviewReconnectMerge(ctx, store, confirmed, prefixPoint, prefix, uint64(len(common)))
 	require(err)
-	if err := ApplyReconnectMerge(ctx, store, confirmed, prefixPoint, prefix, noIncoming.Confirmation()); !errors.Is(err, ErrReconnectNotReady) || !reflect.DeepEqual(read(), before) {
-		t.Fatalf("apply without incoming envelopes changed the replica or returned %v", err)
+	receiptOnly := errors.New("receipt-only write")
+	if err := ApplyReconnectMerge(ctx, reconnectMergeFaultStore{Store: store, fault: receiptOnly}, confirmed, prefixPoint, prefix, noIncoming.Confirmation()); !errors.Is(err, receiptOnly) || !reflect.DeepEqual(read(), before) {
+		t.Fatalf("receipt-only merge did not reach the guarded transaction: %v", err)
 	}
 
 	reordered := slices.Clone(reviewed)

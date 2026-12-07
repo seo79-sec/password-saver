@@ -122,6 +122,28 @@ export namespace main {
 	        this.pending = source["pending"];
 	    }
 	}
+	export class DeviceReconnectReview {
+	    generation: number;
+	    token: string;
+	    stage: string;
+	    cursor: number;
+	    remaining: number;
+	    records: number;
+
+	    static createFrom(source: any = {}) {
+	        return new DeviceReconnectReview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.generation = source["generation"];
+	        this.token = source["token"];
+	        this.stage = source["stage"];
+	        this.cursor = source["cursor"];
+	        this.remaining = source["remaining"];
+	        this.records = source["records"];
+	    }
+	}
 
 	export class DevicesStatus {
 	    sessionID: string;

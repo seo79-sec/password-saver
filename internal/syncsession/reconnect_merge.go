@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"password-saver/internal/replicastore"
-	"password-saver/internal/syncrelay"
 	"password-saver/internal/syncwire"
 )
 
@@ -35,6 +34,8 @@ type ReconnectMergeConfirmation struct {
 	replicaID [16]byte
 	binding   replicastore.ExchangeBinding
 	receipt   replicastore.ReconnectMergeReceipt
+	source    reconnectSourceID
+	advances  bool
 }
 
 // Confirmation records the preview the owner has chosen to apply.
@@ -47,9 +48,19 @@ type reconnectMergeReader interface {
 	replicaIdentity
 }
 
-// PreviewReconnectMerge verifies and previews merging a relay log already associated
-// by the caller with confirmed.Binding into a disconnected replica with local sends queued.
-func PreviewReconnectMerge(ctx context.Context, store reconnectMergeReader, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log *syncrelay.Log, through uint64) (ReconnectMergePreview, error) {
+// PreviewReconnectMerge verifies and previews merging a relay source already associated
+// with confirmed.Binding into a disconnected replica with local sends queued.
+func PreviewReconnectMerge(ctx context.Context, store reconnectMergeReader, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, through uint64) (ReconnectMergePreview, error) {
+	return previewReconnectMerge(ctx, store, confirmed, remote, log, through, false)
+}
+
+// ReviewReconnect permits a bounded read for either an empty or a queued replica.
+// through must be the authenticated cursor returned by ImportReconnectCheckpoint.
+func ReviewReconnect(ctx context.Context, store reconnectMergeReader, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, through uint64) (ReconnectMergePreview, error) {
+	return previewReconnectMerge(ctx, store, confirmed, remote, log, through, true)
+}
+
+func previewReconnectMerge(ctx context.Context, store reconnectMergeReader, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, through uint64, allowEmpty bool) (ReconnectMergePreview, error) {
 	view, err := store.ReadExchange(ctx, confirmed)
 	if err != nil {
 		return ReconnectMergePreview{}, err
@@ -59,7 +70,7 @@ func PreviewReconnectMerge(ctx context.Context, store reconnectMergeReader, conf
 		return ReconnectMergePreview{}, err
 	}
 	defer clear(plan.checkpoint)
-	if !plan.hasQueued {
+	if !allowEmpty && !plan.hasQueued {
 		return ReconnectMergePreview{}, ErrReconnectNotReady
 	}
 
@@ -72,10 +83,15 @@ func PreviewReconnectMerge(ctx context.Context, store reconnectMergeReader, conf
 	receipt := replicastore.ReconnectMergeReceipt{
 		Generation: view.Generation, CheckpointHash: remote.CheckpointHash, MergeHash: plan.mergeHash, Cursor: through, RelayHash: plan.relayHash,
 	}
+	source, err := reconnectSource(log, b)
+	if err != nil {
+		return ReconnectMergePreview{}, err
+	}
 	result := ReconnectMergePreview{
 		Generation: receipt.Generation, CheckpointHash: receipt.CheckpointHash, MergeHash: receipt.MergeHash, Cursor: receipt.Cursor,
-		Unsent:       plan.unsent,
-		confirmation: ReconnectMergeConfirmation{replicaID: store.Identity(), binding: b, receipt: receipt},
+		Unsent: plan.unsent,
+		confirmation: ReconnectMergeConfirmation{replicaID: store.Identity(), binding: b, receipt: receipt, source: source,
+			advances: len(plan.incoming) > 0 || plan.sent != view.State.SentSequence || through != view.State.Cursor},
 	}
 	for _, change := range diffReconnectRecords(view.Snapshot, merged.Snapshot()) {
 		result.Records = append(result.Records, ReconnectMergeRecord{ID: change.ID, Local: change.Local, Merged: change.Remote})
@@ -90,7 +106,7 @@ type reconnectMergeStore interface {
 
 // ApplyReconnectMerge verifies the approved merge again and records its new
 // incoming envelopes and contiguous local acknowledgements without reconnecting.
-func ApplyReconnectMerge(ctx context.Context, store reconnectMergeStore, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log *syncrelay.Log, owner ReconnectMergeConfirmation) error {
+func ApplyReconnectMerge(ctx context.Context, store reconnectMergeStore, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, owner ReconnectMergeConfirmation) error {
 	receipt := owner.receipt
 	if owner.replicaID == [16]byte{} || owner.replicaID != store.Identity() || owner.binding != confirmed.Binding ||
 		receipt.Generation < 1 || receipt.CheckpointHash != remote.CheckpointHash {
@@ -111,10 +127,14 @@ func ApplyReconnectMerge(ctx context.Context, store reconnectMergeStore, confirm
 		return err
 	}
 	defer clear(plan.checkpoint)
-	if plan.mergeHash != receipt.MergeHash || plan.relayHash != receipt.RelayHash {
+	source, err := reconnectSource(log, confirmed.Binding)
+	if err != nil {
+		return err
+	}
+	if source != owner.source || plan.mergeHash != receipt.MergeHash || plan.relayHash != receipt.RelayHash {
 		return replicastore.ErrReconnectConfirmation
 	}
-	if !retry && (!plan.hasQueued || len(plan.incoming) == 0) {
+	if !retry && !plan.hasQueued {
 		return ErrReconnectNotReady
 	}
 	return store.ApplyReconnectMerge(ctx, confirmed, receipt, state.Cursor, plan.sent, plan.incoming)
@@ -130,7 +150,7 @@ type reconnectMergePlan struct {
 	hasQueued  bool
 }
 
-func prepareReconnectMerge(ctx context.Context, view replicastore.ExchangeView, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log *syncrelay.Log, through uint64) (reconnectMergePlan, error) {
+func prepareReconnectMerge(ctx context.Context, view replicastore.ExchangeView, confirmed replicastore.ExchangeContext, remote ReconnectCheckpoint, log ReconnectLog, through uint64) (reconnectMergePlan, error) {
 	state := view.State
 	if _, err := restoreReconnectCheckpoint(state, confirmed, remote); err != nil {
 		return reconnectMergePlan{}, err
@@ -145,6 +165,10 @@ func prepareReconnectMerge(ctx context.Context, view replicastore.ExchangeView, 
 	if err != nil {
 		return reconnectMergePlan{}, err
 	}
+	return replayReconnectMerge(confirmed, state, remote, plan, relay, journal)
+}
+
+func replayReconnectMerge(confirmed replicastore.ExchangeContext, state *replicastore.ExchangeState, remote ReconnectCheckpoint, plan reconnectMergePlan, relay, journal [][]byte) (reconnectMergePlan, error) {
 	b := confirmed.Binding
 	confirmed = reconnectReplayContext(confirmed, state)
 	checkpoint, err := syncwire.ReplayCheckpoint(confirmed.Checkpoint, relay, b.SpaceID, b.Epoch, confirmed.EpochKey, confirmed.Signers)
@@ -163,9 +187,10 @@ func prepareReconnectMerge(ctx context.Context, view replicastore.ExchangeView, 
 	return plan, nil
 }
 
-func collectReconnectMerge(ctx context.Context, state *replicastore.ExchangeState, log *syncrelay.Log, through uint64) (reconnectMergePlan, [][]byte, [][]byte, error) {
-	if through > replicastore.MaxExchangeEnvelopes {
-		return reconnectMergePlan{}, nil, nil, replicastore.ErrLimit
+func collectReconnectMerge(ctx context.Context, state *replicastore.ExchangeState, log ReconnectLog, through uint64) (reconnectMergePlan, [][]byte, [][]byte, error) {
+	relay, relayHash, err := readReconnectPrefix(ctx, log, state.Binding, through)
+	if err != nil {
+		return reconnectMergePlan{}, nil, nil, err
 	}
 	seen := make(map[string]struct{}, len(state.Journal))
 	queued := make(map[string]uint64)
@@ -180,45 +205,29 @@ func collectReconnectMerge(ctx context.Context, state *replicastore.ExchangeStat
 			queued[key] = saved.Sequence
 		}
 	}
-	var relay [][]byte
-	plan := reconnectMergePlan{sent: state.SentSequence, hasQueued: len(queued) != 0}
+	plan := reconnectMergePlan{sent: state.SentSequence, hasQueued: len(queued) != 0, relayHash: relayHash}
 	echoes := make(map[uint64]bool)
-	relayHash := sha256.New()
-	for after := uint64(0); after < through; {
-		page, err := readReconnectRelayPage(ctx, log.List, after, through)
-		if err != nil {
-			return reconnectMergePlan{}, nil, nil, err
+	for index, wire := range relay {
+		key := string(wire)
+		if _, known := seen[key]; !known {
+			if uint64(index+1) <= state.Cursor {
+				return reconnectMergePlan{}, nil, nil, fmt.Errorf("%w: unexpected envelope at position %d", ErrReconnectRelayLog, index+1)
+			}
+			if len(journal) == replicastore.MaxExchangeEnvelopes || len(wire) > replicastore.MaxExchangeWireBytes-journalBytes {
+				return reconnectMergePlan{}, nil, nil, replicastore.ErrLimit
+			}
+			seen[key] = struct{}{}
+			plan.incoming = append(plan.incoming, wire)
+			journal = append(journal, wire)
+			journalBytes += len(wire)
 		}
-		for _, entry := range page {
-			if len(entry.Wire) == 0 {
-				return reconnectMergePlan{}, nil, nil, ErrInvalidPage
-			}
-			key := string(entry.Wire)
-			if _, known := seen[key]; !known {
-				if entry.Cursor <= state.Cursor {
-					return reconnectMergePlan{}, nil, nil, fmt.Errorf("%w: unexpected envelope at position %d", ErrReconnectRelayLog, entry.Cursor)
-				}
-				if len(journal) == replicastore.MaxExchangeEnvelopes || len(entry.Wire) > replicastore.MaxExchangeWireBytes-journalBytes {
-					return reconnectMergePlan{}, nil, nil, replicastore.ErrLimit
-				}
-				seen[key] = struct{}{}
-				plan.incoming = append(plan.incoming, entry.Wire)
-				journal = append(journal, entry.Wire)
-				journalBytes += len(entry.Wire)
-			}
-			if sequence, ok := queued[key]; ok {
-				echoes[sequence] = true
-			}
-			digest := sha256.Sum256(entry.Wire)
-			relayHash.Write(digest[:])
-			relay = append(relay, entry.Wire)
-			after = entry.Cursor
+		if sequence, ok := queued[key]; ok {
+			echoes[sequence] = true
 		}
 	}
 	for echoes[plan.sent+1] {
 		plan.sent++
 	}
 	plan.unsent = len(queued) - len(echoes)
-	copy(plan.relayHash[:], relayHash.Sum(nil))
 	return plan, relay, journal, nil
 }
