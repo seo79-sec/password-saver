@@ -205,4 +205,11 @@ test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA 
   assert.match(friendlyBackendError('replica generation changed'), /Поколение реплики.*Сверить с HTTPS-реле/i);
   assert.match(friendlyBackendError('двухфакторная аутентификация уже включена'), /уже включена/i);
   assert.match(friendlyBackendError('сессия настройки 2FA не найдена или истекла'), /истекла/i);
+  assert.match(friendlyBackendError('pairing code not found'), /Код подключения не найден/i);
+  assert.match(friendlyBackendError('pairing code expired'), /Срок действия приглашения истёк/i);
+  assert.match(friendlyBackendError('pairing code already used'), /уже использовано/i);
+  assert.match(friendlyBackendError('pairing not approved yet'), /ещё не подтвердил/i);
+  assert.match(friendlyBackendError('space belongs to another owner'), /другим владельцем/i);
+  assert.match(friendlyBackendError('relay URL must be an HTTPS origin'), /Неверный адрес реле/i);
+  assert.match(friendlyBackendError('В выбранной папке не найдены файлы частного реле (relay.sqlite или tls.crt)'), /не найдены файлы частного реле/i);
 });
