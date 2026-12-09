@@ -51,7 +51,12 @@ func (e *Engine) EncryptWithRecoveryKey(password string, plaintext []byte) ([]by
 	return encoded, recoveryKeyPrefix + base64.RawURLEncoding.EncodeToString(key), nil
 }
 
-func (e *Engine) DecryptWithRecoveryKey(encodedKey string, serialized []byte) ([]byte, error) {
+// EncryptWithProvidedRecoveryKey seals plaintext with a fresh random DEK,
+// independent Argon2id/HKDF salts, and fresh nonces, wrapping the new DEK under
+// both masterPassword and the caller-provided PSRK1 recovery key. This allows
+// companion containers (such as v3 workspace metadata) to share a single
+// user-facing Paper Key / Shamir kit while keeping completely isolated DEKs.
+func (e *Engine) EncryptWithProvidedRecoveryKey(password string, plaintext []byte, encodedKey string) ([]byte, error) {
 	if e == nil {
 		return nil, ErrInvalidParameters
 	}
@@ -60,34 +65,65 @@ func (e *Engine) DecryptWithRecoveryKey(encodedKey string, serialized []byte) ([
 		return nil, err
 	}
 	defer wipe(key)
-	v, err := e.validateContainer(serialized)
+	return e.encrypt(password, plaintext, key)
+}
+
+func (e *Engine) DecryptWithRecoveryKey(encodedKey string, serialized []byte) ([]byte, error) {
+	session, plaintext, err := e.UnlockWithRecoveryKey(encodedKey, serialized)
 	if err != nil {
 		return nil, err
+	}
+	session.Close()
+	return plaintext, nil
+}
+
+// UnlockWithRecoveryKey opens the container via its PSRK1 recovery slot and
+// retains the container's DEK in an opaque Session (for example so a v3
+// recovery reset can unwrap and re-wrap a replica key without exposing raw DEK
+// bytes outside crypto/v2). Caller must Close the session and wipe plaintext.
+func (e *Engine) UnlockWithRecoveryKey(encodedKey string, serialized []byte) (*Session, []byte, error) {
+	if e == nil {
+		return nil, nil, ErrInvalidParameters
+	}
+	key, err := decodeRecoveryKey(encodedKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer wipe(key)
+	v, err := e.validateContainer(serialized)
+	if err != nil {
+		return nil, nil, err
 	}
 	slot := v.container.Recovery
 	if slot == nil {
-		return nil, ErrRecoveryKeyUnavailable
+		return nil, nil, ErrRecoveryKeyUnavailable
 	}
 	salt, nonce, wrapped, err := recoverySlotFields(slot, v.algorithm)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	kek, err := hkdf.Key(sha256.New, key, salt, recoveryKeyDomain, DEKSize)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer wipe(kek)
 	dek, err := openAEAD(v.algorithm, kek, nonce, wrapped, recoveryWrapAAD(v.container, slot.Version, salt, nonce))
 	if err != nil || len(dek) != DEKSize {
 		wipe(dek)
-		return nil, ErrRecoveryKeyInvalid
+		return nil, nil, ErrRecoveryKeyInvalid
 	}
-	defer wipe(dek)
 	plaintext, err := v.openPayload(dek)
 	if err != nil {
-		return nil, errors.Join(ErrRecoveryPayload, err)
+		wipe(dek)
+		return nil, nil, errors.Join(ErrRecoveryPayload, err)
 	}
-	return plaintext, nil
+	session := &Session{
+		engine:     e,
+		container:  v.container,
+		dek:        dek,
+		usedNonces: map[string]struct{}{string(v.nonce): {}},
+	}
+	return session, plaintext, nil
 }
 
 func decodeRecoveryKey(encoded string) ([]byte, error) {

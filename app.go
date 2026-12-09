@@ -40,6 +40,7 @@ type App struct {
 	pendingExternalImport      externalImportChallenge
 	pendingRecoveryKey         recoveryKeyResetChallenge
 	pendingTwoFAReset          twoFAResetChallenge
+	pendingV3Recovery          v3RecoveryResetChallenge
 	phoneTransfer              *qrtransfer.Session
 	devices                    *deviceWorkspace
 	deviceMigration            *deviceMigrationChallenge
@@ -365,10 +366,20 @@ func (a *App) updateVault(change func(*Vault)) error {
 	if a.deviceWorkspaceExistsLocked() {
 		return errDeviceWorkspaceClosed
 	}
+	return a.persistLoginVaultLocked(change, false)
+}
+
+func (a *App) persistLoginVaultLocked(change func(*Vault), allowV3 bool) error {
 	before := cloneVault(a.vault)
 	change(a.vault)
 	if a.v2Session != nil {
-		if err := a.v2Session.save(a.vault); err != nil {
+		var err error
+		if allowV3 {
+			err = a.v2Session.saveAuthMetadata(a.vault)
+		} else {
+			err = a.v2Session.save(a.vault)
+		}
+		if err != nil {
 			if errors.Is(err, errVaultCommitUncertain) || errors.Is(err, ErrVaultSessionChanged) || errors.Is(err, ErrVaultSelectionAmbiguous) || errors.Is(err, ErrVaultV2NotActive) {
 				wipeVault(before)
 				a.logoutLocked()
@@ -769,6 +780,7 @@ func (a *App) clearPendingChallengesLocked() {
 	a.clearExternalImportLocked()
 	a.clearRecoveryKeyResetLocked()
 	a.clearTwoFAResetLocked()
+	a.clearV3RecoveryResetLocked()
 	a.selectedExternalBackup = ""
 	a.backupDialogGeneration++
 	a.backupDialogOpen = false
@@ -894,12 +906,13 @@ func (a *App) Verify2FA(code string) error {
 			a.recordTOTPFailureLocked()
 			return errors.New("неверный код 2FA")
 		}
-		// Burn the single-use backup code durably before unlocking the session.
-		if err := a.updateVault(func(v *Vault) {
+		// Burn the single-use backup code durably in the login vault container
+		// before unlocking the session (works even when a v3 workspace exists on disk).
+		if err := a.persistLoginVaultLocked(func(v *Vault) {
 			if idx < len(v.TwoFABackupCodes) {
 				v.TwoFABackupCodes[idx].Used = true
 			}
-		}); err != nil {
+		}, true); err != nil {
 			return fmt.Errorf("не удалось зафиксировать использование резервного кода 2FA: %w", err)
 		}
 	}

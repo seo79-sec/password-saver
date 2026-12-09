@@ -163,3 +163,51 @@ func TestRecoveryKeySecurityTransitionsReplaceThePayloadKey(t *testing.T) {
 		}
 	}
 }
+
+func TestProvidedRecoveryKeyAndUnlockWithRecoveryKeyRewrapReplicaKey(t *testing.T) {
+	engine := testEngine(t)
+	first, key, err := engine.EncryptWithRecoveryKey(testPassword, []byte("vault-payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := engine.EncryptWithProvidedRecoveryKey(testPassword, []byte("workspace-payload"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.EncryptWithProvidedRecoveryKey(testPassword, []byte("bad"), "PSRK1-invalid"); !errors.Is(err, ErrRecoveryKeyInvalid) {
+		t.Fatalf("invalid provided key error = %v", err)
+	}
+
+	// Wrap a replica key under first container's DEK, then unwrap via UnlockWithRecoveryKey.
+	passSess, _, err := engine.Unlock(testPassword, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replicaID [16]byte
+	replicaID[0] = 7
+	var replicaKey [ReplicaKeySize]byte
+	replicaKey[0], replicaKey[31] = 0xAB, 0xCD
+	wrapped, err := passSess.WrapReplicaKey(replicaID, replicaKey)
+	passSess.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recSess, plain1, err := engine.UnlockWithRecoveryKey(key, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recSess.Close()
+	if !bytes.Equal(plain1, []byte("vault-payload")) {
+		t.Fatalf("unexpected plain1: %q", plain1)
+	}
+	gotReplicaKey, err := recSess.OpenReplicaKey(replicaID, wrapped)
+	if err != nil || gotReplicaKey != replicaKey {
+		t.Fatalf("OpenReplicaKey via UnlockWithRecoveryKey failed: err=%v match=%v", err, gotReplicaKey == replicaKey)
+	}
+
+	plain2, err := engine.DecryptWithRecoveryKey(key, second)
+	if err != nil || !bytes.Equal(plain2, []byte("workspace-payload")) {
+		t.Fatalf("second container did not open with shared recovery key: err=%v", err)
+	}
+}

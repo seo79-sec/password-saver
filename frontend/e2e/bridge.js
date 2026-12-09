@@ -323,22 +323,30 @@ export async function installBridge(page, options = {}) {
         };
       },
       GetRecoveryReadiness: async () => {
+        const v3Blocked = Boolean(state.vault.v3WorkspacePresent || (state.devices && !['local-v2', 'loading'].includes(state.devices.state)));
+        const v3Configured = Boolean(state.v3RecoveryConfigured ?? options.v3RecoveryConfigured);
         const keyConfigured = Boolean(state.recoveryKeyConfigured ?? options.recoveryKeyConfigured);
         const authConfigured = Boolean(state.vault.authRecoveryConfigured);
         const twoFA = Boolean(state.totp);
         const backupTotal = state.backupCodes ? state.backupCodes.total : (twoFA ? 8 : 0);
         const backupRemaining = state.backupCodes ? state.backupCodes.remaining : (twoFA ? 8 : 0);
         const backupPresent = Boolean(state.storage.backupPresent);
-        const score = (keyConfigured && authConfigured ? 70 : keyConfigured ? 50 : authConfigured ? 45 : 0)
-          + (twoFA ? (backupRemaining >= 2 ? 20 : backupRemaining === 1 ? 10 : 0) : 10)
-          + (backupPresent ? 10 : 0);
-        const level = (!keyConfigured && !authConfigured) ? 'low' : (twoFA && backupRemaining === 0 ? 'medium' : (score >= 80 ? 'high' : score >= 45 ? 'medium' : 'low'));
+        const score = v3Blocked
+          ? (v3Configured ? 60 : 0) + (twoFA ? (backupRemaining >= 2 ? 25 : backupRemaining === 1 ? 10 : 0) : 15) + (backupPresent ? 15 : 0)
+          : (keyConfigured && authConfigured ? 70 : keyConfigured ? 50 : authConfigured ? 45 : 0)
+            + (twoFA ? (backupRemaining >= 2 ? 20 : backupRemaining === 1 ? 10 : 0) : 10)
+            + (backupPresent ? 10 : 0);
+        const level = v3Blocked
+          ? (!v3Configured ? 'low' : (twoFA && backupRemaining === 0 ? 'medium' : (score >= 80 ? 'high' : 'medium')))
+          : ((!keyConfigured && !authConfigured) ? 'low' : (twoFA && backupRemaining === 0 ? 'medium' : (score >= 80 ? 'high' : score >= 45 ? 'medium' : 'low')));
         const recommendations = [];
-        if (!keyConfigured && !authConfigured) recommendations.push('Настройте способ восстановления мастер-пароля: бумажный ключ (Paper Key), три доли (2 из 3) или аутентификатор Windows Hello / FIDO2.');
+        if (v3Blocked && !v3Configured) recommendations.push('Настройте бумажный ключ (Paper Key + QR) или три доли (2 из 3) для рабочей копии v3, чтобы не потерять доступ к синхронизированному хранилищу при утрате мастер-пароля.');
+        if (!v3Blocked && !keyConfigured && !authConfigured) recommendations.push('Настройте способ восстановления мастер-пароля: бумажный ключ (Paper Key), три доли (2 из 3) или аутентификатор Windows Hello / FIDO2.');
         if (twoFA && backupRemaining === 0) recommendations.push('Включена 2FA, но нет действующих резервных кодов. Выпустите 8 одноразовых кодов, чтобы не потерять доступ при утрате телефона.');
         return {
           v2Active: state.vault.state === 'v2-active',
-          v3Blocked: false,
+          v3Blocked,
+          v3RecoveryConfigured: v3Configured,
           recoveryKeyConfigured: keyConfigured,
           authRecoveryConfigured: authConfigured,
           authRecoveryLabel: state.vault.authRecoveryLabel || '',
@@ -359,6 +367,43 @@ export async function installBridge(page, options = {}) {
         state.recoveryKeyConfigured = true;
         return ['PSRS1-synthetic-share-one', 'PSRS1-synthetic-share-two', 'PSRS1-synthetic-share-three'];
       },
+      CreateV3RecoveryPaperKeyKit: async () => {
+        state.v3RecoveryConfigured = true;
+        return {
+          key: 'PSRK1-synthetic-v3-paper-key',
+          keyID: 'V3P2-8K9M',
+          qrCode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          createdAt: '2026-12-09 21:00 UTC',
+          vaultFormat: 'v3 / SQLite + v2 (AES-256-GCM / Argon2id)',
+        };
+      },
+      CreateV3RecoverySharesKit: async () => {
+        state.v3RecoveryConfigured = true;
+        const qr = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+        return {
+          kitID: 'V3S4-7N2Q',
+          createdAt: '2026-12-09 21:00 UTC',
+          vaultFormat: 'v3 / SQLite + v2 (AES-256-GCM / Argon2id)',
+          shares: [
+            { index: 1, total: 3, share: 'PSRS1-v3-share-one', qrCode: qr },
+            { index: 2, total: 3, share: 'PSRS1-v3-share-two', qrCode: qr },
+            { index: 3, total: 3, share: 'PSRS1-v3-share-three', qrCode: qr },
+          ],
+        };
+      },
+      VerifyV3RecoveryKey: async () => {},
+      VerifyV3RecoveryShares: async () => {},
+      DisableV3Recovery: async () => { state.v3RecoveryConfigured = false; },
+      PrepareV3RecoveryKeyReset: async () => 'synthetic-v3-reset-token',
+      PrepareV3RecoverySharesReset: async () => 'synthetic-v3-reset-token',
+      ConfirmV3RecoveryReset: async () => { state.locked = true; state.pending = false; state.v3RecoveryConfigured = false; },
+      ConfirmV3RecoveryResetWithHint: async (_token, hintAction, hintText) => {
+        state.vault.masterPasswordHint = hintAction === 'set' ? String(hintText || '').trim() : '';
+        state.locked = true;
+        state.pending = false;
+        state.v3RecoveryConfigured = false;
+      },
+      CancelV3RecoveryReset: async () => {},
       VerifyRecoveryKeyShares: async () => {},
       PrepareRecoverySharesReset: async () => options.delayRecoveryKeyReset
         ? later('resolveRecoveryKeyReset') : 'synthetic-key-confirmation',

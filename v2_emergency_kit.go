@@ -20,6 +20,7 @@ const (
 type RecoveryReadiness struct {
 	V2Active               bool     `json:"v2Active"`
 	V3Blocked              bool     `json:"v3Blocked"`
+	V3RecoveryConfigured   bool     `json:"v3RecoveryConfigured,omitempty"`
 	RecoveryKeyConfigured  bool     `json:"recoveryKeyConfigured"`
 	AuthRecoveryConfigured bool     `json:"authRecoveryConfigured"`
 	AuthRecoveryLabel      string   `json:"authRecoveryLabel,omitempty"`
@@ -126,6 +127,9 @@ func (a *App) GetRecoveryReadiness() (RecoveryReadiness, error) {
 		if rec, exists, err := readMasterHintRecord(storage.Path); err == nil && exists && strings.TrimSpace(rec.Text) != "" {
 			readiness.MasterHintConfigured = true
 		}
+		if v3Blocked && readiness.RecoveryKeyConfigured {
+			readiness.V3RecoveryConfigured = a.inspectV3WorkspaceRecoveryConfigured(storage.Path)
+		}
 	}
 
 	authStatus := a.GetAuthRecoveryStatus()
@@ -146,7 +150,42 @@ func evaluateRecoveryReadiness(r RecoveryReadiness) (int, string, []string) {
 		return 10, "low", recs
 	}
 	if r.V3Blocked {
-		recs = append(recs, "При активной рабочей копии v3 управление ключом восстановления v2 временно недоступно. Храните актуальный экспорт копии через «Устройства».")
+		score := 0
+		if r.V3RecoveryConfigured {
+			score += 60
+		} else {
+			recs = append(recs, "Настройте бумажный ключ (Paper Key + QR) или три доли (2 из 3) для рабочей копии v3, чтобы не потерять доступ к синхронизированному хранилищу при утрате мастер-пароля.")
+		}
+		if r.TwoFAEnabled {
+			switch {
+			case r.TwoFABackupRemaining >= 2:
+				score += 25
+			case r.TwoFABackupRemaining == 1:
+				score += 10
+				recs = append(recs, "Остался только 1 резервный код 2FA.")
+			default:
+				recs = append(recs, "Включена 2FA, но нет резервных кодов 2FA.")
+			}
+		} else {
+			score += 15
+		}
+		if r.BackupPresent {
+			score += 15
+		} else {
+			recs = append(recs, "Создайте внешнюю зашифрованную резервную копию в разделе «Устройства» на случай поломки диска.")
+		}
+		level := "low"
+		switch {
+		case !r.V3RecoveryConfigured:
+			level = "low"
+		case r.TwoFAEnabled && r.TwoFABackupRemaining == 0:
+			level = "medium"
+		case score >= 80:
+			level = "high"
+		default:
+			level = "medium"
+		}
+		return score, level, recs
 	}
 
 	score := 0

@@ -32,6 +32,7 @@ type VaultPublicStatus struct {
 	MasterPasswordHint     string `json:"masterPasswordHint,omitempty"`
 	AuthRecoveryConfigured bool   `json:"authRecoveryConfigured,omitempty"`
 	AuthRecoveryLabel      string `json:"authRecoveryLabel,omitempty"`
+	V3WorkspacePresent     bool   `json:"v3WorkspacePresent,omitempty"`
 }
 
 var (
@@ -216,6 +217,7 @@ func vaultPublicStatusLocked(directory string) VaultPublicStatus {
 			MasterPasswordHint:     hint,
 			AuthRecoveryConfigured: authConfigured,
 			AuthRecoveryLabel:      authLabel,
+			V3WorkspacePresent:     deviceWorkspaceOnDisk(directory),
 		}
 	default:
 		return VaultPublicStatus{State: VaultStateAmbiguous}

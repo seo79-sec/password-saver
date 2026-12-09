@@ -15,6 +15,7 @@
   export let workspaceActive = false;
   export let format = '';
   export let canManageRecovery = false;
+  export let canManageV3Recovery = false;
   export let readinessVersion = 0;
   const dispatch = createEventDispatcher();
 
@@ -160,14 +161,21 @@
       </span>
     </div>
     <ul class="readiness-list">
-      <li>
-        <span>Бумажный ключ (Paper Key) или доли (2 из 3)</span>
-        <strong>{readiness.recoveryKeyConfigured ? 'Настроено' : 'Не настроено'}</strong>
-      </li>
-      <li>
-        <span>Аутентификатор WebAuthn PRF (Windows Hello / FIDO2)</span>
-        <strong>{readiness.authRecoveryConfigured ? (readiness.authRecoveryLabel || 'Подключён') : 'Не подключён'}</strong>
-      </li>
+      {#if readiness.v3Blocked}
+        <li>
+          <span>Ключ восстановления рабочей копии v3 (Paper Key / доли 2 из 3)</span>
+          <strong>{readiness.v3RecoveryConfigured ? 'Настроено' : 'Не настроено'}</strong>
+        </li>
+      {:else}
+        <li>
+          <span>Бумажный ключ (Paper Key) или доли (2 из 3)</span>
+          <strong>{readiness.recoveryKeyConfigured ? 'Настроено' : 'Не настроено'}</strong>
+        </li>
+        <li>
+          <span>Аутентификатор WebAuthn PRF (Windows Hello / FIDO2)</span>
+          <strong>{readiness.authRecoveryConfigured ? (readiness.authRecoveryLabel || 'Подключён') : 'Не подключён'}</strong>
+        </li>
+      {/if}
       <li>
         <span>Резервные коды 2FA</span>
         <strong>
@@ -201,6 +209,15 @@
         <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'auth-register')}>Аутентификатор PRF</button>
         {#if readiness.recoveryKeyConfigured}
           <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'verify')}>Проверить ключ/доли</button>
+        {/if}
+      </div>
+    {:else if canManageV3Recovery && readiness.v2Active && readiness.v3Blocked}
+      <div class="button-row">
+        <button class="primary-button" on:click={() => dispatch('recoveryAction', 'paper-key')}>Бумажный ключ v3 (Paper Key + QR)</button>
+        <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'shares-kit')}>Три доли v3 с QR</button>
+        {#if readiness.v3RecoveryConfigured}
+          <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'verify')}>Проверить ключ/доли v3</button>
+          <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'disable')}>Отключить ключ v3</button>
         {/if}
       </div>
     {/if}

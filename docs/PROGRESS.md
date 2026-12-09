@@ -1,3 +1,23 @@
+## 3.0 — безопасное восстановление мастер-пароля для активной рабочей копии v3 (PR #92, `pr92-v3-workspace-recovery`), 2026-12-09
+
+Ветка `pr92-v3-workspace-recovery` (PR #92, от актуального `origin/main` `b0a595a` после PR #91) снимает главный пробел многоустройственной синхронизации — невозможность восстановить забытый мастер-пароль при активной рабочей копии v3 — без изменения формата контейнера v2 и без нарушения изоляции `errDeviceRekey` для локальных v2-методов:
+
+- **Криптографические помощники (`crypto/v2/recovery_key.go`, `recovery_key_test.go`):**
+  - Добавлены `EncryptWithProvidedRecoveryKey` (запечатывание сопутствующих контейнеров тем же пользовательским 256-битным `PSRK1` с независимыми DEK, Argon2id/HKDF-солями и AEAD-nonce) и `UnlockWithRecoveryKey` (открытие контейнера по `PSRK1` в непрозрачную `Session`, позволяющую развернуть и переобернуть `WrappedKey` SQLite-реплики без утечки сырого DEK за пределы `crypto/v2`).
+- **Атомарное восстановление рабочей копии v3 (`v3_recovery.go`, `v3_recovery_test.go`, `app.go`, `v2_session.go`, `v2_wails.go`, `v2_emergency_kit.go`):**
+  - Выпуск и управление v3-ключом при разблокированной сессии: `CreateV3RecoveryPaperKeyKit`, `CreateV3RecoverySharesKit`, `VerifyV3RecoveryKey`, `VerifyV3RecoveryShares`, `DisableV3Recovery` — атомарно перевыпускают DEK `vault.v2.enc`, переобёртывают `WrappedKey` SQLite-реплики под новый DEK и привязывают тот же `PSRK1` к `v3-workspace/workspace.v2.enc` (и `local.v2.enc`, если локальная копия активна), с откатом при ошибке записи и обновлением живых сессий в памяти.
+  - Сброс забытого мастер-пароля на экране входа: `PrepareV3RecoveryKeyReset`, `PrepareV3RecoverySharesReset`, `ConfirmV3RecoveryReset`, `ConfirmV3RecoveryResetWithHint`, `CancelV3RecoveryReset` — проверяют ключ/доли на обоих контейнерах, проверяют TOTP или резервный код 2FA (со сжиганием кода), предварительно проверяют открытие SQLite-реплики `replica.sqlite` / `exchange.sqlite` по развёрнутому ключу и атомарно переводят все файлы на новый мастер-пароль, сохраняя все записи и состояние обмена.
+  - Исправлено сжигание одноразовых резервных кодов 2FA при входе (`Verify2FA` → `saveAuthMetadata`) в профилях с активной рабочей копией v3.
+  - В `VaultPublicStatus` добавлен несекретный флаг `v3WorkspacePresent`, в `RecoveryReadiness` — `v3RecoveryConfigured` с честным расчётом готовности для v3.
+- **UI и биндинги (`SecurityView.svelte`, `RecoveryKeyDialog.svelte`, `App.svelte`, `security.js`, Wails-биндинги):**
+  - В карточке «Надёжность восстановления» для активной v3-копии отображается статус ключа восстановления v3 и прямые кнопки выпуска Paper Key v3 + QR, трёх долей v3 с QR, проверки и отключения.
+  - На экране входа диалог «Восстановление по ключу» автоматически определяет v3-копию (`v3WorkspacePresent`) и проводит сброс через v3-эндпоинты.
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 ./crypto/v2` — PASS; `go test -race -count=1 . -run 'TestV3Recovery|TestRecoveryReadiness|TestCreatePaperKeyKit|TestTwoFA|TestAuthRecovery|TestRecovery'` — PASS (включая полный цикл v3 SQLite + 2FA backup code + сброс пароля + переоткрытие `OpenV3Devices` в `v3_recovery_test.go`); полный `go test -count=1 ./...` — PASS (все 14 пакетов).
+- Frontend и E2E: `npm --prefix frontend test` — **26/26 PASS**; `npm --prefix frontend run build` — OK; Playwright E2E — **110/110 PASS** (включая новый `frontend/e2e/v3-recovery.spec.js` и полную регрессию).
+
 ## 3.0 — карточка «Надёжность восстановления» и экстренный лист с QR / Paper Key (PR #91, `pr91-recovery-readiness-emergency-kit`), 2026-12-09
 
 Ветка `pr91-recovery-readiness-emergency-kit` (PR #91, от актуального `origin/main` `c844e14` после PR #89 и PR #90) добавляет честную диагностику готовности к восстановлению и печатные QR-листы (Paper Key и 3 карточки долей Шамира) без изменения формата контейнера v2 и без сохранения открытых ключей на диск:

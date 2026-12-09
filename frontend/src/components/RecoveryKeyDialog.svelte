@@ -7,11 +7,14 @@
     ConfirmRecoveryKeyReset, ConfirmRecoveryKeyResetWithHint, CancelRecoveryKeyReset, IsLocked, GenerateMasterPasswordHint,
     GetAuthRecoveryStatus, RegisterAuthRecovery, DisableAuthRecovery, PrepareAuthRecoveryReset,
     PrepareTwoFAResetByKey, PrepareTwoFAResetByShares, PrepareTwoFAResetByAuth, ConfirmTwoFAReset, CancelTwoFAReset,
+    CreateV3RecoveryPaperKeyKit, CreateV3RecoverySharesKit, VerifyV3RecoveryKey, VerifyV3RecoveryShares, DisableV3Recovery,
+    PrepareV3RecoveryKeyReset, PrepareV3RecoverySharesReset, ConfirmV3RecoveryReset, ConfirmV3RecoveryResetWithHint, CancelV3RecoveryReset,
     TouchActivity,
   } from '../../wailsjs/go/main/App.js';
 
   export let recover = false;
   export let resetTwoFA = false;
+  export let v3Workspace = false;
   export let totpEnabled = false;
   export let hasExistingHint = false;
   export let initialAction = 'create';
@@ -25,7 +28,7 @@
     { id: 'books', label: 'Книги, музыка и образы' },
     { id: 'memory', label: 'Личная ассоциация' },
   ];
-  let action = initialAction || 'create';
+  let action = v3Workspace && (!initialAction || initialAction === 'create') ? 'paper-key' : (initialAction || 'create');
   let password = '';
   let confirmation = '';
   let code = '';
@@ -112,6 +115,8 @@
     if (!value) return;
     if (resetTwoFA) {
       CancelTwoFAReset(value).catch(() => {});
+    } else if (recover && v3Workspace) {
+      CancelV3RecoveryReset(value).catch(() => {});
     } else {
       CancelRecoveryKeyReset(value).catch(() => {});
     }
@@ -170,11 +175,22 @@
             ? PrepareTwoFAResetByShares(password, firstShare, secondShare)
             : PrepareTwoFAResetByKey(password, key.trim()))
         : recover
-          ? (inputMode === 'authenticator'
-            ? PrepareAuthRecoveryReset(code, password, confirmation, fromBackup)
-            : inputMode === 'shares'
-              ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
-              : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
+          ? (v3Workspace
+            ? (inputMode === 'shares'
+              ? PrepareV3RecoverySharesReset(firstShare, secondShare, code, password, confirmation)
+              : PrepareV3RecoveryKeyReset(key.trim(), code, password, confirmation))
+            : inputMode === 'authenticator'
+              ? PrepareAuthRecoveryReset(code, password, confirmation, fromBackup)
+              : inputMode === 'shares'
+                ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
+                : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
+          : v3Workspace
+            ? (action === 'paper-key' ? CreateV3RecoveryPaperKeyKit(password, code)
+              : action === 'shares-kit' ? CreateV3RecoverySharesKit(password, code)
+              : action === 'verify' ? (inputMode === 'shares'
+                ? VerifyV3RecoveryShares(password, code, firstShare, secondShare)
+                : VerifyV3RecoveryKey(password, code, key.trim()))
+              : DisableV3Recovery(password, code))
           : action === 'create' ? CreateRecoveryKeyShares(password, code)
           : action === 'paper-key' ? CreatePaperKeyKit(password, code)
           : action === 'shares-kit' ? CreateRecoverySharesKit(password, code)
@@ -260,7 +276,13 @@
     error = '';
     const confirmationToken = token;
     try {
-      if ((resetHintAction === 'set' || hasExistingHint) && typeof ConfirmRecoveryKeyResetWithHint === 'function') {
+      if (v3Workspace) {
+        if ((resetHintAction === 'set' || hasExistingHint) && typeof ConfirmV3RecoveryResetWithHint === 'function') {
+          await ConfirmV3RecoveryResetWithHint(confirmationToken, resetHintAction, resetHintAction === 'set' ? trimmedHint : '');
+        } else {
+          await ConfirmV3RecoveryReset(confirmationToken);
+        }
+      } else if ((resetHintAction === 'set' || hasExistingHint) && typeof ConfirmRecoveryKeyResetWithHint === 'function') {
         await ConfirmRecoveryKeyResetWithHint(confirmationToken, resetHintAction, resetHintAction === 'set' ? trimmedHint : '');
       } else {
         await ConfirmRecoveryKeyReset(confirmationToken);
@@ -383,20 +405,31 @@
       {#if resetTwoFA}
         <p>Чтобы сбросить потерянный TOTP без снижения уровня защиты, подтвердите <strong>оба фактора</strong>: текущий мастер-пароль и заранее настроенный способ восстановления (две доли, ключ или аутентификатор).</p>
       {:else if recover}
-        <p>Выберите сохранённый ключ, две разные доли одного комплекта или заранее подключённый аутентификатор. Без заранее сохранённых данных восстановить доступ невозможно.</p>
-        <label class="backup-choice">
-          <input type="checkbox" bind:checked={fromBackup} disabled={busy} />Использовать .bak, если основной файл отсутствует или повреждён
-        </label>
+        {#if v3Workspace}
+          <p>Обнаружена рабочая копия v3 (синхронизация устройств). Сброс обновит мастер-пароль для хранилища и рабочей копии v3 с сохранением записей и состояния обмена.</p>
+        {:else}
+          <p>Выберите сохранённый ключ, две разные доли одного комплекта или заранее подключённый аутентификатор. Без заранее сохранённых данных восстановить доступ невозможно.</p>
+          <label class="backup-choice">
+            <input type="checkbox" bind:checked={fromBackup} disabled={busy} />Использовать .bak, если основной файл отсутствует или повреждён
+          </label>
+        {/if}
       {:else}
         <label>Действие
           <select value={action} on:change={chooseAction} disabled={busy}>
-            <option value="create">Выпустить или заменить три доли (2 из 3)</option>
-            <option value="paper-key">Выпустить бумажный ключ (Paper Key + QR)</option>
-            <option value="shares-kit">Выпустить три доли (2 из 3) с QR-кодами для печати</option>
-            <option value="verify">Проверить сохранённый ключ</option>
-            <option value="disable">Отключить восстановление по ключу</option>
-            <option value="auth-register">Подключить или заменить аутентификатор (Windows Hello / FIDO2)</option>
-            <option value="auth-disable">Отключить восстановление с аутентификатором</option>
+            {#if v3Workspace}
+              <option value="paper-key">Выпустить бумажный ключ v3 (Paper Key + QR)</option>
+              <option value="shares-kit">Выпустить три доли v3 (2 из 3) с QR-кодами для печати</option>
+              <option value="verify">Проверить сохранённый ключ v3</option>
+              <option value="disable">Отключить восстановление по ключу v3</option>
+            {:else}
+              <option value="create">Выпустить или заменить три доли (2 из 3)</option>
+              <option value="paper-key">Выпустить бумажный ключ (Paper Key + QR)</option>
+              <option value="shares-kit">Выпустить три доли (2 из 3) с QR-кодами для печати</option>
+              <option value="verify">Проверить сохранённый ключ</option>
+              <option value="disable">Отключить восстановление по ключу</option>
+              <option value="auth-register">Подключить или заменить аутентификатор (Windows Hello / FIDO2)</option>
+              <option value="auth-disable">Отключить восстановление с аутентификатором</option>
+            {/if}
           </select>
         </label>
         {#if action === 'auth-register' || action === 'auth-disable'}
@@ -430,7 +463,7 @@
           <select bind:value={inputMode} on:change={() => { unsetCredentials(); error = message = ''; }} disabled={busy}>
             <option value="shares">Восстановить по двум долям</option>
             <option value="key">Одиночный ключ (прежний режим)</option>
-            {#if lockedFlow}
+            {#if lockedFlow && !v3Workspace}
               <option value="authenticator">Восстановить через аутентификатор (Windows Hello / FIDO2)</option>
             {/if}
           </select>

@@ -556,6 +556,7 @@ func (a *App) requireTwoFAResetBaseLocked() error {
 	if a.cm != nil || a.v2Session != nil || a.vault != nil || a.twoFAVerified ||
 		a.pendingRecover.cm != nil || a.pendingV2Recover.session != nil || a.pendingExternalRestore.token != "" ||
 		a.pendingRecoveryKey.token != "" ||
+		a.pendingV3Recovery.token != "" ||
 		a.backupDialogOpen || a.selectedExternalBackup != "" || a.storageSelectionDialogOpen ||
 		a.selectedLegacyStorage.token != "" || a.pendingStorageMigration.token != "" {
 		return errTwoFAResetLockedOnly

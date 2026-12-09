@@ -50,6 +50,8 @@ export function CancelV3LANInvitation(arg1:string):Promise<void>;
 
 export function CancelV3Reconnect(arg1:string):Promise<void>;
 
+export function CancelV3RecoveryReset(arg1:string):Promise<void>;
+
 export function CancelVaultRecovery(arg1:string):Promise<void>;
 
 export function CancelVaultReset(arg1:string):Promise<void>;
@@ -100,6 +102,10 @@ export function ConfirmV2VaultRecovery(arg1:string):Promise<boolean>;
 
 export function ConfirmV3Devices(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function ConfirmV3RecoveryReset(arg1:string):Promise<void>;
+
+export function ConfirmV3RecoveryResetWithHint(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function ConfirmVaultRecovery(arg1:string):Promise<boolean>;
 
 export function CreateAndSaveV3DeviceRequest(arg1:string,arg2:string,arg3:string):Promise<string>;
@@ -118,6 +124,10 @@ export function CreateV2VaultWithHint(arg1:string,arg2:string,arg3:string):Promi
 
 export function CreateV3LANInvitation(arg1:string,arg2:string,arg3:string):Promise<main.LANInvitationView>;
 
+export function CreateV3RecoveryPaperKeyKit(arg1:string,arg2:string):Promise<main.PaperKeyKit>;
+
+export function CreateV3RecoverySharesKit(arg1:string,arg2:string):Promise<main.RecoverySharesKit>;
+
 export function DeleteAccount(arg1:string):Promise<void>;
 
 export function DeleteMasterPasswordHint(arg1:string,arg2:string):Promise<void>;
@@ -129,6 +139,8 @@ export function DiagnoseV3LAN():Promise<main.LANDiagnosticResult>;
 export function DisableAuthRecovery(arg1:string,arg2:string):Promise<void>;
 
 export function DisableRecoveryKey(arg1:string,arg2:string):Promise<void>;
+
+export function DisableV3Recovery(arg1:string,arg2:string):Promise<void>;
 
 export function DisableWindowsHello():Promise<void>;
 
@@ -236,6 +248,10 @@ export function PrepareV2VaultRecovery(arg1:string):Promise<string>;
 
 export function PrepareV3Devices(arg1:string,arg2:string):Promise<main.DeviceMigrationPreview>;
 
+export function PrepareV3RecoveryKeyReset(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function PrepareV3RecoverySharesReset(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
+
 export function PrepareVaultRecovery(arg1:string):Promise<string>;
 
 export function ProbeV3RelayConnection(arg1:string,arg2:string,arg3:string):Promise<main.RelayProbeResult>;
@@ -309,5 +325,9 @@ export function Verify2FA(arg1:string):Promise<void>;
 export function VerifyRecoveryKey(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function VerifyRecoveryKeyShares(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function VerifyV3RecoveryKey(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function VerifyV3RecoveryShares(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function VerifyWindowsHello(arg1:string):Promise<void>;
