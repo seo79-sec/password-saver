@@ -72,17 +72,13 @@ try {
     Invoke-Uninstall 1
     Assert-Installed $version
     Write-Output 'Removal refused while PasswordSaver was open.'
-    $process.Refresh()
-    if ($process.MainWindowHandle) {
-        if (!$process.CloseMainWindow() -or !$process.WaitForExit(10000)) { throw 'Application did not close normally' }
-    } else {
-        # A noninteractive runner can hold the installed EXE open without
-        # exposing a visible main window to CloseMainWindow.
+} finally {
+    # This hidden process only holds the installed image open. The actual
+    # window close path is exercised on an interactive Windows desktop.
+    if (!$process.HasExited) {
         Stop-Process -Id $process.Id -Force
         if (!$process.WaitForExit(10000)) { throw 'The test process did not exit' }
     }
-} finally {
-    if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
 }
 
 $vaultDir = Join-Path $temp 'PasswordSaver/vaults/default'
