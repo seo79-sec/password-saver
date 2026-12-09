@@ -1,14 +1,28 @@
 <script>
   import { createEventDispatcher, onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
-  import { accountLabel, displayDomain } from '../ui.js';
+  import ServiceAvatar from './ServiceAvatar.svelte';
+  import { accountLabel, displayDomain, estimatePasswordStrength } from '../ui.js';
   import { GetAccountTOTPCode } from '../../wailsjs/go/main/App.js';
 
   export let account;
   export let visible = false;
+  export let selected = false;
+  export let health = null;
   const dispatch = createEventDispatcher();
   $: label = accountLabel(account);
   $: domain = displayDomain(account.url);
+  $: strength = health?.strength || estimatePasswordStrength(account.password);
+  $: strengthHint = [
+    `Стойкость: ${strength.label} (~${strength.bits} бит)`,
+    health?.reused ? `повторяется (${health.reusedCount})` : '',
+    health?.old ? 'старше 180 дней' : '',
+  ].filter(Boolean).join(' · ');
+
+  function handleRowClick(event) {
+    if (event.target.closest('button, a, summary, details, input')) return;
+    dispatch('select', account.id);
+  }
 
   let totpOpen = false;
   let totpCode = '';
@@ -65,15 +79,15 @@
 
   function action(event, name, value) { event.currentTarget.closest('details').open = false; dispatch(name, value); }
 </script>
-<tr>
+<tr class:selected on:click={handleRowClick}>
   <td>
     <div class="service-cell">
-      <span class="service-icon" class:github={label.title.toLowerCase() === 'github'}>
-        <Icon name={label.title.toLowerCase() === 'github' ? 'github' : 'globe'} size={27}/>
-      </span>
+      <ServiceAvatar {account} size="md"/>
       <div>
         <div class="title-line">
-          <strong>{label.title}</strong>
+          <button type="button" class="title-select-btn" aria-pressed={selected} on:click={() => dispatch('select', account.id)}>
+            <strong>{label.title}</strong>
+          </button>
           <button
             type="button"
             class="star-button"
@@ -94,6 +108,7 @@
   <td><button class="login-copy" on:click={() => dispatch('copy', account.login)} title="Скопировать логин"><span>{account.login}</span></button></td>
   <td>
     <div class="password-cell">
+      <span class="strength-dot tone-{strength.tone}" class:flagged={health?.reused || health?.old} title={strengthHint} aria-hidden="true"></span>
       <span class:exposed={visible} class="password-value">{visible ? account.password : '•••••••••••'}</span>
       <button class="icon-button" aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'} aria-pressed={visible} on:click={() => dispatch('toggle', account.id)}><Icon name={visible ? 'eyeOff' : 'eye'} size={19}/></button>
       <button class="icon-button" aria-label="Скопировать пароль" on:click={() => dispatch('copy', account.password)}><Icon name="copy" size={19}/></button>
@@ -112,11 +127,22 @@
 </tr>
 
 <style>
+  tr { cursor: pointer; transition: background .15s ease; }
+  tr:hover { background: var(--surface-soft); }
+  tr.selected { background: var(--active); }
   .title-line { display: inline-flex; align-items: center; gap: 6px; }
+  .title-select-btn { background: transparent; border: none; padding: 0; margin: 0; text-align: left; color: inherit; cursor: pointer; }
+  .title-select-btn:hover strong { color: var(--blue); }
   .star-button { background: transparent; border: none; padding: 2px; cursor: pointer; color: var(--muted); opacity: 0.55; display: inline-flex; align-items: center; }
   .star-button:hover, .star-button.favorited { opacity: 1; color: #d97706; }
   .meta-dot { color: var(--muted); display: inline-flex; align-items: center; }
   .inline-url-btn { background: transparent; border: none; padding: 0; color: inherit; cursor: pointer; font: inherit; text-decoration: underline dotted; }
+  .strength-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-right: 4px; }
+  .strength-dot.tone-weak { background: var(--danger); }
+  .strength-dot.tone-fair { background: var(--warning); }
+  .strength-dot.tone-good { background: var(--blue); }
+  .strength-dot.tone-strong { background: var(--success); }
+  .strength-dot.flagged { box-shadow: 0 0 0 2px var(--warning-bg), 0 0 0 3px var(--warning); }
   .totp-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: inherit; cursor: pointer; font-size: 0.84rem; }
   .totp-pill code { font-family: monospace; font-weight: 600; letter-spacing: 0.5px; }
   .totp-pill span { color: var(--muted); font-size: 0.78rem; }

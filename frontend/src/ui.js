@@ -58,6 +58,94 @@ export function displayDomain(raw) {
     return '';
   }
 }
+const AVATAR_TONES = ['blue', 'indigo', 'violet', 'emerald', 'teal', 'amber', 'rose', 'slate'];
+function stableHash(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+function extractInitials(title, domain) {
+  const cleanTitle = String(title || '').trim();
+  const words = cleanTitle.split(/[\s._\-/]+/).filter(Boolean);
+  if (words.length >= 2) {
+    const first = [...words[0]][0] || '';
+    const second = [...words[1]][0] || '';
+    return (first + second).toLocaleUpperCase();
+  }
+  if (words.length === 1) {
+    const chars = [...words[0]];
+    return chars.slice(0, 2).join('').toLocaleUpperCase();
+  }
+  if (domain) {
+    const hostPart = domain.split('.')[0] || domain;
+    return [...hostPart].slice(0, 2).join('').toLocaleUpperCase();
+  }
+  return 'PS';
+}
+export function serviceAvatar(account) {
+  const { title, category } = accountLabel(account || {});
+  const domain = displayDomain(account?.url);
+  const signature = `${domain} ${title}`.toLocaleLowerCase();
+  if (signature.includes('github')) {
+    return { kind: 'icon', icon: 'github', text: 'GH', tone: 'slate', domain };
+  }
+  const text = extractInitials(title, domain);
+  let tone = '';
+  if (category === 'Финансы' || /(bank|банк|сбер|тиньк|т-банк|альфа|втб|vtb|paypal|stripe)/i.test(signature)) {
+    tone = 'emerald';
+  } else if (/(proton|mail|почт|gmail|outlook|yandex|яндекс)/i.test(signature)) {
+    tone = 'indigo';
+  } else if (category === 'Соцсети' || /(telegram|discord|vk\.com|twitter|reddit)/i.test(signature)) {
+    tone = 'blue';
+  } else if (category === 'Игры' || /(steam|epic|xbox|playstation|battlenet)/i.test(signature)) {
+    tone = 'violet';
+  } else {
+    const seed = domain || title.toLocaleLowerCase() || category;
+    tone = AVATAR_TONES[stableHash(seed) % AVATAR_TONES.length];
+  }
+  return { kind: 'monogram', icon: '', text, tone, domain };
+}
+export function accountHealthFlags(account, allAccounts = [], now = Date.now()) {
+  const password = String(account?.password || '');
+  const list = Array.isArray(allAccounts) && allAccounts.length ? allAccounts : (account ? [account] : []);
+  let reusedCount = 0;
+  if (password) {
+    for (const item of list) {
+      if (item?.password === password) reusedCount += 1;
+    }
+  }
+  return {
+    strength: estimatePasswordStrength(password),
+    weak: isWeak(password),
+    reusedCount,
+    reused: reusedCount > 1,
+    old: isOld(account?.updatedAt, now),
+  };
+}
+export function vaultHealthScore({ total = 0, weak = 0, reused = 0, old = 0, totpEnabled = false } = {}) {
+  if (!total || total <= 0) return null;
+  const safeTotal = Math.max(1, total);
+  const weakPenalty = Math.round((weak / safeTotal) * 45);
+  const reusedPenalty = Math.round((reused / safeTotal) * 30);
+  const oldPenalty = Math.round((old / safeTotal) * 15);
+  const totpPenalty = totpEnabled ? 0 : 10;
+  const score = Math.max(0, Math.min(100, 100 - weakPenalty - reusedPenalty - oldPenalty - totpPenalty));
+  const tone = score >= 80 ? 'strong' : score >= 50 ? 'fair' : 'weak';
+  const label = score >= 80 ? 'Отличная защита' : score >= 50 ? 'Есть рекомендации' : 'Требует внимания';
+  return { score, tone, label };
+}
+export function formatUpdatedDate(unixSeconds) {
+  const ts = Number(unixSeconds);
+  if (!Number.isFinite(ts) || ts <= 1) return 'Не указано';
+  try {
+    return new Date(ts * 1000).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' });
+  } catch {
+    return 'Не указано';
+  }
+}
 export function auditPasswords(accounts, now = Date.now()) {
   const counts = new Map();
   for (const account of accounts) counts.set(account.password, (counts.get(account.password) || 0) + 1);

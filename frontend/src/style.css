@@ -62,6 +62,13 @@ code { overflow-wrap:anywhere; white-space:pre-wrap; font-family:Consolas,monosp
 .category-filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:27px; }
 .category-filters button { display:flex; align-items:center; gap:5px; border:1px solid transparent; background:var(--surface-soft); border-radius:24px; padding:9px 12px; font-size:12px; white-space:nowrap; }
 .category-filters button.active { background:var(--button-blue); color:#fff; box-shadow:0 2px 4px #1877f220; }
+.master-detail-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; margin-bottom:24px; }
+.master-detail-grid.has-detail { grid-template-columns:minmax(0,1fr) 340px; }
+.master-detail-grid .table-container { margin-bottom:0; }
+@media(max-width:1380px) {
+  .master-detail-grid.has-detail { grid-template-columns:minmax(0,1fr); }
+  .master-detail-grid .detail-panel { position:static; }
+}
 .table-container { border:1px solid var(--border); border-radius:16px; background:var(--surface); box-shadow:var(--shadow); margin-bottom:30px; overflow-x:auto; }
 table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; }
 th { font-size:12px; font-weight:600; background:var(--surface-soft); padding:16px 13px; white-space:nowrap; }

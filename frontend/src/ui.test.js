@@ -1,7 +1,7 @@
 import { installThemeRuntime } from './theme-runtime.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createThemeController, normalizeTheme, resolvedTheme, validView, accountLabel, filterAccounts, auditPasswords, estimatePasswordStrength, safeExternalURL, displayDomain } from './ui.js';
+import { createThemeController, normalizeTheme, resolvedTheme, validView, accountLabel, filterAccounts, auditPasswords, estimatePasswordStrength, safeExternalURL, displayDomain, serviceAvatar, accountHealthFlags, vaultHealthScore, formatUpdatedDate } from './ui.js';
 
 test('new installations use light while existing theme values remain compatible', () => {
   assert.equal(normalizeTheme(null), 'light');
@@ -98,4 +98,54 @@ test('rich search covers URL/notes, favorites sort first, and safeExternalURL bl
   assert.equal(displayDomain('https://www.github.com/org'), 'github.com');
   assert.equal(estimatePasswordStrength('1234').tone, 'weak');
   assert.equal(estimatePasswordStrength('Amber-Falcon-Bridge-River-42').tone, 'strong');
+});
+
+test('serviceAvatar generates deterministic offline icons/monograms and vaultHealthScore evaluates hygiene', () => {
+  const gh = serviceAvatar({ title: 'GitHub|||Работа', url: 'https://github.com/org' });
+  assert.equal(gh.kind, 'icon');
+  assert.equal(gh.icon, 'github');
+  assert.equal(gh.tone, 'slate');
+
+  const bank = serviceAvatar({ title: 'Банк Пример|||Финансы' });
+  assert.equal(bank.kind, 'monogram');
+  assert.equal(bank.text, 'БП');
+  assert.equal(bank.tone, 'emerald');
+
+  const proton = serviceAvatar({ title: 'Proton Mail|||Работа', url: 'https://mail.proton.me' });
+  assert.equal(proton.kind, 'monogram');
+  assert.equal(proton.text, 'PM');
+  assert.equal(proton.tone, 'indigo');
+
+  const custom1 = serviceAvatar({ title: 'Acme Portal|||Общие', url: 'https://acme.example.test' });
+  const custom2 = serviceAvatar({ title: 'Acme Portal|||Общие', url: 'https://acme.example.test' });
+  assert.deepEqual(custom1, custom2);
+  assert.equal(custom1.text, 'AP');
+
+  const list = [
+    { id: '1', password: 'weak', updatedAt: 1 },
+    { id: '2', password: 'weak', updatedAt: Math.floor(Date.now() / 1000) },
+    { id: '3', password: 'Amber-Falcon-Bridge-River-42', updatedAt: Math.floor(Date.now() / 1000) },
+  ];
+  const flags1 = accountHealthFlags(list[0], list);
+  assert.equal(flags1.weak, true);
+  assert.equal(flags1.reused, true);
+  assert.equal(flags1.reusedCount, 2);
+  assert.equal(flags1.old, true);
+
+  const flags3 = accountHealthFlags(list[2], list);
+  assert.equal(flags3.weak, false);
+  assert.equal(flags3.reused, false);
+  assert.equal(flags3.old, false);
+  assert.equal(flags3.strength.tone, 'strong');
+
+  assert.equal(vaultHealthScore({ total: 0 }), null);
+  const strongHealth = vaultHealthScore({ total: 4, weak: 0, reused: 0, old: 0, totpEnabled: true });
+  assert.equal(strongHealth.score, 100);
+  assert.equal(strongHealth.tone, 'strong');
+  const weakHealth = vaultHealthScore({ total: 4, weak: 4, reused: 4, old: 4, totpEnabled: false });
+  assert.equal(weakHealth.score, 0);
+  assert.equal(weakHealth.tone, 'weak');
+
+  assert.equal(formatUpdatedDate(0), 'Не указано');
+  assert.notEqual(formatUpdatedDate(1794600000), 'Не указано');
 });
