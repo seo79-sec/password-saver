@@ -7,6 +7,7 @@
   import LoginView from './components/LoginView.svelte';
   import Modal from './components/Modal.svelte';
   import PasswordList from './components/PasswordList.svelte';
+  import PasswordDetailPanel from './components/PasswordDetailPanel.svelte';
   import PasswordEditor from './components/PasswordEditor.svelte';
   import SearchAndFilters from './components/SearchAndFilters.svelte';
   import SecurityCenter from './components/SecurityCenter.svelte';
@@ -88,6 +89,8 @@
   $: canManageV3Recovery = workspaceActive && isLoggedIn && storageStatus.state === 'ready' && vaultStatus.state === 'v2-active';
 
   let accounts = [];
+  let selectedAccountId = null;
+  $: selectedAccount = selectedAccountId ? accounts.find(a => a.id === selectedAccountId) || null : null;
   let workspaceState='local-v2';
   let workspaceConflicts=0;
   $: workspaceActive=!['local-v2','loading'].includes(workspaceState);
@@ -267,7 +270,7 @@
     sessionGeneration.invalidate();
     cancelBreachCheck();
     totpEnabled = false; editorOpen = false; editorBusy = false; authBusy = false; breachState = 'idle'; activeView = 'passwords'; riskFilter = 'all';
-    isLoggedIn = false; accounts = []; workspaceState='local-v2'; workspaceConflicts=0; masterPassword = ''; newPass = ''; twoFACode = '';
+    isLoggedIn = false; accounts = []; selectedAccountId = null; workspaceState='local-v2'; workspaceConflicts=0; masterPassword = ''; newPass = ''; twoFACode = '';
     setupCode = ''; totpSecret = ''; totpQRCode = ''; show2FASetupModal = false;
     close2FABackupCodes();
     show2FAInput = false; visiblePasswordIDs = new Set();
@@ -519,9 +522,14 @@
 
   function handleWindowKeydown(event) {
     handleActivity();
-    if (!isLoggedIn || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    if (!isLoggedIn) return;
     const modalOpen = editorOpen || dialog.show || passwordChangeOpen || masterHintOpen || Boolean(recoveryKeyMode) || Boolean(externalBackupMode) || csvImportOpen || show2FASetupModal || twoFABackupCodes.length > 0 || showMigrationModal || showStorageMigrationModal || showAbout || showUninstall;
     if (modalOpen) return;
+    if (event.key === 'Escape' && selectedAccountId) {
+      selectedAccountId = null;
+      return;
+    }
+    if (event.altKey || !(event.ctrlKey || event.metaKey)) return;
     const k = String(event.key || '').toLowerCase();
     if (k === 'f') {
       event.preventDefault();
@@ -1286,7 +1294,12 @@
         {#if workspaceActive}<p class="risk-summary">{workspaceState==='local-v2-copy'?'Открыта локальная копия v2':'Открыта рабочая копия v3'}. Конфликтов: {workspaceConflicts}. <button class="text-button" on:click={()=>navigate('devices')}>Устройства и обмен</button></p>{/if}
         <SearchAndFilters {accounts} bind:query={searchQuery} bind:category={activeFilter} bind:risk={riskFilter}/>
         {#if riskFilter !== 'all'}<div class="risk-summary"><span>Фильтр безопасности: {{ weak:'слабые', reused:'повторяющиеся', old:'старше 180 дней', breached:'найденные в утечках' }[riskFilter]}</span><button class="text-button" on:click={() => riskFilter = 'all'}>Сбросить</button></div>{/if}
-        <PasswordList accounts={filteredAccounts} total={accounts.length} visibleIDs={visiblePasswordIDs} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
+        <div class="master-detail-grid" class:has-detail={Boolean(selectedAccount)}>
+          <PasswordList accounts={filteredAccounts} allAccounts={accounts} total={accounts.length} visibleIDs={visiblePasswordIDs} selectedId={selectedAccountId} on:select={e => selectedAccountId = selectedAccountId === e.detail ? null : e.detail} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
+          {#if selectedAccount}
+            <PasswordDetailPanel account={selectedAccount} allAccounts={accounts} visible={visiblePasswordIDs.has(selectedAccount.id)} on:close={() => selectedAccountId = null} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
+          {/if}
+        </div>
         <StorageStatusBar storage={displayedStorage} on:click={() => handleLogout('Хранилище заблокировано')}/>
       </div>
     {:else if activeView === 'vaults'}
@@ -1312,7 +1325,7 @@
       <DevicesView on:change={e=>{workspaceState=e.detail.state;workspaceConflicts=e.detail.conflicts?.length||0;loadAccounts();}} on:records={()=>{activeView='passwords';loadAccounts();}}/>
       {#if canChangeMasterPassword}<PhoneTransfer/>{:else}<p>Для передачи требуется полностью разблокированное хранилище v2.</p>{/if}
     {/if}
-    <svelte:fragment slot="security"><SecurityCenter {totpEnabled} backupPresent={displayedStorage.backupPresent} weak={weakCount} reused={reusedCount} on:security={() => navigate('security')} on:vaults={() => navigate('vaults')} on:phone={() => navigate('devices')}/></svelte:fragment>
+    <svelte:fragment slot="security"><SecurityCenter {totpEnabled} backupPresent={displayedStorage.backupPresent} total={accounts.length} weak={weakCount} reused={reusedCount} old={audit.old} {osSecurity} on:security={() => navigate('security')} on:vaults={() => navigate('vaults')} on:phone={() => navigate('devices')} on:settings={() => navigate('settings')}/></svelte:fragment>
   </AppShell>
 {/if}
 {#if passwordChangeOpen && isLoggedIn}

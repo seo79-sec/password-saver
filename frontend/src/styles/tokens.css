@@ -6,7 +6,15 @@
   --text:#14213d; --muted:#607189; --blue:#126de0; --blue-hover:#0a62d7; --button-blue:#126de0;
   --active:#e0edff; --border:#e5ebf5; --success:#16874f; --danger:#c73648;
   --warning:#94640e; --warning-bg:#fff9ec; --danger-bg:#fff0f2; --phone:#e5f0ff;
-  --shadow:0 2px 6px #243f7310; --modal-shadow:0 22px 90px #0b1f4b30;
+  --shadow:0 2px 8px #243f7312; --modal-shadow:0 22px 90px #0b1f4b30;
+  --avatar-blue-bg:#e5f0ff; --avatar-blue-fg:#1259c3; --avatar-blue-bd:#c8dfff;
+  --avatar-indigo-bg:#eaeaff; --avatar-indigo-fg:#3f3cbb; --avatar-indigo-bd:#d2d2ff;
+  --avatar-violet-bg:#f2e8ff; --avatar-violet-fg:#6d28d9; --avatar-violet-bd:#dfc8ff;
+  --avatar-emerald-bg:#e4f7ee; --avatar-emerald-fg:#0f7646; --avatar-emerald-bd:#bdecd6;
+  --avatar-teal-bg:#e2f6f4; --avatar-teal-fg:#0f766e; --avatar-teal-bd:#bceae5;
+  --avatar-amber-bg:#fff4de; --avatar-amber-fg:#a16207; --avatar-amber-bd:#fde3b0;
+  --avatar-rose-bg:#ffe9ee; --avatar-rose-fg:#be123c; --avatar-rose-bd:#fecdd8;
+  --avatar-slate-bg:#edf1f7; --avatar-slate-fg:#1e293b; --avatar-slate-bd:#d4dde9;
   font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Arial,sans-serif;
   font-size:14px; font-synthesis:none; text-rendering:optimizeLegibility;
 }
@@ -16,5 +24,13 @@
   --text:#e7eefb; --muted:#a0b1ca; --blue:#4094ff; --blue-hover:#67abff; --button-blue:#2274dc;
   --active:#203e65; --border:#2b3c52; --success:#64d79a; --danger:#ff8d9b;
   --warning:#ebc174; --warning-bg:#332b1e; --danger-bg:#39232d; --phone:#203c61;
-  --shadow:0 2px 7px #0002; --modal-shadow:0 22px 90px #0007;
+  --shadow:0 2px 10px #0003; --modal-shadow:0 22px 90px #0007;
+  --avatar-blue-bg:#1a3154; --avatar-blue-fg:#7cb5ff; --avatar-blue-bd:#274775;
+  --avatar-indigo-bg:#242654; --avatar-indigo-fg:#a5a8ff; --avatar-indigo-bd:#343778;
+  --avatar-violet-bg:#2d1f4d; --avatar-violet-fg:#c4a1ff; --avatar-violet-bd:#442f73;
+  --avatar-emerald-bg:#153629; --avatar-emerald-fg:#6ee7b7; --avatar-emerald-bd:#1e4f3c;
+  --avatar-teal-bg:#153538; --avatar-teal-fg:#5eead4; --avatar-teal-bd:#1f4f53;
+  --avatar-amber-bg:#3b2c15; --avatar-amber-fg:#fcd34d; --avatar-amber-bd:#594320;
+  --avatar-rose-bg:#3f1d2a; --avatar-rose-fg:#fda4af; --avatar-rose-bd:#632a40;
+  --avatar-slate-bg:#223045; --avatar-slate-fg:#dbe6f7; --avatar-slate-bd:#354863;
 }
