@@ -15,6 +15,7 @@
   import StorageStatusBar from './components/StorageStatusBar.svelte';
   import StorageDiagnostics from './components/StorageDiagnostics.svelte';
   import SettingsView from './components/SettingsView.svelte';
+  import UninstallDialog from './components/UninstallDialog.svelte';
   import MasterPasswordDialog from './components/MasterPasswordDialog.svelte';
   import MasterHintDialog from './components/MasterHintDialog.svelte';
   import ExternalBackupDialog from './components/ExternalBackupDialog.svelte';
@@ -95,6 +96,7 @@
   let editingVersion = '';
 
   let showAbout = false;
+  let showUninstall = false;
 
   let showMigrationModal = false;
   let migrationStage = 'reauth';
@@ -237,7 +239,7 @@
     isLoggedIn = false; accounts = []; workspaceState='local-v2'; workspaceConflicts=0; masterPassword = ''; newPass = ''; twoFACode = '';
     setupCode = ''; totpSecret = ''; totpQRCode = ''; show2FASetupModal = false;
     show2FAInput = false; visiblePasswordIDs = new Set();
-    showAbout = false; dialog = { show: false, type: 'alert', title: '', message: '', onConfirm: null, onCancel: null };
+    showAbout = false; showUninstall = false; dialog = { show: false, type: 'alert', title: '', message: '', onConfirm: null, onCancel: null };
     closeMigrationModal(); migrationStage = 'reauth'; migrationPassword = ''; migrationTotp = '';
     activationPassword = ''; activationTotp = ''; activationToken = ''; migrationBusy = false; migrationError = '';
     closeStorageMigrationModal();
@@ -1087,6 +1089,7 @@
       <SecurityView hasHint={!!vaultStatus.masterPasswordHint} on:masterHint={() => masterHintOpen = true} on:changed={refreshVaultStatus} {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} {workspaceActive} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
     {:else if activeView === 'settings'}
       <SettingsView {totpEnabled} on:changed={refreshVaultStatus} {theme} {idleMinutes} {clipboardSeconds} {canChangeMasterPassword} vaultState={vaultStatus.state} masterPasswordHint={vaultStatus.masterPasswordHint || ''}
+        on:uninstall={() => showUninstall = true}
         on:theme={e => setTheme(e.detail)} on:idle={e => setIdlePreference(e.detail)} on:clipboard={e => setClipboardPreference(e.detail)} on:about={() => showAbout = true}
         on:changePassword={() => { if (canChangeMasterPassword) passwordChangeOpen = true; }}
         on:recoveryKey={() => { if (canChangeMasterPassword) recoveryKeyMode = 'manage'; }}
@@ -1237,3 +1240,4 @@
   </Modal>
 {/if}
 {#if showAbout}<Modal title="О PasswordSaver" on:close={() => showAbout = false}><p>PasswordSaver Standard — локальный менеджер паролей.</p><p class="muted">Разработано студентами МТУСИ: Дрейман Артём, Лосев Илья, Егоров Семен.</p><p class="muted">Версия {version}. Редакция Standard использует AES-256-GCM и Argon2id.</p></Modal>{/if}
+{#if showUninstall}<UninstallDialog storage={storageStatus} on:close={() => showUninstall = false}/>{/if}

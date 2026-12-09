@@ -302,6 +302,10 @@ export function GetWindowsHelloStatus() {
   return window['go']['main']['App']['GetWindowsHelloStatus']();
 }
 
+export function GetWindowsInstallInfo() {
+  return window['go']['main']['App']['GetWindowsInstallInfo']();
+}
+
 export function ImportV3ReconnectCheckpoint(arg1) {
   return window['go']['main']['App']['ImportV3ReconnectCheckpoint'](arg1);
 }
@@ -364,6 +368,10 @@ export function OpenV3Devices(arg1, arg2) {
 
 export function OpenV3RelayFolder() {
   return window['go']['main']['App']['OpenV3RelayFolder']();
+}
+
+export function OpenWindowsInstalledApps() {
+  return window['go']['main']['App']['OpenWindowsInstalledApps']();
 }
 
 export function PauseV3Exchange(arg1, arg2) {

@@ -154,6 +154,8 @@ export function GetVaultStatus():Promise<main.VaultPublicStatus>;
 
 export function GetWindowsHelloStatus():Promise<main.WindowsHelloStatus>;
 
+export function GetWindowsInstallInfo():Promise<main.WindowsInstallInfo>;
+
 export function ImportV3ReconnectCheckpoint(arg1:string):Promise<main.DeviceReconnectPreview>;
 
 export function IsLocked():Promise<boolean>;
@@ -185,6 +187,8 @@ export function OpenV3DeviceInvitation():Promise<string>;
 export function OpenV3Devices(arg1:string,arg2:string):Promise<void>;
 
 export function OpenV3RelayFolder():Promise<void>;
+
+export function OpenWindowsInstalledApps():Promise<void>;
 
 export function PauseV3Exchange(arg1:string,arg2:boolean):Promise<void>;
 

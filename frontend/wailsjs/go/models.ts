@@ -917,6 +917,20 @@ export namespace main {
 	        this.message = source["message"];
 	    }
 	}
+	export class WindowsInstallInfo {
+	    directory: string;
+	    installed: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new WindowsInstallInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.directory = source["directory"];
+	        this.installed = source["installed"];
+	    }
+	}
 
 }
 

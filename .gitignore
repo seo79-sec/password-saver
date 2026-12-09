@@ -1,5 +1,7 @@
 # Скомпилированные программы (нам нужен только исходный код)
 build/bin/
+build/windows/installer/wails_tools.nsh
+build/windows/installer/tmp/
 *.exe
 *.app
 
