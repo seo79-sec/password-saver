@@ -229,4 +229,7 @@ test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA 
   assert.match(friendlyBackendError('подтверждение сброса 2FA истекло'), /сброса 2FA истёк/i);
   assert.match(friendlyBackendError('подтверждение восстановления рабочей копии v3 истекло'), /рабочей копии v3 истёк/i);
   assert.match(friendlyBackendError('завершите или отмените активную операцию обмена устройств'), /активный обмен устройств/i);
+  assert.match(friendlyBackendError('CSV-файл превышает допустимый размер (4 МБ)'), /слишком большой/i);
+  assert.match(friendlyBackendError('в CSV-файле не найдена колонка с паролем'), /колонка с паролем/i);
+  assert.match(friendlyBackendError('предпросмотр CSV-импорта истёк'), /истёк/i);
 });

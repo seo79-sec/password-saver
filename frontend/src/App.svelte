@@ -19,6 +19,7 @@
   import MasterPasswordDialog from './components/MasterPasswordDialog.svelte';
   import MasterHintDialog from './components/MasterHintDialog.svelte';
   import ExternalBackupDialog from './components/ExternalBackupDialog.svelte';
+  import CSVImportDialog from './components/CSVImportDialog.svelte';
   import RecoveryKeyDialog from './components/RecoveryKeyDialog.svelte';
   import PhoneTransfer from './components/PhoneTransfer.svelte';
   import DevicesView from './components/DevicesView.svelte';
@@ -70,6 +71,7 @@
   let setupHintText = '';
   let exportBusy = false;
   let externalBackupMode = null;
+  let csvImportOpen = false;
   let recoveryKeyMode = null;
   let recoveryKeyAction = 'create';
   let recoveryReadinessVersion = 0;
@@ -259,7 +261,7 @@
     setupHintOpen = false;
     setupHintAction = 'separate';
     setupHintText = '';
-    closeExternalRestore(); exportBusy = false; externalBackupMode = null; externalImportWriting = false;
+    closeExternalRestore(); exportBusy = false; externalBackupMode = null; externalImportWriting = false; csvImportOpen = false;
     recoveryKeyMode = null;
     recoveryKeyAction = 'create';
     recoveryBusy = false; confirmNewVault = false; setupMasterPassword = ''; setupConfirmPassword = '';
@@ -499,7 +501,7 @@
   function handleWindowKeydown(event) {
     handleActivity();
     if (!isLoggedIn || event.altKey || !(event.ctrlKey || event.metaKey)) return;
-    const modalOpen = editorOpen || dialog.show || passwordChangeOpen || masterHintOpen || Boolean(recoveryKeyMode) || Boolean(externalBackupMode) || show2FASetupModal || twoFABackupCodes.length > 0 || showMigrationModal || showStorageMigrationModal || showAbout || showUninstall;
+    const modalOpen = editorOpen || dialog.show || passwordChangeOpen || masterHintOpen || Boolean(recoveryKeyMode) || Boolean(externalBackupMode) || csvImportOpen || show2FASetupModal || twoFABackupCodes.length > 0 || showMigrationModal || showStorageMigrationModal || showAbout || showUninstall;
     if (modalOpen) return;
     const k = String(event.key || '').toLowerCase();
     if (k === 'f') {
@@ -1204,7 +1206,8 @@
       </div>
     {:else if activeView === 'vaults'}
       <StorageView storage={displayedStorage} vault={vaultStatus} {workspaceActive} {exportBusy} on:click={() => openVaultFolder(false)} on:export={exportEncryptedBackup}
-        on:checkCopy={event => externalBackupMode = event.detail ? 'import' : 'verify'}>
+        on:checkCopy={event => externalBackupMode = event.detail ? 'import' : 'verify'}
+        on:csvImport={() => csvImportOpen = true}>
         {#if vaultStatus.state === 'v1-active' || vaultStatus.state === 'v1-prepared'}
           <div class="button-row"><button class="primary-button" disabled={migrationBusy || (vaultStatus.state === 'v1-prepared' && !vaultStatus.v2ContainerPresent)} on:click={openMigrationModal}>Подготовить переход на v2</button>{#if vaultStatus.state === 'v1-prepared'}<button class="secondary-button" disabled={migrationBusy} on:click={beginCancelV2Preparation}>Отменить подготовку v2</button>{/if}</div>
         {/if}
@@ -1250,6 +1253,10 @@
   <ExternalBackupDialog forImport={externalBackupMode === 'import'} on:close={() => externalBackupMode = null}
     on:complete={externalImportCompleted} on:writing={event => externalImportWriting = event.detail}
     on:locked={event => clearSensitiveState('Сессия закрыта. ' + event.detail)}/>
+{/if}
+{#if csvImportOpen && isLoggedIn}
+  <CSVImportDialog on:close={() => csvImportOpen = false}
+    on:complete={event => { csvImportOpen = false; toastMessage = `Импортировано записей из CSV: ${event.detail}. Не забудьте удалить открытый CSV-файл.`; setTimeout(() => toastMessage = '', 6000); loadAccounts(); refreshVaultStatus(); }}/>
 {/if}
 {#if externalRestoreOpen && !isLoggedIn}
   <Modal title="Восстановить из внешней копии v2" busy={externalRestoreBusy} on:close={closeExternalRestore}>

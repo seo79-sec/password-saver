@@ -26,6 +26,8 @@ export function BeginVaultReset():Promise<string>;
 
 export function BeginWindowsHello(arg1:string,arg2:string,arg3:string):Promise<string>;
 
+export function CancelCSVImport(arg1:string):Promise<void>;
+
 export function CancelExternalV2Import(arg1:string):Promise<void>;
 
 export function CancelExternalV2Restore(arg1:string):Promise<void>;
@@ -81,6 +83,8 @@ export function ConfigureV3Relay(arg1:string,arg2:string,arg3:string,arg4:string
 export function ConfirmAndEnable2FA(arg1:string,arg2:string):Promise<void>;
 
 export function ConfirmAndEnable2FAWithBackupCodes(arg1:string,arg2:string):Promise<Array<string>>;
+
+export function ConfirmCSVImport(arg1:string,arg2:Array<number>):Promise<number>;
 
 export function ConfirmCancelV2Preparation(arg1:string):Promise<void>;
 
@@ -289,6 +293,8 @@ export function SaveV3DeviceInvitation():Promise<string>;
 export function SaveV3DeviceRequest():Promise<string>;
 
 export function SelectExternalV2Backup():Promise<string>;
+
+export function SelectAndPreviewCSVImport():Promise<main.CSVImportPreview>;
 
 export function SelectExternalV2Import(arg1:boolean):Promise<main.ExternalImportSelection>;
 

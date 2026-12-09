@@ -1,3 +1,20 @@
+## 3.0 — бесшовное автооткрытие рабочей копии v3 и безопасный CSV-импорт из браузеров (PR #94, `pr94-seamless-v3-login-csv-import`), 2026-12-10
+
+Ветка `pr94-seamless-v3-login-csv-import` (PR #94, от актуального `origin/main` `406ad09` после PR #93) устраняет повторный ввод пароля для пользователей с активной синхронизацией v3 и добавляет безопасный локальный импорт CSV из популярных браузеров и менеджеров паролей:
+
+- **Бесшовное автооткрытие рабочей копии v3 (`v3_auto_open.go`, `v2_wails.go`, `app.go`):**
+  - При входе без 2FA (`LoginV2`) рабочая копия v3 открывается автоматически сразу после проверки мастер-пароля.
+  - При включённой 2FA `LoginV2` подготавливает только непрозрачные сессии `crypto/v2` (`pendingV3Workspace`) без сохранения открытого мастер-пароля и без открытия SQLite до подтверждения 2FA; сразу после успешного `Verify2FA` SQLite-реплика открывается автоматически (`activatePendingV3LoginLocked`), а при отмене/выходе/тайм-ауте всё очищается.
+- **Безопасный локальный CSV-импорт (`csv_import.go`, `CSVImportDialog.svelte`, `StorageView.svelte`, `App.svelte`):**
+  - Автоопределение форматов **Chrome / Edge**, **Firefox**, **Bitwarden** и **KeePass / Generic CSV** (снятие UTF-8 BOM, поддержка запятой и точки с запятой, фильтрация не-логин записей Bitwarden, перенос URL, заметок, категории, избранного и TOTP).
+  - Жёсткие лимиты безопасности: нативный диалог выбора файла, запрет файлов внутри папки хранилища, лимиты 4 МБ / 5000 строк, очистка небезопасных схем URL и невалидных TOTP, отсутствие открытых паролей в `CSVImportPreview` JSON, одноразовый токен подтверждения с 5-минутным TTL (`SelectAndPreviewCSVImport`, `ConfirmCSVImport`, `CancelCSVImport`).
+  - В диалоге предпросмотра дубликаты автоматически сняты, конфликты пароля подсвечены, добавлены быстрые кнопки «Только новые» / «Выбрать все» и напоминание удалить открытый CSV-файл после импорта; работает и для локального v2, и для активной копии v3.
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 . -run 'TestSeamlessV3AutoOpen|TestCSVImportFormats|TestParseBrowserCSV|TestV3Recovery|TestAccountDetails|TestDevicesUIBoundaryLifecycle'` — PASS; полный `go test -count=1 ./...` — PASS (все 14 пакетов).
+- Frontend и E2E: `npm --prefix frontend test` — **27/27 PASS**; `npm --prefix frontend run build` — OK; Playwright E2E — **112/112 PASS** (включая новый `frontend/e2e/csv-import.spec.js` и полную регрессию).
+
 ## 3.0 — расширенная карточка записи, встроенный TOTP, генератор фраз и горячие клавиши (PR #93, `pr93-rich-records-totp-passphrase-hotkeys`), 2026-12-10
 
 Ветка `pr93-rich-records-totp-passphrase-hotkeys` (PR #93, от актуального `origin/main` `2fefdc6` после PR #92) расширяет карточку записи до полноценного менеджера паролей при полной обратной совместимости со старыми v2- и v3-хранилищами:

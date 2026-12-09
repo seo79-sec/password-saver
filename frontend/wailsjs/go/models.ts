@@ -179,6 +179,78 @@ export namespace main {
 	        this.v3Blocked = source["v3Blocked"];
 	    }
 	}
+	export class CSVImportRowPreview {
+	    index: number;
+	    title: string;
+	    category: string;
+	    login: string;
+	    url?: string;
+	    hasTOTP?: boolean;
+	    hasNotes?: boolean;
+	    duplicate?: boolean;
+	    conflict?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CSVImportRowPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.title = source["title"];
+	        this.category = source["category"];
+	        this.login = source["login"];
+	        this.url = source["url"];
+	        this.hasTOTP = source["hasTOTP"];
+	        this.hasNotes = source["hasNotes"];
+	        this.duplicate = source["duplicate"];
+	        this.conflict = source["conflict"];
+	    }
+	}
+	export class CSVImportPreview {
+	    token: string;
+	    fileName: string;
+	    detectedFormat: string;
+	    totalRows: number;
+	    skippedRows: number;
+	    duplicateCount: number;
+	    conflictCount: number;
+	    records: CSVImportRowPreview[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CSVImportPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.fileName = source["fileName"];
+	        this.detectedFormat = source["detectedFormat"];
+	        this.totalRows = source["totalRows"];
+	        this.skippedRows = source["skippedRows"];
+	        this.duplicateCount = source["duplicateCount"];
+	        this.conflictCount = source["conflictCount"];
+	        this.records = this.convertValues(source["records"], CSVImportRowPreview);
+	    }
+	
+	    convertValues(a: any, classs: any, asMap: boolean = false): any {
+	        if (!a) {
+	            return a;
+	        }
+	        if (a.slice && a.map) {
+	            return (a as any[]).map(elem => this.convertValues(elem, classs));
+	        } else if ("object" === typeof a) {
+	            if (asMap) {
+	                for (const key of Object.keys(a)) {
+	                    a[key] = new classs(a[key]);
+	                }
+	                return a;
+	            }
+	            return new classs(a);
+	        }
+	        return a;
+	    }
+	}
 	export class DeviceVersion {
 	    id: string;
 	    deleted: boolean;
