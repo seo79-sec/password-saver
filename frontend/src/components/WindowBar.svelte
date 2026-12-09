@@ -1,9 +1,17 @@
 <script>
   import { onMount } from 'svelte';
   import { Quit, WindowIsMaximised, WindowMinimise, WindowToggleMaximise } from '../../wailsjs/runtime/runtime.js';
+  import { HandleWindowMinimise } from '../../wailsjs/go/main/App.js';
 
   let maximised = false;
   async function refresh() { maximised = await WindowIsMaximised(); }
+  function handleMinimise() {
+    if (window.go?.main?.App?.HandleWindowMinimise) {
+      HandleWindowMinimise().catch(() => WindowMinimise());
+    } else {
+      WindowMinimise();
+    }
+  }
   onMount(() => { refresh(); });
   $: sizeLabel = maximised ? 'Восстановить' : 'Развернуть';
 </script>
@@ -11,7 +19,7 @@
 <svelte:window on:resize={refresh}/>
 <header class="window-bar" aria-label="Управление окном">
   <div class="caption" on:dblclick={WindowToggleMaximise}>PasswordSaver</div>
-  <button type="button" aria-label="Свернуть" title="Свернуть" on:click={WindowMinimise}>
+  <button type="button" aria-label="Свернуть" title="Свернуть" on:click={handleMinimise}>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8.5h12"/></svg>
   </button>
   <button type="button" aria-label={sizeLabel} title={sizeLabel} on:click={WindowToggleMaximise}>

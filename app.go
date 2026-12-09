@@ -64,8 +64,13 @@ type App struct {
 	lanJoin                    *lanJoinSession
 	screenCaptureProtected     bool
 	lockOnOSLock               bool
+	minimizeToTray             bool
+	lockOnMinimize             bool
+	trayActive                 bool
+	quitting                   bool
 	stopSessionMonitor         func()
 	stopScreenProtectRetry     func()
+	stopSystemTray             func()
 	clipboardMu                sync.Mutex
 	lastCopiedSecret           string
 	clipboardClearTimer        *time.Timer

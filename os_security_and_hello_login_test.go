@@ -11,6 +11,7 @@ import (
 
 	"password-saver/internal/authrecovery"
 	"password-saver/internal/hello"
+	"password-saver/internal/ossec"
 )
 
 func TestLoginV2WithAuthUnlocksWithoutPasswordAndPreservesSaves(t *testing.T) {
@@ -180,6 +181,7 @@ func TestOSSecurityControlsClipboardAndSessionLock(t *testing.T) {
 	origCopy := osSecCopySecretToClipboard
 	origClear := osSecClearClipboardIfMatch
 	origMonitor := osSecStartSessionMonitor
+	origTray := osSecStartSystemTray
 	origEmit := osSecEmitLockedEvent
 	t.Cleanup(func() {
 		osSecSupported = origSupported
@@ -187,6 +189,7 @@ func TestOSSecurityControlsClipboardAndSessionLock(t *testing.T) {
 		osSecCopySecretToClipboard = origCopy
 		osSecClearClipboardIfMatch = origClear
 		osSecStartSessionMonitor = origMonitor
+		osSecStartSystemTray = origTray
 		osSecEmitLockedEvent = origEmit
 	})
 
@@ -232,6 +235,9 @@ func TestOSSecurityControlsClipboardAndSessionLock(t *testing.T) {
 			monitorStopped = true
 			mu.Unlock()
 		}
+	}
+	osSecStartSystemTray = func(tooltip string, cb ossec.TrayCallbacks) (func(), error) {
+		return func() {}, nil
 	}
 	osSecEmitLockedEvent = func(ctx context.Context, reason string) {
 		mu.Lock()
@@ -333,4 +339,141 @@ func TestOSSecurityControlsClipboardAndSessionLock(t *testing.T) {
 	if !stopped {
 		t.Fatal("shutdown() did not stop OS session lock monitor")
 	}
+}
+
+func TestSystemTrayMinimizeToTrayAndLockOnMinimize(t *testing.T) {
+	origSupported := osSecSupported
+	origSetScreen := osSecSetScreenCapture
+	origMonitor := osSecStartSessionMonitor
+	origTray := osSecStartSystemTray
+	origEmit := osSecEmitLockedEvent
+	origShow := osSecWindowShow
+	origHide := osSecWindowHide
+	origMin := osSecWindowMinimise
+	origQuit := osSecAppQuit
+	t.Cleanup(func() {
+		osSecSupported = origSupported
+		osSecSetScreenCapture = origSetScreen
+		osSecStartSessionMonitor = origMonitor
+		osSecStartSystemTray = origTray
+		osSecEmitLockedEvent = origEmit
+		osSecWindowShow = origShow
+		osSecWindowHide = origHide
+		osSecWindowMinimise = origMin
+		osSecAppQuit = origQuit
+	})
+
+	var (
+		mu          sync.Mutex
+		trayCB      ossec.TrayCallbacks
+		trayStopped bool
+		shown       int
+		hidden      int
+		minimised   int
+		quitCalls   int
+		reasons     []string
+	)
+	osSecSupported = func() bool { return true }
+	osSecSetScreenCapture = func(string, bool) error { return nil }
+	osSecStartSessionMonitor = func(func(string)) func() { return func() {} }
+	osSecStartSystemTray = func(tooltip string, cb ossec.TrayCallbacks) (func(), error) {
+		mu.Lock()
+		trayCB = cb
+		mu.Unlock()
+		return func() {
+			mu.Lock()
+			trayStopped = true
+			mu.Unlock()
+		}, nil
+	}
+	osSecEmitLockedEvent = func(_ context.Context, reason string) {
+		mu.Lock()
+		reasons = append(reasons, reason)
+		mu.Unlock()
+	}
+	osSecWindowShow = func(context.Context) { mu.Lock(); shown++; mu.Unlock() }
+	osSecWindowHide = func(context.Context) { mu.Lock(); hidden++; mu.Unlock() }
+	osSecWindowMinimise = func(context.Context) { mu.Lock(); minimised++; mu.Unlock() }
+	osSecAppQuit = func(context.Context) { mu.Lock(); quitCalls++; mu.Unlock() }
+
+	app, _, _ := passwordChangeFixture(t, false)
+	app.startup(context.Background())
+	t.Cleanup(func() { app.shutdown() })
+
+	status := app.GetOSSecurityStatus()
+	if !status.TrayAvailable || status.MinimizeToTray || status.LockOnMinimize {
+		t.Fatalf("unexpected initial tray status: %+v", status)
+	}
+
+	// Default minimize does NOT lock and minimizes normally.
+	app.HandleWindowMinimise()
+	if app.IsLocked() {
+		t.Fatal("default minimize must not lock vault")
+	}
+	mu.Lock()
+	if minimised != 1 || hidden != 0 {
+		t.Fatalf("expected normal minimize, got minimised=%d hidden=%d", minimised, hidden)
+	}
+	mu.Unlock()
+
+	// Enable MinimizeToTray + LockOnMinimize.
+	status, err := app.SetMinimizeToTray(true)
+	if err != nil || !status.MinimizeToTray {
+		t.Fatalf("SetMinimizeToTray(true) failed: status=%+v err=%v", status, err)
+	}
+	status, err = app.SetLockOnMinimize(true)
+	if err != nil || !status.LockOnMinimize {
+		t.Fatalf("SetLockOnMinimize(true) failed: status=%+v err=%v", status, err)
+	}
+
+	// HandleWindowMinimise now locks vault AND hides to tray.
+	app.HandleWindowMinimise()
+	if !app.IsLocked() {
+		t.Fatal("HandleWindowMinimise MUST lock vault when LockOnMinimize is enabled")
+	}
+	mu.Lock()
+	if hidden != 1 || len(reasons) != 1 || reasons[0] != "minimize" {
+		t.Fatalf("expected hide+minimize lock, got hidden=%d reasons=%v", hidden, reasons)
+	}
+	mu.Unlock()
+
+	// Re-login and test OnBeforeClose intercepting window close to hide in tray.
+	if _, err := app.LoginV2(migrationTestPassword); err != nil {
+		t.Fatalf("re-login failed: %v", err)
+	}
+	if prevent := app.handleBeforeClose(); !prevent {
+		t.Fatal("handleBeforeClose must return true (hide to tray) when MinimizeToTray is enabled")
+	}
+	if !app.IsLocked() {
+		t.Fatal("handleBeforeClose must lock vault when LockOnMinimize is enabled")
+	}
+
+	// Tray Open restores window; Tray Lock locks open vault with reason "tray".
+	trayCB.OnOpen()
+	if _, err := app.LoginV2(migrationTestPassword); err != nil {
+		t.Fatalf("re-login 2 failed: %v", err)
+	}
+	trayCB.OnLock()
+	if !app.IsLocked() {
+		t.Fatal("tray OnLock must lock open vault")
+	}
+
+	// Tray Quit sets quitting=true, logs out, calls Quit, and lets handleBeforeClose exit.
+	if _, err := app.LoginV2(migrationTestPassword); err != nil {
+		t.Fatalf("re-login 3 failed: %v", err)
+	}
+	trayCB.OnQuit()
+	if !app.IsLocked() {
+		t.Fatal("tray OnQuit must lock vault")
+	}
+	if prevent := app.handleBeforeClose(); prevent {
+		t.Fatal("handleBeforeClose must allow close after explicit QuitApp")
+	}
+
+	app.shutdown()
+	mu.Lock()
+	if !trayStopped || shown != 1 || quitCalls != 1 {
+		t.Fatalf("unexpected tray lifecycle counts: stopped=%v shown=%d quit=%d", trayStopped, shown, quitCalls)
+	}
+	mu.Unlock()
 }

@@ -57,8 +57,12 @@ test('Windows OS security toggles in Settings update screen-capture and OS-lock 
 
   const screenToggle = page.getByRole('checkbox', { name: /Защита окна от захвата экрана/i });
   const osLockToggle = page.getByRole('checkbox', { name: /Автоблокировка при блокировке экрана/i });
+  const trayToggle = page.getByRole('checkbox', { name: /Сворачивать в системный трей Windows/i });
+  const minLockToggle = page.getByRole('checkbox', { name: /Блокировать хранилище при сворачивании окна/i });
   await expect(screenToggle).toBeChecked();
   await expect(osLockToggle).toBeChecked();
+  await expect(trayToggle).not.toBeChecked();
+  await expect(minLockToggle).not.toBeChecked();
 
   await screenToggle.uncheck();
   await expect(screenToggle).not.toBeChecked();
@@ -66,7 +70,15 @@ test('Windows OS security toggles in Settings update screen-capture and OS-lock 
   await osLockToggle.uncheck();
   await expect(osLockToggle).not.toBeChecked();
 
+  await trayToggle.check();
+  await expect(trayToggle).toBeChecked();
+
+  await minLockToggle.check();
+  await expect(minLockToggle).toBeChecked();
+
   const osState = await page.evaluate(() => window.mock.osSecurity);
   expect(osState.screenCaptureProtected).toBe(false);
   expect(osState.lockOnOSLock).toBe(false);
+  expect(osState.minimizeToTray).toBe(true);
+  expect(osState.lockOnMinimize).toBe(true);
 });

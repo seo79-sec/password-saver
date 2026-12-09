@@ -390,6 +390,10 @@ export function GetWindowsInstallInfo() {
   return window['go']['main']['App']['GetWindowsInstallInfo']();
 }
 
+export function HandleWindowMinimise() {
+  return window['go']['main']['App']['HandleWindowMinimise']();
+}
+
 export function ImportV3ReconnectCheckpoint(arg1) {
   return window['go']['main']['App']['ImportV3ReconnectCheckpoint'](arg1);
 }
@@ -530,6 +534,10 @@ export function PrepareV3RecoverySharesReset(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['main']['App']['PrepareV3RecoverySharesReset'](arg1, arg2, arg3, arg4, arg5);
 }
 
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
+}
+
 export function PrepareVaultRecovery(arg1) {
   return window['go']['main']['App']['PrepareVaultRecovery'](arg1);
 }
@@ -626,8 +634,16 @@ export function SetLockOnOSLock(arg1) {
   return window['go']['main']['App']['SetLockOnOSLock'](arg1);
 }
 
+export function SetLockOnMinimize(arg1) {
+  return window['go']['main']['App']['SetLockOnMinimize'](arg1);
+}
+
 export function SetMasterPasswordHint(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SetMasterPasswordHint'](arg1, arg2, arg3, arg4);
+}
+
+export function SetMinimizeToTray(arg1) {
+  return window['go']['main']['App']['SetMinimizeToTray'](arg1);
 }
 
 export function SetScreenCaptureProtection(arg1) {

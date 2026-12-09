@@ -12,7 +12,7 @@ export async function installBridge(page, options = {}) {
     const state = { accounts, devices:options.devices, locked:true, pending:false, calls:[], totp: options.totp ?? true,
       vault:{state:'v2-active', v2ContainerPresent:true,v2BackupPresent:true,preparationFresh:false, ...options.vault},
       storage:{ state:'ready',path:'C:\\Users\\Test\\AppData\\Local\\PasswordSaver\\vaults\\default',legacyPaths:[],format:'v2',algorithm:'AES-256-GCM',backupPresent:true,temporaryFiles:0,diagnostic:'', ...options.storage },
-      osSecurity:{ supported:true, screenCaptureProtected:true, lockOnOSLock:true, secureClipboardNative:false, ...options.osSecurity },
+      osSecurity:{ supported:true, screenCaptureProtected:true, lockOnOSLock:true, secureClipboardNative:false, trayAvailable:true, minimizeToTray:false, lockOnMinimize:false, ...options.osSecurity },
     };
     window.mock = state;
     const later = key => new Promise((resolve, reject) => { state[key] = resolve; state['reject' + key.slice(7)] = reject; });
@@ -247,6 +247,18 @@ export async function installBridge(page, options = {}) {
         state.osSecurity={...state.osSecurity,lockOnOSLock:Boolean(enabled)};
         return copy(state.osSecurity);
       },
+      SetMinimizeToTray:async enabled=>{
+        state.osSecurity={...state.osSecurity,minimizeToTray:Boolean(enabled)};
+        return copy(state.osSecurity);
+      },
+      SetLockOnMinimize:async enabled=>{
+        state.osSecurity={...state.osSecurity,lockOnMinimize:Boolean(enabled)};
+        return copy(state.osSecurity);
+      },
+      HandleWindowMinimise:async()=>{
+        if(state.osSecurity.lockOnMinimize){ state.locked=true; state.pending=false; }
+      },
+      QuitApp:async()=>{ state.locked=true; state.pending=false; },
       CopySecretToClipboard:async(value,seconds)=>{
         state.lastNativeClipboard={value,seconds};
       },
