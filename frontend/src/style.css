@@ -234,3 +234,10 @@ dd { margin:0; font-size:13px; }
 .master-hint-text { margin: 0; font-size: 0.96rem; line-height: 1.4; overflow-wrap: anywhere; }
 .settings-hint-status { margin: 8px 0 0; overflow-wrap: anywhere; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+@media print {
+  body * { visibility: hidden !important; }
+  .emergency-print-sheet, .emergency-print-sheet * { visibility: visible !important; color: #000 !important; background: #fff !important; }
+  .emergency-print-sheet { position: fixed !important; inset: 12mm !important; overflow: visible !important; }
+  .emergency-print-sheet .share-cards-grid { max-height: none !important; overflow: visible !important; }
+  .no-print { display: none !important; }
+}

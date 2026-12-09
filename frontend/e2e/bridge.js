@@ -296,8 +296,69 @@ export async function installBridge(page, options = {}) {
       },
       CreateRecoveryKey: async () => options.delayRecoveryKeyCreate
         ? later('resolveRecoveryKeyCreate') : 'PSRK1-synthetic-key-not-a-real-secret',
-      CreateRecoveryKeyShares: async () => options.delayRecoveryKeyCreate
-        ? later('resolveRecoveryKeyCreate') : ['PSRS1-synthetic-share-one', 'PSRS1-synthetic-share-two', 'PSRS1-synthetic-share-three'],
+      CreatePaperKeyKit: async () => {
+        if (options.delayRecoveryKeyCreate) return later('resolveRecoveryKeyCreate');
+        state.recoveryKeyConfigured = true;
+        return {
+          key: 'PSRK1-synthetic-paper-key-qr',
+          keyID: 'P7K2-9M4Q',
+          qrCode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          createdAt: '2026-12-09 20:30 UTC',
+          vaultFormat: 'v2 (AES-256-GCM / Argon2id)',
+        };
+      },
+      CreateRecoverySharesKit: async () => {
+        if (options.delayRecoveryKeyCreate) return later('resolveRecoveryKeyCreate');
+        state.recoveryKeyConfigured = true;
+        const qr = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+        return {
+          kitID: 'S4R8-2W9N',
+          createdAt: '2026-12-09 20:30 UTC',
+          vaultFormat: 'v2 (AES-256-GCM / Argon2id)',
+          shares: [
+            { index: 1, total: 3, share: 'PSRS1-synthetic-share-one', qrCode: qr },
+            { index: 2, total: 3, share: 'PSRS1-synthetic-share-two', qrCode: qr },
+            { index: 3, total: 3, share: 'PSRS1-synthetic-share-three', qrCode: qr },
+          ],
+        };
+      },
+      GetRecoveryReadiness: async () => {
+        const keyConfigured = Boolean(state.recoveryKeyConfigured ?? options.recoveryKeyConfigured);
+        const authConfigured = Boolean(state.vault.authRecoveryConfigured);
+        const twoFA = Boolean(state.totp);
+        const backupTotal = state.backupCodes ? state.backupCodes.total : (twoFA ? 8 : 0);
+        const backupRemaining = state.backupCodes ? state.backupCodes.remaining : (twoFA ? 8 : 0);
+        const backupPresent = Boolean(state.storage.backupPresent);
+        const score = (keyConfigured && authConfigured ? 70 : keyConfigured ? 50 : authConfigured ? 45 : 0)
+          + (twoFA ? (backupRemaining >= 2 ? 20 : backupRemaining === 1 ? 10 : 0) : 10)
+          + (backupPresent ? 10 : 0);
+        const level = (!keyConfigured && !authConfigured) ? 'low' : (twoFA && backupRemaining === 0 ? 'medium' : (score >= 80 ? 'high' : score >= 45 ? 'medium' : 'low'));
+        const recommendations = [];
+        if (!keyConfigured && !authConfigured) recommendations.push('Настройте способ восстановления мастер-пароля: бумажный ключ (Paper Key), три доли (2 из 3) или аутентификатор Windows Hello / FIDO2.');
+        if (twoFA && backupRemaining === 0) recommendations.push('Включена 2FA, но нет действующих резервных кодов. Выпустите 8 одноразовых кодов, чтобы не потерять доступ при утрате телефона.');
+        return {
+          v2Active: state.vault.state === 'v2-active',
+          v3Blocked: false,
+          recoveryKeyConfigured: keyConfigured,
+          authRecoveryConfigured: authConfigured,
+          authRecoveryLabel: state.vault.authRecoveryLabel || '',
+          authRecoveryAvailable: true,
+          twoFAEnabled: twoFA,
+          twoFABackupTotal: backupTotal,
+          twoFABackupRemaining: backupRemaining,
+          masterHintConfigured: Boolean(state.vault.masterPasswordHint),
+          backupPresent,
+          level,
+          score,
+          recommendations,
+          ...options.recoveryReadiness,
+        };
+      },
+      CreateRecoveryKeyShares: async () => {
+        if (options.delayRecoveryKeyCreate) return later('resolveRecoveryKeyCreate');
+        state.recoveryKeyConfigured = true;
+        return ['PSRS1-synthetic-share-one', 'PSRS1-synthetic-share-two', 'PSRS1-synthetic-share-three'];
+      },
       VerifyRecoveryKeyShares: async () => {},
       PrepareRecoverySharesReset: async () => options.delayRecoveryKeyReset
         ? later('resolveRecoveryKeyReset') : 'synthetic-key-confirmation',

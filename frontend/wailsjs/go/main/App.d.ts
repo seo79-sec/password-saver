@@ -104,9 +104,13 @@ export function ConfirmVaultRecovery(arg1:string):Promise<boolean>;
 
 export function CreateAndSaveV3DeviceRequest(arg1:string,arg2:string,arg3:string):Promise<string>;
 
+export function CreatePaperKeyKit(arg1:string,arg2:string):Promise<main.PaperKeyKit>;
+
 export function CreateRecoveryKey(arg1:string,arg2:string):Promise<string>;
 
 export function CreateRecoveryKeyShares(arg1:string,arg2:string):Promise<Array<string>>;
+
+export function CreateRecoverySharesKit(arg1:string,arg2:string):Promise<main.RecoverySharesKit>;
 
 export function CreateV2Vault(arg1:string):Promise<void>;
 
@@ -153,6 +157,8 @@ export function GetAuthRecoveryStatus():Promise<main.AuthRecoveryStatus>;
 export function GetDevicesStatus():Promise<main.DevicesStatus>;
 
 export function GetMasterPasswordHintStatus():Promise<main.MasterPasswordHintStatus>;
+
+export function GetRecoveryReadiness():Promise<main.RecoveryReadiness>;
 
 export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
 

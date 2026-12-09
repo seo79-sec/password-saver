@@ -3,7 +3,7 @@
   import Modal from './Modal.svelte';
   import { friendlyBackendError } from '../security.js';
   import {
-    CreateRecoveryKeyShares, VerifyRecoveryKey, VerifyRecoveryKeyShares, DisableRecoveryKey, PrepareRecoveryKeyReset, PrepareRecoverySharesReset,
+    CreateRecoveryKeyShares, CreatePaperKeyKit, CreateRecoverySharesKit, VerifyRecoveryKey, VerifyRecoveryKeyShares, DisableRecoveryKey, PrepareRecoveryKeyReset, PrepareRecoverySharesReset,
     ConfirmRecoveryKeyReset, ConfirmRecoveryKeyResetWithHint, CancelRecoveryKeyReset, IsLocked, GenerateMasterPasswordHint,
     GetAuthRecoveryStatus, RegisterAuthRecovery, DisableAuthRecovery, PrepareAuthRecoveryReset,
     PrepareTwoFAResetByKey, PrepareTwoFAResetByShares, PrepareTwoFAResetByAuth, ConfirmTwoFAReset, CancelTwoFAReset,
@@ -14,6 +14,7 @@
   export let resetTwoFA = false;
   export let totpEnabled = false;
   export let hasExistingHint = false;
+  export let initialAction = 'create';
   const dispatch = createEventDispatcher();
   const MAX_HINT_RUNES = 160;
   const hintThemes = [
@@ -24,7 +25,7 @@
     { id: 'books', label: 'Книги, музыка и образы' },
     { id: 'memory', label: 'Личная ассоциация' },
   ];
-  let action = 'create';
+  let action = initialAction || 'create';
   let password = '';
   let confirmation = '';
   let code = '';
@@ -32,6 +33,8 @@
   let authLabel = '';
   let authStatus = null;
   let printedShares = [];
+  let paperKit = null;
+  let sharesKit = null;
   let firstShare = '';
   let secondShare = '';
   let inputMode = recover ? 'key' : 'shares';
@@ -49,6 +52,24 @@
   let keepaliveTimer = null;
 
   $: lockedFlow = recover || resetTwoFA;
+  $: showingIssuedSecrets = Boolean(printedShares.length || paperKit || sharesKit);
+
+  function wipeKits() {
+    if (Array.isArray(printedShares)) printedShares.fill('');
+    printedShares = [];
+    if (paperKit) {
+      paperKit.key = '';
+      paperKit.qrCode = '';
+      paperKit = null;
+    }
+    if (sharesKit?.shares) {
+      for (const card of sharesKit.shares) {
+        card.share = '';
+        card.qrCode = '';
+      }
+      sharesKit = null;
+    }
+  }
 
   async function suggestResetHint() {
     if (busy) return;
@@ -104,8 +125,7 @@
     }
     cancelToken(token);
     token = '';
-    printedShares.fill('');
-    printedShares = [];
+    wipeKits();
     unsetCredentials();
   });
 
@@ -113,6 +133,12 @@
     action = event.currentTarget.value;
     unsetCredentials();
     error = message = '';
+  }
+
+  function printEmergencySheet() {
+    try {
+      window.print();
+    } catch { /* Ignore print errors in headless environments. */ }
   }
 
   function formatError(failure) {
@@ -150,6 +176,8 @@
               ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
               : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
           : action === 'create' ? CreateRecoveryKeyShares(password, code)
+          : action === 'paper-key' ? CreatePaperKeyKit(password, code)
+          : action === 'shares-kit' ? CreateRecoverySharesKit(password, code)
           : action === 'verify' ? (inputMode === 'shares'
             ? VerifyRecoveryKeyShares(password, code, firstShare, secondShare)
             : VerifyRecoveryKey(password, code, key.trim()))
@@ -158,9 +186,21 @@
           : DisableRecoveryKey(password, code);
       unsetCredentials();
       const result = await pending;
-      if (!alive) { if (lockedFlow) cancelToken(result); else if (Array.isArray(result)) result.fill(''); return; }
+      if (!alive) {
+        if (lockedFlow) cancelToken(result);
+        else if (Array.isArray(result)) result.fill('');
+        else if (result && typeof result === 'object') {
+          if ('key' in result) { result.key = ''; result.qrCode = ''; }
+          if (Array.isArray(result.shares)) {
+            for (const c of result.shares) { c.share = ''; c.qrCode = ''; }
+          }
+        }
+        return;
+      }
       if (lockedFlow) token = result;
       else if (action === 'create') printedShares = result;
+      else if (action === 'paper-key') paperKit = result;
+      else if (action === 'shares-kit') sharesKit = result;
       else if (action === 'auth-register') {
         authStatus = result || authStatus;
         if (result?.label) authLabel = result.label;
@@ -235,7 +275,59 @@
 </script>
 
 <Modal title={resetTwoFA ? 'Сброс 2FA (TOTP)' : recover ? 'Восстановление по ключу' : 'Ключ восстановления'} {busy} on:close>
-  {#if printedShares.length}
+  {#if paperKit}
+    <div class="emergency-print-sheet" aria-label="Экстренный лист восстановления">
+      <div class="sheet-header">
+        <h3>PasswordSaver — Экстренный лист восстановления (Paper Key)</h3>
+        <p class="sheet-meta">ID листа: <strong>{paperKit.keyID}</strong> · Выпущен: {paperKit.createdAt} · {paperKit.vaultFormat}</p>
+      </div>
+      <p>Храните этот лист на бумаге в сейфе или другом защищённом месте вне компьютера. PasswordSaver показывает ключ только один раз и не сохраняет его на диске.</p>
+      <div class="sheet-qr-block">
+        {#if paperKit.qrCode}
+          <img class="emergency-qr" src={paperKit.qrCode} alt="QR-код бумажного ключа восстановления" />
+        {/if}
+        <div class="sheet-key-col">
+          <label>Бумажный ключ восстановления (Paper Key)
+            <textarea class="key-display" rows="3" value={paperKit.key} readonly autocomplete="off" spellcheck="false" />
+          </label>
+          <p class="muted">Отсканируйте QR-код на телефоне, чтобы быстро перенести строку без опечаток, или введите ключ вручную в «Забыли мастер-пароль? Восстановить по ключу → Одиночный ключ».</p>
+        </div>
+      </div>
+      <div class="sheet-notes">
+        <p class="muted">Место для рукописной пометки (не записывайте открытый мастер-пароль целиком):</p>
+        <div class="handwrite-line"></div>
+        <div class="handwrite-line"></div>
+      </div>
+      <p class="muted">Выпуск нового бумажного ключа отменяет прежний ключ/доли текущего хранилища. Подключённый аутентификатор WebAuthn PRF при этом сохраняется.</p>
+    </div>
+  {:else if sharesKit}
+    <div class="emergency-print-sheet" aria-label="Комплект карточек долей восстановления">
+      <div class="sheet-header">
+        <h3>PasswordSaver — Три доли восстановления (2 из 3)</h3>
+        <p class="sheet-meta">ID комплекта: <strong>{sharesKit.kitID}</strong> · Выпущен: {sharesKit.createdAt} · {sharesKit.vaultFormat}</p>
+      </div>
+      <p>Разрежьте или сохраните три карточки раздельно, вне этого компьютера. Любые две разные доли восстанавливают доступ. PasswordSaver показывает комплект один раз.</p>
+      <div class="share-cards-grid">
+        {#each sharesKit.shares as card}
+          <div class="share-qr-card">
+            <div class="share-qr-card-head">
+              <strong>Доля {card.index} из {card.total}</strong>
+              <span>Комплект {sharesKit.kitID}</span>
+            </div>
+            <div class="share-qr-row">
+              {#if card.qrCode}
+                <img class="share-qr-img" src={card.qrCode} alt={`QR-код доли ${card.index} из ${card.total}`} />
+              {/if}
+              <label class="share-text-label">Текст доли {card.index} из {card.total}
+                <textarea class="key-display" rows="3" value={card.share} readonly autocomplete="off" spellcheck="false" />
+              </label>
+            </div>
+          </div>
+        {/each}
+      </div>
+      <p class="muted">Не храните две доли вместе или рядом с зашифрованными копиями хранилища.</p>
+    </div>
+  {:else if printedShares.length}
     <p>Сохраните все три доли раздельно, вне этого компьютера. Любые две разные доли одного комплекта восстанавливают доступ. PasswordSaver показывает их один раз.</p>
     {#each printedShares as share, i}
       <label>Доля {i + 1} из 3
@@ -299,6 +391,8 @@
         <label>Действие
           <select value={action} on:change={chooseAction} disabled={busy}>
             <option value="create">Выпустить или заменить три доли (2 из 3)</option>
+            <option value="paper-key">Выпустить бумажный ключ (Paper Key + QR)</option>
+            <option value="shares-kit">Выпустить три доли (2 из 3) с QR-кодами для печати</option>
             <option value="verify">Проверить сохранённый ключ</option>
             <option value="disable">Отключить восстановление по ключу</option>
             <option value="auth-register">Подключить или заменить аутентификатор (Windows Hello / FIDO2)</option>
@@ -323,6 +417,10 @@
               <input type="text" maxlength="80" bind:value={authLabel} placeholder="Например, Windows Hello или YubiKey 5C" autocomplete="off" disabled={busy} />
             </label>
           {/if}
+        {:else if action === 'paper-key'}
+          <p class="muted">Выпускается один 256-битный ключ восстановления с QR-кодом и печатным экстренным листом. Заменяет прежний ключ/доли, не затрагивая аутентификатор WebAuthn PRF.</p>
+        {:else if action === 'shares-kit'}
+          <p class="muted">Выпускаются 3 карточки долей (достаточно любых 2) с индивидуальным QR-кодом на каждой для раздельной печати и хранения.</p>
         {:else if action !== 'verify'}
           <p class="muted">Ранее экспортированные копии и диагностические архивы остаются читаемыми с прежними данными доступа.</p>
         {/if}
@@ -382,16 +480,18 @@
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}
-  <div class="dialog-buttons">
-    <button class="secondary-button" disabled={busy} on:click={() => dispatch('close')}>{printedShares.length ? 'Готово' : 'Отмена'}</button>
-    {#if token}
+  <div class="dialog-buttons no-print">
+    <button class="secondary-button" disabled={busy} on:click={() => dispatch('close')}>{showingIssuedSecrets ? 'Готово' : 'Отмена'}</button>
+    {#if paperKit || sharesKit}
+      <button class="primary-button" type="button" on:click={printEmergencySheet}>Распечатать экстренный лист</button>
+    {:else if token}
       <button class="primary-button" disabled={busy} on:click={confirmReset}>
         {resetTwoFA ? 'Подтвердить сброс 2FA' : 'Подтвердить смену пароля'}
       </button>
-    {:else if !printedShares.length}
+    {:else if !showingIssuedSecrets}
       <button type="submit" form="recovery-key-form" class="primary-button"
         disabled={busy || !password || (((lockedFlow && inputMode !== 'authenticator') || (!lockedFlow && action === 'verify')) && (inputMode === 'shares' ? !firstShare || !secondShare : !key)) || (recover && !confirmation)}>
-        {busy ? 'Проверка…' : resetTwoFA ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить сброс 2FA') : recover ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить') : action === 'create' ? 'Выпустить три доли' : action === 'verify' ? 'Проверить ключ' : action === 'auth-register' ? 'Подключить аутентификатор' : action === 'auth-disable' ? 'Отключить аутентификатор' : 'Отключить ключ'}
+        {busy ? 'Проверка…' : resetTwoFA ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить сброс 2FA') : recover ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить') : action === 'create' ? 'Выпустить три доли' : action === 'paper-key' ? 'Выпустить Paper Key + QR' : action === 'shares-kit' ? 'Выпустить три доли с QR' : action === 'verify' ? 'Проверить ключ' : action === 'auth-register' ? 'Подключить аутентификатор' : action === 'auth-disable' ? 'Отключить аутентификатор' : 'Отключить ключ'}
       </button>
     {/if}
   </div>
@@ -405,4 +505,18 @@
   .reset-hint-gen { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
   .auth-status-note { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 0.92em; }
   .auth-status-note p { margin: 4px 0; }
+  .emergency-print-sheet { display: grid; gap: 10px; }
+  .sheet-header h3 { margin: 0 0 4px; font-size: 1.05rem; }
+  .sheet-meta { margin: 0; font-size: 0.88rem; color: var(--muted); }
+  .sheet-qr-block { display: grid; grid-template-columns: 164px 1fr; gap: 12px; align-items: start; }
+  .emergency-qr { width: 160px; height: 160px; border: 1px solid var(--border); border-radius: 8px; background: #fff; padding: 4px; }
+  .sheet-key-col { display: grid; gap: 6px; }
+  .sheet-notes { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; }
+  .handwrite-line { border-bottom: 1px solid var(--border); height: 22px; }
+  .share-cards-grid { display: grid; gap: 10px; max-height: 360px; overflow-y: auto; padding-right: 4px; }
+  .share-qr-card { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
+  .share-qr-card-head { display: flex; justify-content: space-between; font-size: 0.9rem; }
+  .share-qr-row { display: grid; grid-template-columns: 112px 1fr; gap: 10px; align-items: center; }
+  .share-qr-img { width: 108px; height: 108px; border: 1px solid var(--border); border-radius: 6px; background: #fff; padding: 2px; }
+  .share-text-label { margin: 0; }
 </style>
