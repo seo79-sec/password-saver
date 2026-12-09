@@ -152,6 +152,10 @@ func (a *App) manageRecoveryKey(password, code, key string, operation recoveryKe
 	if err := a.authenticateRecoveryPayload(plaintext, code); err != nil {
 		return "", nil, err
 	}
+	// Refresh idle deadline after fresh password+TOTP re-authentication so
+	// interactive recovery setup does not expire mid-operation.
+	a.lastActivity = time.Now()
+	a.armIdleTimerLocked()
 	if expired() {
 		closeSession = true
 		return "", nil, errRecoveryKeyLocked
@@ -268,16 +272,18 @@ func (a *App) PrepareRecoveryKeyReset(key, code, password, confirmation string, 
 		return "", mapRecoveryKeyError(err)
 	}
 	defer wipeBytes(plaintext)
-	if err := a.authenticateRecoveryPayload(plaintext, code); err != nil {
+	updatedPlaintext, err := a.authenticateRecoveryPayloadForReset(plaintext, code)
+	if err != nil {
 		return "", err
 	}
-	replacement, err := engine.Encrypt(password, plaintext)
+	defer wipeBytes(updatedPlaintext)
+	replacement, err := engine.Encrypt(password, updatedPlaintext)
 	if err != nil {
 		return "", err
 	}
 	verified, err := engine.Decrypt(password, replacement)
 	defer wipeBytes(verified)
-	if err != nil || !bytes.Equal(verified, plaintext) {
+	if err != nil || !bytes.Equal(verified, updatedPlaintext) {
 		return "", ErrVaultV2Corrupt
 	}
 
@@ -341,6 +347,7 @@ func (a *App) requireRecoveryKeyResetLocked() error {
 	}
 	if a.cm != nil || a.v2Session != nil || a.vault != nil || a.twoFAVerified ||
 		a.pendingRecover.cm != nil || a.pendingV2Recover.session != nil || a.pendingExternalRestore.token != "" ||
+		a.pendingTwoFAReset.token != "" ||
 		a.backupDialogOpen || a.selectedExternalBackup != "" || a.storageSelectionDialogOpen ||
 		a.selectedLegacyStorage.token != "" || a.pendingStorageMigration.token != "" {
 		return errRecoveryKeySession

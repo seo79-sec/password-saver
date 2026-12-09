@@ -417,4 +417,8 @@ func wipeVault(vault *Vault) {
 	vault.Accounts = nil
 	vault.TwoFASecret = ""
 	vault.TwoFAEnabled = false
+	for i := range vault.TwoFABackupCodes {
+		vault.TwoFABackupCodes[i] = TwoFABackupCode{}
+	}
+	vault.TwoFABackupCodes = nil
 }

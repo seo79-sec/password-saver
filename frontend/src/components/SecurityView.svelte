@@ -1,7 +1,11 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import Modal from './Modal.svelte';
   import WindowsHelloPanel from './WindowsHelloPanel.svelte';
+  import { friendlyBackendError } from '../security.js';
+  import { GetTwoFABackupStatus, GenerateTwoFABackupCodes, TouchActivity } from '../../wailsjs/go/main/App.js';
+
   export let hasHint = false;
   export let audit = { weak: 0, reused: 0, old: 0 };
   export let total = 0;
@@ -11,6 +15,103 @@
   export let workspaceActive = false;
   export let format = '';
   const dispatch = createEventDispatcher();
+
+  let backupStatus = null;
+  let backupModalOpen = false;
+  let backupBusy = false;
+  let backupPassword = '';
+  let backupTotp = '';
+  let backupError = '';
+  let printedCodes = [];
+  let alive = true;
+  let keepaliveTimer = null;
+
+  function startKeepalive() {
+    stopKeepalive();
+    keepaliveTimer = setInterval(() => {
+      if (alive && backupModalOpen) {
+        Promise.resolve().then(() => TouchActivity()).catch(() => {});
+      }
+    }, 20000);
+  }
+
+  function stopKeepalive() {
+    if (keepaliveTimer) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
+  }
+
+  async function refreshBackupStatus() {
+    if (!totpEnabled) {
+      backupStatus = null;
+      return;
+    }
+    try {
+      const next = await GetTwoFABackupStatus();
+      if (alive) backupStatus = next;
+    } catch {
+      if (alive) backupStatus = null;
+    }
+  }
+
+  $: if (totpEnabled) {
+    refreshBackupStatus();
+  } else {
+    backupStatus = null;
+  }
+
+  onMount(() => {
+    refreshBackupStatus();
+  });
+
+  onDestroy(() => {
+    alive = false;
+    closeBackupModal();
+  });
+
+  function openBackupModal() {
+    backupPassword = '';
+    backupTotp = '';
+    backupError = '';
+    printedCodes = [];
+    backupModalOpen = true;
+    startKeepalive();
+  }
+
+  function closeBackupModal() {
+    stopKeepalive();
+    backupModalOpen = false;
+    backupBusy = false;
+    backupPassword = '';
+    backupTotp = '';
+    backupError = '';
+    if (Array.isArray(printedCodes)) printedCodes.fill('');
+    printedCodes = [];
+  }
+
+  async function submitBackupCodes() {
+    if (backupBusy || !backupPassword || !backupTotp) return;
+    backupBusy = true;
+    backupError = '';
+    const pw = backupPassword;
+    const code = backupTotp;
+    backupPassword = '';
+    backupTotp = '';
+    try {
+      const codes = await GenerateTwoFABackupCodes(pw, code);
+      if (!alive) {
+        if (Array.isArray(codes)) codes.fill('');
+        return;
+      }
+      printedCodes = Array.isArray(codes) ? codes : [];
+      await refreshBackupStatus();
+    } catch (e) {
+      if (alive) backupError = friendlyBackendError(e);
+    } finally {
+      if (alive) backupBusy = false;
+    }
+  }
 </script>
 <header class="page-heading"><div><h1>Безопасность</h1><p>Проверьте пароли и настройки защиты</p></div><span class="heading-icon"><Icon name="shield" size={28}/></span></header>
 <div class="audit-grid">
@@ -25,5 +126,82 @@
   <p class="muted" role="status">{breachState === 'checking' ? 'Проверяем пароли через интернет…' : breachState === 'complete' ? 'Проверка завершена. Результат относится к текущим записям и доступным данным HIBP.' : breachState === 'partial' ? 'Проверка завершена частично: некоторые запросы не удались. Найденные совпадения показаны, остальные пароли не проверены.' : breachState === 'error' ? 'Не удалось завершить проверку. Проверьте подключение и повторите запрос.' : 'Пароли ещё не проверены. Отсутствие результата не означает отсутствие утечек.'}</p>
   <div class="button-row"><button class="primary-button" disabled={breachState === 'checking' || !total} on:click={() => dispatch('check')}><Icon name="search" size={18}/>{breachState === 'checking' ? 'Проверка…' : 'Проверить через интернет'}</button>{#if breachState === 'checking'}<button class="secondary-button" on:click={() => dispatch('cancel')}>Остановить</button>{/if}{#if breached > 0}<button class="secondary-button" on:click={() => dispatch('risk', 'breached')}>Показать найденные</button>{/if}</div>
 </section>
-<section class="panel security-section"><div class="section-heading"><span class="item-icon"><Icon name="qr"/></span><div><h2>Двухфакторная аутентификация</h2><p class="muted">{totpEnabled ? 'TOTP включён для открытого хранилища.' : 'TOTP пока не включён.'}</p></div><span class="state-chip" class:positive={totpEnabled}>{totpEnabled ? 'Включена' : 'Не включена'}</span></div>{#if !totpEnabled && !workspaceActive}<button class="secondary-button" on:click={() => dispatch('totp')}>Настроить TOTP</button>{:else if !totpEnabled && workspaceActive}<p class="muted">Настройка локального TOTP заблокирована при активной рабочей копии v3. Экспортируйте данные через «Устройства» и используйте отдельный профиль v2.</p>{/if}<p class="muted">Для входа используется мастер-пароль{totpEnabled ? ' и код TOTP' : ''}. Восстановление второго фактора — отдельный будущий этап.</p></section>
+<section class="panel security-section">
+  <div class="section-heading"><span class="item-icon"><Icon name="qr"/></span><div><h2>Двухфакторная аутентификация</h2><p class="muted">{totpEnabled ? 'TOTP включён для открытого хранилища.' : 'TOTP пока не включён.'}</p></div><span class="state-chip" class:positive={totpEnabled}>{totpEnabled ? 'Включена' : 'Не включена'}</span></div>
+  {#if !totpEnabled && !workspaceActive}
+    <button class="secondary-button" on:click={() => dispatch('totp')}>Настроить TOTP</button>
+  {:else if !totpEnabled && workspaceActive}
+    <p class="muted">Настройка локального TOTP заблокирована при активной рабочей копии v3. Экспортируйте данные через «Устройства» и используйте отдельный профиль v2.</p>
+  {:else if totpEnabled}
+    {#if backupStatus}
+      <p role="status">
+        {#if backupStatus.total > 0}
+          Одноразовые резервные коды 2FA: осталось <strong>{backupStatus.remaining}</strong> из {backupStatus.total}.
+        {:else}
+          Резервные коды 2FA ещё не выпущены. Выпустите 8 одноразовых кодов, чтобы не потерять доступ при утрате телефона.
+        {/if}
+      </p>
+    {/if}
+    {#if !workspaceActive}
+      <div class="button-row">
+        <button class="secondary-button" on:click={openBackupModal}>
+          {backupStatus && backupStatus.total > 0 ? 'Перевыпустить резервные коды 2FA' : 'Выпустить резервные коды 2FA'}
+        </button>
+      </div>
+    {/if}
+  {/if}
+  <p class="muted">Для входа используется мастер-пароль{totpEnabled ? ' и код TOTP или одноразовый резервный код 2FA' : ''}. При потере устройства 2FA сбросить TOTP можно на экране входа, подтвердив мастер-пароль и ключ восстановления, две доли или аутентификатор.</p>
+</section>
 <section class="panel security-section"><h2>Шифрование и локальная защита</h2><p>Формат: {format || 'не определён'} · AES-256-GCM · Argon2id</p><p class="muted">Хранилище находится на вашем устройстве. Резервную копию следует хранить отдельно. Копия и временные файлы не считаются проверенными до успешной аутентификации.</p><p class="muted">Локальный анализ слабости — эвристика: длина, цифры и символы. Он не гарантирует стойкость пароля.</p></section>
+
+{#if backupModalOpen}
+  <Modal title="Резервные коды 2FA" busy={backupBusy} on:close={closeBackupModal}>
+    {#if printedCodes.length}
+      <p>Сохраните эти 8 одноразовых кодов на бумаге или в отдельном надёжном месте вне этого компьютера. PasswordSaver показывает их один раз и хранит только хеши.</p>
+      <div class="backup-codes-grid" role="list" aria-label="Резервные коды 2FA">
+        {#each printedCodes as code, i}
+          <code class="backup-code-item" role="listitem">{i + 1}. {code}</code>
+        {/each}
+      </div>
+      <p class="muted">Каждый код можно использовать один раз вместо 6-значного кода TOTP при входе или сбросе мастер-пароля. Прежние коды аннулированы.</p>
+      <div class="dialog-buttons">
+        <button class="primary-button" on:click={closeBackupModal}>Готово, я сохранил коды</button>
+      </div>
+    {:else}
+      <p>Выпуск нового комплекта из 8 одноразовых кодов аннулирует все предыдущие неиспользованные резервные коды 2FA. Требуется актуальный 6-значный код из приложения аутентификации.</p>
+      <form on:submit|preventDefault={submitBackupCodes}>
+        <label>Текущий мастер-пароль
+          <input type="password" autocomplete="current-password" bind:value={backupPassword} disabled={backupBusy} required />
+        </label>
+        <label>Код TOTP
+          <input type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" bind:value={backupTotp} disabled={backupBusy} required />
+        </label>
+        {#if backupError}<p class="error" role="alert">{backupError}</p>{/if}
+        <div class="dialog-buttons">
+          <button type="button" class="secondary-button" disabled={backupBusy} on:click={closeBackupModal}>Отмена</button>
+          <button type="submit" class="primary-button" disabled={backupBusy || !backupPassword || !backupTotp}>
+            {backupBusy ? 'Выпуск…' : 'Выпустить 8 кодов'}
+          </button>
+        </div>
+      </form>
+    {/if}
+  </Modal>
+{/if}
+
+<style>
+  .backup-codes-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px 0;
+  }
+  .backup-code-item {
+    font-family: monospace;
+    font-size: 1.02rem;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    text-align: center;
+    user-select: all;
+  }
+</style>

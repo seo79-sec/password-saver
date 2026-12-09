@@ -23,17 +23,26 @@ type Account struct {
 	SyncVersion string `json:"syncVersion,omitempty"` // UI causal parent; cleared before persistence/export.
 }
 
+// TwoFABackupCode stores one single-use 2FA recovery code as a salted SHA-256
+// digest inside the encrypted Vault payload. Plaintext codes are never persisted.
+type TwoFABackupCode struct {
+	Salt string `json:"salt"`
+	Hash string `json:"hash"`
+	Used bool   `json:"used,omitempty"`
+}
+
 // Vault — это наше хранилище, массив аккаунтов
 type Vault struct {
-	HelloConfirmationDevice string    `json:"helloConfirmationDevice,omitempty"`
-	ProfileID               string    `json:"profileID,omitempty"`
-	DeviceSetupRole         string    `json:"deviceSetupRole,omitempty"`
-	DeviceTransportMode     string    `json:"deviceTransportMode,omitempty"`
-	DeviceLocalRelayDir     string    `json:"deviceLocalRelayDir,omitempty"`
-	DeviceInvitation        []byte    `json:"deviceInvitation,omitempty"`
-	Accounts                []Account `json:"accounts"`
-	TwoFAEnabled            bool      `json:"twoFAEnabled"` // НОВОЕ: Включена ли 2FA
-	TwoFASecret             string    `json:"twoFASecret"`  // НОВОЕ: Секретный ключ (будет лежать в зашифрованном виде!)
+	HelloConfirmationDevice string            `json:"helloConfirmationDevice,omitempty"`
+	ProfileID               string            `json:"profileID,omitempty"`
+	DeviceSetupRole         string            `json:"deviceSetupRole,omitempty"`
+	DeviceTransportMode     string            `json:"deviceTransportMode,omitempty"`
+	DeviceLocalRelayDir     string            `json:"deviceLocalRelayDir,omitempty"`
+	DeviceInvitation        []byte            `json:"deviceInvitation,omitempty"`
+	Accounts                []Account         `json:"accounts"`
+	TwoFAEnabled            bool              `json:"twoFAEnabled"` // НОВОЕ: Включена ли 2FA
+	TwoFASecret             string            `json:"twoFASecret"`  // НОВОЕ: Секретный ключ (будет лежать в зашифрованном виде!)
+	TwoFABackupCodes        []TwoFABackupCode `json:"twoFABackupCodes,omitempty"`
 }
 
 const dataFile = "vault_data.enc" // Имя файла, где всё будет храниться

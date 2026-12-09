@@ -200,6 +200,9 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		if err := a.authenticateRecoveryPayload(plaintext, code); err != nil {
 			return err
 		}
+		// Refresh idle deadline before opening the interactive OS WebAuthn prompt.
+		a.lastActivity = time.Now()
+		a.armIdleTimerLocked()
 
 		var parsed Vault
 		if err := json.Unmarshal(plaintext, &parsed); err != nil {
@@ -373,6 +376,7 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		session.digest = revisionOf(replacement).digest
 		a.vault.ProfileID = profileID
 		a.lastActivity = time.Now()
+		a.armIdleTimerLocked()
 		return nil
 	}()
 	if err != nil {
@@ -473,6 +477,8 @@ func (a *App) DisableAuthRecovery(password, code string) error {
 	session.crypto.Close()
 	session.crypto, replacementSession = replacementSession, nil
 	session.digest = revisionOf(replacement).digest
+	a.lastActivity = time.Now()
+	a.armIdleTimerLocked()
 	return nil
 }
 
@@ -652,19 +658,21 @@ func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, from
 		return "", errAuthRecoveryInvalid
 	}
 
-	// Enforce TOTP policy explicitly after decryption (6-digit TOTP is never
-	// used as a decryption key and cannot reset the vault alone).
-	if err := a.authenticateRecoveryPayload(plaintext, code); err != nil {
+	// Enforce TOTP (or single-use 2FA backup code) explicitly after decryption.
+	// 6-digit TOTP is never used as a decryption key and cannot reset the vault alone.
+	updatedPlaintext, err := a.authenticateRecoveryPayloadForReset(plaintext, code)
+	if err != nil {
 		return "", err
 	}
+	defer wipeBytes(updatedPlaintext)
 
-	replacement, err := engine.Encrypt(password, plaintext)
+	replacement, err := engine.Encrypt(password, updatedPlaintext)
 	if err != nil {
 		return "", err
 	}
 	verified, err := engine.Decrypt(password, replacement)
 	defer wipeBytes(verified)
-	if err != nil || !bytes.Equal(verified, plaintext) {
+	if err != nil || !bytes.Equal(verified, updatedPlaintext) {
 		return "", ErrVaultV2Corrupt
 	}
 

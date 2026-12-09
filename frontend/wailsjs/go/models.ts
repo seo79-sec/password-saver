@@ -877,6 +877,22 @@ export namespace main {
 	        this.qrCode = source["qrCode"];
 	    }
 	}
+	export class TwoFABackupStatus {
+	    enabled: boolean;
+	    total: number;
+	    remaining: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TwoFABackupStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.total = source["total"];
+	        this.remaining = source["remaining"];
+	    }
+	}
 	export class VaultPublicStatus {
 	    state: string;
 	    v2ContainerPresent: boolean;

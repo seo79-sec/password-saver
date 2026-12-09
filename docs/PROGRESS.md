@@ -1,3 +1,27 @@
+## 3.0 — резервные коды 2FA, двухфакторный сброс TOTP и доработка UX восстановления (PR #89, `pr89-2fa-recovery-ux`), 2026-12-09
+
+Ветка `pr89-2fa-recovery-ux` (PR #89, от актуального `origin/main` `2ae4db7` после PR #88) закрывает потерю второго фактора (TOTP) без снижения криптографической стойкости и устраняет основные UX-барьеры при настройке и восстановлении доступа:
+
+- **8 одноразовых резервных кодов 2FA (`vault.go`, `vault_v2.go`, `app.go`, `v2_totp_recovery.go`):**
+  - При включении TOTP (`ConfirmAndEnable2FAWithBackupCodes`) и при ручном перевыпуске (`GenerateTwoFABackupCodes`, требующем текущий мастер-пароль и живой 6-значный код TOTP — резервный код не может выпустить новый комплект) генерируются 8 кодов Crockford Base32 (`XXXX-XXXX`, 40 бит каждый).
+  - Внутри зашифрованного `Vault` хранятся только солёные SHA-256 хеши (`TwoFABackupCode{Salt, Hash, Used}`); исходные коды показываются пользователю один раз и очищаются в памяти (`wipeVault`).
+  - `Verify2FA` и сброс мастер-пароля (`PrepareRecoveryKeyReset`, `PrepareRecoverySharesReset`, `PrepareAuthRecoveryReset`) принимают либо актуальный TOTP, либо неиспользованный резервный код (с нормализацией регистра, дефисов и похожих символов `O/0`, `I/L/1`, проверкой в постоянном времени и атомарным сжиганием использованного кода на диске).
+  - Добавлен несекретный статус `GetTwoFABackupStatus` (`enabled`, `total`, `remaining`).
+- **Двухфакторный сброс потерянного TOTP (`v2_totp_recovery.go`):**
+  - Добавлены Wails-методы `PrepareTwoFAResetByKey`, `PrepareTwoFAResetByShares`, `PrepareTwoFAResetByAuth`, `ConfirmTwoFAReset`, `CancelTwoFAReset` для заблокированного локального профиля v2 (с сохранением запрета `errDeviceRekey` на активной рабочей копии v3).
+  - Сброс TOTP требует **оба фактора**: действующий мастер-пароль и заранее настроенный независимый фактор восстановления (одиночный ключ `PSRK1`, две доли Шамира `PSRS1` или аутентификатор WebAuthn PRF). Один мастер-пароль не способен отключить 2FA.
+  - Перезапись выполняется атомарно по одноразовому токену подтверждения через существующую `Session.Encrypt`, сохраняя настроенные слоты `RecoverySlot` и `AuthRecoverySlot` и очищая `TwoFAEnabled`, `TwoFASecret` и старые резервные коды.
+- **UX-упрощения восстановления (`app.go`, `v2_recovery_key.go`, `v2_auth_recovery.go`, `App.svelte`, `RecoveryKeyDialog.svelte`, `SecurityView.svelte`, `WindowsHelloPanel.svelte`, `security.js`):**
+  - Окно подтверждения операций восстановления (`recoveryChallengeLifetime`) увеличено с 2 до 5 минут.
+  - Обновлён таймер автоблокировки (`armIdleTimerLocked()` в Go и периодический `TouchActivity()` keepalive в диалогах настройки восстановления и просмотра резервных кодов 2FA), чтобы 1-минутный idle-таймаут по умолчанию не обрывал мастер на полпути.
+  - В `WindowsHelloPanel.svelte` явно разведена роль локального подтверждения действий в открытом хранилище и аварийного восстановления через WebAuthn PRF («Настройки → Ключ восстановления»).
+  - На экране ввода 2FA разрешён ввод резервных кодов `XXXX-XXXX` и добавлен переход «Потеряли доступ к 2FA? Сбросить TOTP» (с предварительным выходом из незавершённой сессии); усилено напоминание о повторной настройке ключа восстановления после сброса мастер-пароля.
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 . -run 'TestTwoFA|TestTOTP|TestRecovery|TestAuthRecovery|TestV2Recovery|TestWindowsHello|TestMasterPasswordHint'` — PASS (включая 6 новых тестов в `v2_totp_recovery_test.go`: выпуск/отсутствие открытых кодов в JSON/нормализация Crockford/сжигание и ротация, сжигание кода при сбросе пароля через ключ и WebAuthn PRF, двухфакторный сброс TOTP по долям и аутентификатору с сохранением обоих слотов, отмена/истечение/блокировка при активной v3-копии); полный `go test -count=1 ./...` — PASS (все 14 пакетов); `go build -tags "desktop,production"` — OK.
+- Frontend и E2E: `npm --prefix frontend test` — **26/26 PASS**; `npm --prefix frontend run build` — OK; Playwright E2E — **106/106 PASS** (включая новые сценарии `frontend/e2e/totp-recovery.spec.js` и полную регрессию `recovery-key.spec.js`, `auth-recovery.spec.js`, `redesign.spec.js`, `hint.spec.js`, `windows-hello.spec.js`).
+
 ## 3.0 — интеграция восстановления с аутентификатором WebAuthn PRF (`v2-webauthn-prf-recovery`, Этап 2), 2026-12-08
 
 Ветка `v2-webauthn-prf-recovery` начата от актуального `origin/main` `7d2db41` после прохождения владельцем живого гейта Этапа 1 на физическом Windows 11 Pro `26H2` (`auth-recovery-probe.exe webauthn-prf register/open`: `WEBAUTHN_PRF_REGISTER_OK aaguid=9ddd1817af5a4672a2b93e3dd95000a9 transport=0x10`, `WEBAUTHN_PRF_OPEN_OK bytes=135`).

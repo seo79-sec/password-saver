@@ -34,7 +34,7 @@
     BeginVaultReset, CancelVaultReset, PrepareVaultRecovery, ConfirmVaultRecovery, CancelVaultRecovery,
     PrepareV2VaultRecovery, ConfirmV2VaultRecovery, CancelV2VaultRecovery,
     ExportEncryptedV2Backup, SelectExternalV2Backup, PrepareExternalV2Restore, ConfirmExternalV2Restore, CancelExternalV2Restore,
-    Generate2FA, ConfirmAndEnable2FA, Verify2FA, SetIdleTimeout, TouchActivity, IsLocked, CheckInactivity
+    Generate2FA, ConfirmAndEnable2FA, ConfirmAndEnable2FAWithBackupCodes, Verify2FA, SetIdleTimeout, TouchActivity, IsLocked, CheckInactivity
   } from '../wailsjs/go/main/App.js';
   import { createClipboardController, createGenerationGuard, resolveForGeneration, resolveCapabilityForGeneration, checkHIBPPasswords, IDLE_MINUTES, CLIPBOARD_SECONDS, validChoice, toggleSecretVisibility, loginModeForVaultStatus, canOfferV2BackupRecovery, friendlyBackendError } from './security.js';
 
@@ -127,6 +127,8 @@
   let totpSecret = '';
   let totpQRCode = '';
   let setupCode = '';
+  let twoFABackupCodes = [];
+  let twoFABackupKeepalive = null;
   let idleMinutes = 1;
   let clipboardSeconds = 15;
   let clipboardController;
@@ -156,7 +158,7 @@
     });
     themeController = getThemeController();
     theme = themeController.preference;
-    return () => { componentAlive = false; statusGeneration.invalidate(); themeController.destroy(); };
+    return () => { componentAlive = false; stop2FABackupKeepalive(); statusGeneration.invalidate(); themeController.destroy(); };
   });
 
   function setTheme(value) { theme = themeController.set(value); }
@@ -238,6 +240,7 @@
     totpEnabled = false; editorOpen = false; editorBusy = false; authBusy = false; breachState = 'idle'; activeView = 'passwords'; riskFilter = 'all';
     isLoggedIn = false; accounts = []; workspaceState='local-v2'; workspaceConflicts=0; masterPassword = ''; newPass = ''; twoFACode = '';
     setupCode = ''; totpSecret = ''; totpQRCode = ''; show2FASetupModal = false;
+    close2FABackupCodes();
     show2FAInput = false; visiblePasswordIDs = new Set();
     showAbout = false; showUninstall = false; dialog = { show: false, type: 'alert', title: '', message: '', onConfirm: null, onCancel: null };
     closeMigrationModal(); migrationStage = 'reauth'; migrationPassword = ''; migrationTotp = '';
@@ -708,6 +711,29 @@
 
   function close2FASetup() { show2FASetupModal = false; totpSecret = ''; totpQRCode = ''; setupCode = ''; }
 
+  function stop2FABackupKeepalive() {
+    if (twoFABackupKeepalive) {
+      clearInterval(twoFABackupKeepalive);
+      twoFABackupKeepalive = null;
+    }
+  }
+
+  function close2FABackupCodes() {
+    stop2FABackupKeepalive();
+    if (Array.isArray(twoFABackupCodes)) twoFABackupCodes.fill('');
+    twoFABackupCodes = [];
+  }
+
+  async function openTwoFAResetFrom2FA() {
+    if (authBusy) return;
+    await handleLogout('');
+    if (!componentAlive) return;
+    masterPassword = '';
+    errorMessage = '';
+    lockReason = '';
+    recoveryKeyMode = 'reset-2fa';
+  }
+
   async function handleDelete(id) {
     const generation = sessionGeneration.capture();
     const parent=accounts.find(a=>a.id===id)?.syncVersion||'';
@@ -732,12 +758,30 @@
   async function handleConfirm2FA() {
     const generation = sessionGeneration.capture();
     try {
-      await ConfirmAndEnable2FA(totpSecret, setupCode);
-      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      let codes = null;
+      if (typeof ConfirmAndEnable2FAWithBackupCodes === 'function') {
+        codes = await ConfirmAndEnable2FAWithBackupCodes(totpSecret, setupCode);
+      } else {
+        await ConfirmAndEnable2FA(totpSecret, setupCode);
+      }
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) {
+        if (Array.isArray(codes)) codes.fill('');
+        return;
+      }
       totpEnabled = true;
-      showAlert("Успешно", "Двухфакторная аутентификация успешно включена!");
       show2FASetupModal = false;
       close2FASetup();
+      if (Array.isArray(codes) && codes.length) {
+        twoFABackupCodes = codes;
+        stop2FABackupKeepalive();
+        twoFABackupKeepalive = setInterval(() => {
+          if (componentAlive && isLoggedIn && twoFABackupCodes.length) {
+            TouchActivity().catch(() => {});
+          }
+        }, 20000);
+      } else {
+        showAlert("Успешно", "Двухфакторная аутентификация успешно включена!");
+      }
       loadAccounts();
     } catch (err) { if (sessionGeneration.isCurrent(generation) && isLoggedIn) showAlert('Ошибка', friendlyBackendError(err)); }
   }
@@ -1035,8 +1079,11 @@
       {:else if storageStatus.state === 'ready' && show2FAInput}
         <div class="input-group">
           <p class="accent-text" style="margin: 0; font-size: 0.9rem;">Включена двухфакторная защита</p>
-          <input type="text" bind:value={twoFACode} aria-label="Код TOTP" placeholder="Введите 6-значный код TOTP" maxlength="6" style="text-align: center; letter-spacing: 4px; font-size: 1.2rem;" on:keydown={(e) => e.key === 'Enter' && handleVerify2FA()}/>
+          <input type="text" bind:value={twoFACode} aria-label="Код TOTP" placeholder="Введите 6-значный код TOTP или код XXXX-XXXX" maxlength="16" style="text-align: center; letter-spacing: 2px; font-size: 1.1rem;" on:keydown={(e) => e.key === 'Enter' && handleVerify2FA()}/>
           <button class="submit-btn" style="height: 42px;" disabled={authBusy} on:click={handleVerify2FA}>Подтвердить код</button>
+          {#if vaultStatus.state === 'v2-active'}
+            <button class="btn-micro" style="margin-top: 0;" disabled={authBusy} on:click={openTwoFAResetFrom2FA}>Потеряли доступ к 2FA? Сбросить TOTP</button>
+          {/if}
           <button class="btn-micro" style="margin-top: 0;" on:click={() => handleLogout('')}>Назад к паролю</button>
         </div>
       {/if}
@@ -1116,9 +1163,10 @@
     on:apply={event => { setupHintAction = event.detail.action; setupHintText = event.detail.text; setupHintOpen = false; }}
     on:close={() => setupHintOpen = false}/>
 {/if}
-{#if (recoveryKeyMode === 'recover' && !isLoggedIn && !show2FAInput) || (recoveryKeyMode === 'manage' && isLoggedIn)}
-  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)} on:close={() => recoveryKeyMode = null}
-    on:reset={() => { errorMessage = ''; clearSensitiveState('Мастер-пароль изменён. Войдите с новым паролем. Для будущего восстановления создайте новый ключ.'); refreshVaultStatus(); }}
+{#if ((recoveryKeyMode === 'recover' || recoveryKeyMode === 'reset-2fa') && !isLoggedIn && !show2FAInput) || (recoveryKeyMode === 'manage' && isLoggedIn)}
+  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} resetTwoFA={recoveryKeyMode === 'reset-2fa'} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)} on:close={() => recoveryKeyMode = null}
+    on:reset={() => { errorMessage = ''; clearSensitiveState('Мастер-пароль изменён. Войдите с новым паролем. Затем настройте новый способ восстановления в разделе «Настройки → Ключ восстановления».'); refreshVaultStatus(); }}
+    on:twofaReset={() => { errorMessage = ''; clearSensitiveState('Двухфакторная защита (TOTP) отключена. Войдите с мастер-паролем и при необходимости заново настройте TOTP в разделе «Безопасность».'); refreshVaultStatus(); }}
     on:locked={event => clearSensitiveState('Сессия закрыта. ' + event.detail)}/>
 {/if}
 {#if externalBackupMode && isLoggedIn}
@@ -1237,6 +1285,18 @@
     <div class="field"><span>Секрет TOTP</span><code class="secret-code">{totpSecret}</code></div>
     <label>Код подтверждения<input bind:value={setupCode} inputmode="numeric" maxlength="6" autocomplete="one-time-code"/></label>
     <div class="dialog-buttons"><button class="secondary-button" on:click={close2FASetup}>Отмена</button><button class="primary-button" on:click={handleConfirm2FA}>Включить TOTP</button></div>
+  </Modal>
+{/if}
+{#if twoFABackupCodes.length && isLoggedIn}
+  <Modal title="Сохраните резервные коды 2FA" on:close={close2FABackupCodes}>
+    <p>Двухфакторная аутентификация включена. Сохраните эти 8 одноразовых кодов на бумаге или в отдельном надёжном месте — они показываются только один раз.</p>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;" role="list" aria-label="Резервные коды 2FA">
+      {#each twoFABackupCodes as code, i}
+        <code role="listitem" style="font-family:monospace;font-size:1.02rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;text-align:center;user-select:all;">{i + 1}. {code}</code>
+      {/each}
+    </div>
+    <p class="muted">Любой код можно использовать один раз вместо 6-значного кода TOTP при входе или сбросе мастер-пароля. Вы всегда можете перевыпустить комплект в разделе «Безопасность».</p>
+    <div class="dialog-buttons"><button class="primary-button" on:click={close2FABackupCodes}>Готово, я сохранил коды</button></div>
   </Modal>
 {/if}
 {#if showAbout}<Modal title="О PasswordSaver" on:close={() => showAbout = false}><p>PasswordSaver Standard — локальный менеджер паролей.</p><p class="muted">Разработано студентами МТУСИ: Дрейман Артём, Лосев Илья, Егоров Семен.</p><p class="muted">Версия {version}. Редакция Standard использует AES-256-GCM и Argon2id.</p></Modal>{/if}
