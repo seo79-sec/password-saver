@@ -37,7 +37,7 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
 		OnStartup:        app.startup,
 		Windows:          &windows.Options{WindowClassName: hello.WindowClass},
-		OnBeforeClose:    func(context.Context) bool { app.Logout(); return false },
+		OnBeforeClose:    func(context.Context) bool { return app.handleBeforeClose() },
 		OnShutdown:       func(context.Context) { app.shutdown() },
 		Bind: []interface{}{
 			app,

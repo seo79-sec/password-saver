@@ -33,7 +33,7 @@
     Logout, GetAccounts, AddAccount, AddAccountDetails, DeleteAccount, ResetVault, UpdateAccount, UpdateAccountDetails, ToggleAccountFavorite, GeneratePassphrase, ChangeMasterPassword, ChangeMasterPasswordWithHint,
     UpdateV3Account, DeleteV3Account,
     GetDevicesStatus,
-    GetOSSecurityStatus, SetScreenCaptureProtection, SetLockOnOSLock, CopySecretToClipboard,
+    GetOSSecurityStatus, SetScreenCaptureProtection, SetLockOnOSLock, SetMinimizeToTray, SetLockOnMinimize, CopySecretToClipboard,
     BeginVaultReset, CancelVaultReset, PrepareVaultRecovery, ConfirmVaultRecovery, CancelVaultRecovery,
     PrepareV2VaultRecovery, ConfirmV2VaultRecovery, CancelV2VaultRecovery,
     ExportEncryptedV2Backup, SelectExternalV2Backup, PrepareExternalV2Restore, ConfirmExternalV2Restore, CancelExternalV2Restore,
@@ -145,7 +145,7 @@
   let twoFABackupKeepalive = null;
   let idleMinutes = 1;
   let clipboardSeconds = 15;
-  let osSecurity = { supported: false, screenCaptureProtected: false, lockOnOSLock: false, secureClipboardNative: false };
+  let osSecurity = { supported: false, screenCaptureProtected: false, lockOnOSLock: false, secureClipboardNative: false, trayAvailable: false, minimizeToTray: false, lockOnMinimize: false };
   let osSecurityBusy = false;
   let clipboardController;
   let lockPoll;
@@ -176,7 +176,11 @@
       if (!componentAlive || !isLoggedIn) return;
       const msg = reason === 'suspend'
         ? 'Хранилище заблокировано перед переходом Windows в сон'
-        : 'Хранилище заблокировано при блокировке экрана Windows';
+        : reason === 'minimize'
+          ? 'Хранилище заблокировано при сворачивании окна'
+          : reason === 'tray'
+            ? 'Хранилище заблокировано из системного трея'
+            : 'Хранилище заблокировано при блокировке экрана Windows';
       clearSensitiveState(msg);
     });
     clipboardController = createClipboardController(navigator.clipboard, clipboardSeconds, () => {
@@ -566,6 +570,38 @@
     osSecurityBusy = true;
     try {
       const updated = await SetLockOnOSLock(Boolean(enabled));
+      if (componentAlive && updated) osSecurity = updated;
+    } catch (err) {
+      if (componentAlive) {
+        toastMessage = friendlyBackendError(err);
+        setTimeout(() => toastMessage = '', 3500);
+      }
+    } finally {
+      if (componentAlive) osSecurityBusy = false;
+    }
+  }
+
+  async function toggleMinimizeToTray(enabled) {
+    if (osSecurityBusy) return;
+    osSecurityBusy = true;
+    try {
+      const updated = await SetMinimizeToTray(Boolean(enabled));
+      if (componentAlive && updated) osSecurity = updated;
+    } catch (err) {
+      if (componentAlive) {
+        toastMessage = friendlyBackendError(err);
+        setTimeout(() => toastMessage = '', 3500);
+      }
+    } finally {
+      if (componentAlive) osSecurityBusy = false;
+    }
+  }
+
+  async function toggleLockOnMinimize(enabled) {
+    if (osSecurityBusy) return;
+    osSecurityBusy = true;
+    try {
+      const updated = await SetLockOnMinimize(Boolean(enabled));
       if (componentAlive && updated) osSecurity = updated;
     } catch (err) {
       if (componentAlive) {
@@ -1317,6 +1353,8 @@
         on:uninstall={() => showUninstall = true}
         on:screenCapture={e => toggleScreenCaptureProtection(e.detail)}
         on:osLock={e => toggleLockOnOSLock(e.detail)}
+        on:minimizeToTray={e => toggleMinimizeToTray(e.detail)}
+        on:lockOnMinimize={e => toggleLockOnMinimize(e.detail)}
         on:theme={e => setTheme(e.detail)} on:idle={e => setIdlePreference(e.detail)} on:clipboard={e => setClipboardPreference(e.detail)} on:about={() => showAbout = true}
         on:changePassword={() => { if (canChangeMasterPassword) passwordChangeOpen = true; }}
         on:recoveryKey={() => { if (canChangeMasterPassword) { recoveryKeyAction = 'create'; recoveryKeyMode = 'manage'; } }}

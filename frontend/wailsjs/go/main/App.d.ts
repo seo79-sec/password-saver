@@ -198,6 +198,8 @@ export function GetWindowsHelloStatus():Promise<main.WindowsHelloStatus>;
 
 export function GetWindowsInstallInfo():Promise<main.WindowsInstallInfo>;
 
+export function HandleWindowMinimise():Promise<void>;
+
 export function ImportV3ReconnectCheckpoint(arg1:string):Promise<main.DeviceReconnectPreview>;
 
 export function IsLocked():Promise<boolean>;
@@ -268,6 +270,8 @@ export function PrepareV3RecoveryKeyReset(arg1:string,arg2:string,arg3:string,ar
 
 export function PrepareV3RecoverySharesReset(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
 
+export function QuitApp():Promise<void>;
+
 export function PrepareVaultRecovery(arg1:string):Promise<string>;
 
 export function ProbeV3RelayConnection(arg1:string,arg2:string,arg3:string):Promise<main.RelayProbeResult>;
@@ -316,7 +320,11 @@ export function SetIdleTimeout(arg1:number):Promise<void>;
 
 export function SetLockOnOSLock(arg1:boolean):Promise<main.OSSecurityStatus>;
 
+export function SetLockOnMinimize(arg1:boolean):Promise<main.OSSecurityStatus>;
+
 export function SetMasterPasswordHint(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<main.MasterPasswordHintStatus>;
+
+export function SetMinimizeToTray(arg1:boolean):Promise<main.OSSecurityStatus>;
 
 export function SetScreenCaptureProtection(arg1:boolean):Promise<main.OSSecurityStatus>;
 

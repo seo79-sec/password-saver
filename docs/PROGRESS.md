@@ -1,3 +1,22 @@
+## 3.0 — системный трей Windows, сворачивание в трей, автоблокировка при сворачивании и финальная сборка Wails x64 (PR #97, `pr97-windows-tray-and-final-build`), 2026-12-10
+
+Ветка `pr97-windows-tray-and-final-build` (PR #97, финальный этап серии Desktop 3.0 от актуального `origin/main` `cd4491c` после PR #96) завершает доводку десктопного клиента Windows:
+
+- **Нативный системный трей Windows (`internal/ossec/tray_windows.go`, `tray_other.go`, `tray_types.go`, `ossec.go`):**
+  - Реализована чистая Win32-интеграция через `Shell_NotifyIconW` (без сторонних CGO-зависимостей и без `unsafeptr`-предупреждений `go vet`), проверено точное выравнивание структуры `NOTIFYICONDATAW` на x64 (`976` байт).
+  - Выделенный OS-поток регистрирует иконку приложения, обрабатывает перезапуск Проводника (`TaskbarCreated`), левый/двойной клик («Открыть») и правый клик с нативным контекстным меню: **«Открыть PasswordSaver»**, **«Заблокировать хранилище»**, **«Выход»**.
+  - Корректно деградирует с `ErrTrayUnavailable` в headless/CI-сессиях без `Shell_TrayWnd`.
+- **Сворачивание в трей и блокировка при сворачивании (`os_security.go`, `app.go`, `main.go`, `WindowBar.svelte`, `SettingsView.svelte`, `App.svelte`):**
+  - Расширен `OSSecurityStatus` полями `trayAvailable`, `minimizeToTray`, `lockOnMinimize`; экспортированы Wails-методы `SetMinimizeToTray`, `SetLockOnMinimize`, `HandleWindowMinimise`, `QuitApp`.
+  - В «Настройки → Защита среды Windows» добавлены переключатели «Сворачивать в системный трей Windows» и «Блокировать хранилище при сворачивании окна».
+  - Кнопка сворачивания в кастомном заголовке (`WindowBar.svelte`) и `OnBeforeClose` (`main.go`) при включённых опциях блокируют хранилище (с очисткой RAM и буфера обмена) и скрывают окно в трей; пункт «Выход» в трее (`QuitApp`) завершает процесс полностью.
+
+### Автоматические проверки и финальная сборка
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 ./internal/ossec` — PASS; `go test -race -count=1 . -run 'TestLoginV2WithAuth|TestOSSecurityControls|TestSystemTrayMinimizeToTray'` — PASS; полный `go test -count=1 ./...` — **PASS (все 15 пакетов)**.
+- Frontend и E2E: `npm --prefix frontend test` — **28/28 PASS**; `npm --prefix frontend run build` — OK; Playwright E2E — **115/115 PASS** (включая расширенный `frontend/e2e/os-security-and-hello-login.spec.js`).
+- Производственная сборка Windows x64: `wails build -platform windows/amd64 -skipbindings -s` (Wails CLI v2.12.0) — **OK** (`build/bin/password-saver.exe`, 21.97 МБ, собран за 5.04 с; `build/windows/installer/project.nsi` готов к сборке NSIS-установщика в CI).
+
 ## 3.0 — визуальный редизайн, мастер-детальный инспектор записей, офлайн-аватары доменов и индикаторы гигиены (PR #96, `pr96-visual-redesign-master-detail`), 2026-12-10
 
 Ветка `pr96-visual-redesign-master-detail` (PR #96, от актуального `origin/main` `837127c` после PR #95) доводит визуальную часть десктопного клиента до уровня современного менеджера паролей при полном отсутствии внешних сетевых запросов и полной обратной совместимости:

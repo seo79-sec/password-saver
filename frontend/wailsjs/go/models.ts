@@ -1209,6 +1209,9 @@ export namespace main {
 	    screenCaptureProtected: boolean;
 	    lockOnOSLock: boolean;
 	    secureClipboardNative: boolean;
+	    trayAvailable: boolean;
+	    minimizeToTray: boolean;
+	    lockOnMinimize: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new OSSecurityStatus(source);
@@ -1220,6 +1223,9 @@ export namespace main {
 	        this.screenCaptureProtected = source["screenCaptureProtected"];
 	        this.lockOnOSLock = source["lockOnOSLock"];
 	        this.secureClipboardNative = source["secureClipboardNative"];
+	        this.trayAvailable = source["trayAvailable"];
+	        this.minimizeToTray = source["minimizeToTray"];
+	        this.lockOnMinimize = source["lockOnMinimize"];
 	    }
 	}
 	export class WindowsInstallInfo {

@@ -8,7 +8,7 @@
   import { createEventDispatcher } from 'svelte';
   import { IDLE_MINUTES, CLIPBOARD_SECONDS } from '../security.js';
   export let theme, idleMinutes, clipboardSeconds;
-  export let osSecurity = { supported: false, screenCaptureProtected: false, lockOnOSLock: false, secureClipboardNative: false };
+  export let osSecurity = { supported: false, screenCaptureProtected: false, lockOnOSLock: false, secureClipboardNative: false, trayAvailable: false, minimizeToTray: false, lockOnMinimize: false };
   export let osSecurityBusy = false;
   export let canChangeMasterPassword = false;
   export let vaultState = '';
@@ -49,6 +49,16 @@
     <label class="check-container">
       <input type="checkbox" checked={osSecurity.lockOnOSLock} disabled={osSecurityBusy} on:change={e => dispatch('osLock', e.currentTarget.checked)} />
       Автоблокировка при блокировке экрана (Win+L) или сне Windows
+    </label>
+    {#if osSecurity.trayAvailable}
+      <label class="check-container">
+        <input type="checkbox" checked={osSecurity.minimizeToTray} disabled={osSecurityBusy} on:change={e => dispatch('minimizeToTray', e.currentTarget.checked)} />
+        Сворачивать в системный трей Windows (вместо панели задач и закрытия)
+      </label>
+    {/if}
+    <label class="check-container">
+      <input type="checkbox" checked={osSecurity.lockOnMinimize} disabled={osSecurityBusy} on:change={e => dispatch('lockOnMinimize', e.currentTarget.checked)} />
+      Блокировать хранилище при сворачивании окна
     </label>
     <p class="muted">Защищённый буфер обмена Windows: {osSecurity.secureClipboardNative ? 'активен (исключён из истории Win+V и облачной синхронизации)' : 'включён на уровне ОС (в браузерном тесте используется Web Clipboard)'}.</p>
   </section>

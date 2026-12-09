@@ -23,7 +23,12 @@ var (
 	osSecCopySecretToClipboard = ossec.CopySecretToClipboard
 	osSecClearClipboardIfMatch = ossec.ClearSecretFromClipboardIfUnchanged
 	osSecStartSessionMonitor   = ossec.StartSessionLockMonitor
+	osSecStartSystemTray       = ossec.StartSystemTray
 	osSecEmitLockedEvent       = emitOSLockedEvent
+	osSecWindowShow            = wailsWindowShow
+	osSecWindowHide            = wailsWindowHide
+	osSecWindowMinimise        = wailsWindowMinimise
+	osSecAppQuit               = wailsAppQuit
 
 	errOSSecurityUnsupported = errors.New("защита уровня ОС доступна только на Windows")
 	errClipboardEmpty        = errors.New("нельзя скопировать пустое значение")
@@ -37,6 +42,9 @@ type OSSecurityStatus struct {
 	ScreenCaptureProtected bool `json:"screenCaptureProtected"`
 	LockOnOSLock           bool `json:"lockOnOSLock"`
 	SecureClipboardNative  bool `json:"secureClipboardNative"`
+	TrayAvailable          bool `json:"trayAvailable"`
+	MinimizeToTray         bool `json:"minimizeToTray"`
+	LockOnMinimize         bool `json:"lockOnMinimize"`
 }
 
 func emitOSLockedEvent(ctx context.Context, reason string) {
@@ -44,6 +52,35 @@ func emitOSLockedEvent(ctx context.Context, reason string) {
 		return
 	}
 	wailsruntime.EventsEmit(ctx, "os-locked", reason)
+}
+
+func wailsWindowShow(ctx context.Context) {
+	if ctx == nil || ctx.Value("events") == nil {
+		return
+	}
+	wailsruntime.WindowUnminimise(ctx)
+	wailsruntime.WindowShow(ctx)
+}
+
+func wailsWindowHide(ctx context.Context) {
+	if ctx == nil || ctx.Value("events") == nil {
+		return
+	}
+	wailsruntime.WindowHide(ctx)
+}
+
+func wailsWindowMinimise(ctx context.Context) {
+	if ctx == nil || ctx.Value("events") == nil {
+		return
+	}
+	wailsruntime.WindowMinimise(ctx)
+}
+
+func wailsAppQuit(ctx context.Context) {
+	if ctx == nil || ctx.Value("events") == nil {
+		return
+	}
+	wailsruntime.Quit(ctx)
 }
 
 // GetOSSecurityStatus returns current Windows OS hardening settings.
@@ -56,6 +93,9 @@ func (a *App) GetOSSecurityStatus() OSSecurityStatus {
 		ScreenCaptureProtected: supported && a.screenCaptureProtected,
 		LockOnOSLock:           supported && a.lockOnOSLock,
 		SecureClipboardNative:  supported,
+		TrayAvailable:          supported && a.trayActive,
+		MinimizeToTray:         supported && a.trayActive && a.minimizeToTray,
+		LockOnMinimize:         supported && a.lockOnMinimize,
 	}
 }
 
@@ -95,6 +135,108 @@ func (a *App) SetLockOnOSLock(enabled bool) (OSSecurityStatus, error) {
 	a.lockOnOSLock = enabled
 	a.mu.Unlock()
 	return a.GetOSSecurityStatus(), nil
+}
+
+// SetMinimizeToTray toggles hiding PasswordSaver to the Windows notification
+// area instead of keeping it on the taskbar or exiting on window close.
+func (a *App) SetMinimizeToTray(enabled bool) (OSSecurityStatus, error) {
+	if !osSecSupported() {
+		return a.GetOSSecurityStatus(), errOSSecurityUnsupported
+	}
+	a.mu.Lock()
+	if enabled && !a.trayActive {
+		a.mu.Unlock()
+		return a.GetOSSecurityStatus(), ossec.ErrTrayUnavailable
+	}
+	a.minimizeToTray = enabled
+	a.mu.Unlock()
+	return a.GetOSSecurityStatus(), nil
+}
+
+// SetLockOnMinimize toggles automatic vault locking whenever the main window is
+// minimized or hidden to the system tray.
+func (a *App) SetLockOnMinimize(enabled bool) (OSSecurityStatus, error) {
+	if !osSecSupported() {
+		return a.GetOSSecurityStatus(), errOSSecurityUnsupported
+	}
+	a.mu.Lock()
+	a.lockOnMinimize = enabled
+	a.mu.Unlock()
+	return a.GetOSSecurityStatus(), nil
+}
+
+// HandleWindowMinimise is invoked by the custom Windows titlebar minimize
+// button. It locks the vault if LockOnMinimize is enabled and hides to the
+// system tray when MinimizeToTray is active.
+func (a *App) HandleWindowMinimise() {
+	a.mu.Lock()
+	ctx := a.ctx
+	lockOnMin := a.lockOnMinimize
+	hideToTray := a.minimizeToTray && a.trayActive
+	wasOpen := a.cm != nil || a.v2Session != nil || a.vault != nil
+	if lockOnMin {
+		a.logoutLocked()
+	}
+	a.mu.Unlock()
+
+	if lockOnMin && wasOpen {
+		osSecEmitLockedEvent(ctx, "minimize")
+	}
+	if hideToTray {
+		osSecWindowHide(ctx)
+		return
+	}
+	osSecWindowMinimise(ctx)
+}
+
+// QuitApp explicitly exits the application even when MinimizeToTray is enabled.
+func (a *App) QuitApp() {
+	a.mu.Lock()
+	ctx := a.ctx
+	a.quitting = true
+	a.logoutLocked()
+	a.mu.Unlock()
+	osSecAppQuit(ctx)
+}
+
+func (a *App) handleBeforeClose() bool {
+	a.mu.Lock()
+	ctx := a.ctx
+	hideToTray := !a.quitting && a.minimizeToTray && a.trayActive
+	lockOnMin := a.lockOnMinimize
+	wasOpen := a.cm != nil || a.v2Session != nil || a.vault != nil
+	if hideToTray {
+		if lockOnMin {
+			a.logoutLocked()
+		}
+		a.mu.Unlock()
+		if lockOnMin && wasOpen {
+			osSecEmitLockedEvent(ctx, "minimize")
+		}
+		osSecWindowHide(ctx)
+		return true
+	}
+	a.logoutLocked()
+	a.mu.Unlock()
+	return false
+}
+
+func (a *App) restoreFromTray() {
+	a.mu.RLock()
+	ctx := a.ctx
+	a.mu.RUnlock()
+	osSecWindowShow(ctx)
+}
+
+func (a *App) lockFromTray() {
+	a.mu.Lock()
+	ctx := a.ctx
+	wasOpen := a.cm != nil || a.v2Session != nil || a.vault != nil
+	a.logoutLocked()
+	a.mu.Unlock()
+	if wasOpen {
+		osSecEmitLockedEvent(ctx, "tray")
+	}
 }
 
 // CopySecretToClipboard writes a secret to the Windows clipboard with
@@ -224,6 +366,18 @@ func (a *App) startOSSecurityLocked() {
 			a.handleOSSessionLockEvent(reason)
 		})
 	}
+	if a.stopSystemTray == nil {
+		if stopTray, err := osSecStartSystemTray("PasswordSaver", ossec.TrayCallbacks{
+			OnOpen: func() { a.restoreFromTray() },
+			OnLock: func() { a.lockFromTray() },
+			OnQuit: func() { a.QuitApp() },
+		}); err == nil && stopTray != nil {
+			a.stopSystemTray = stopTray
+			a.trayActive = true
+		} else {
+			a.trayActive = false
+		}
+	}
 }
 
 func (a *App) stopOSSecurityLocked() {
@@ -234,5 +388,10 @@ func (a *App) stopOSSecurityLocked() {
 	if a.stopSessionMonitor != nil {
 		a.stopSessionMonitor()
 		a.stopSessionMonitor = nil
+	}
+	if a.stopSystemTray != nil {
+		a.stopSystemTray()
+		a.stopSystemTray = nil
+		a.trayActive = false
 	}
 }
