@@ -62,6 +62,7 @@ jobs:
       product-version: ${{ steps.package-candidate.outputs.product-version }}
       zip-sha256: ${{ steps.package-candidate.outputs.zip-sha256 }}
       exe-sha256: ${{ steps.package-candidate.outputs.exe-sha256 }}
+      installer-sha256: ${{ steps.package-candidate.outputs.installer-sha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -105,8 +106,21 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
 
-      - name: Build Windows desktop application
-        run: wails build -platform windows/amd64
+      - name: Install pinned NSIS
+        run: choco install nsis --version=3.11 --yes --no-progress --allow-downgrade
+
+      - name: Build Windows desktop application and installer
+        shell: pwsh
+        run: |
+          $env:PATH = "${env:ProgramFiles(x86)}\NSIS;$env:PATH"
+          if ((makensis -VERSION) -notmatch '^v3\.11(?:\s|$)') { throw 'Expected NSIS 3.11' }
+          wails build -platform windows/amd64 -nsis
+
+      - name: Test Windows setup, upgrade and removal in the runner profile
+        shell: pwsh
+        run: |
+          $env:PATH = "${env:ProgramFiles(x86)}\NSIS;$env:PATH"
+          ./.github/scripts/test_windows_installer.ps1
 
       - name: Check Windows executable
         shell: pwsh
@@ -226,18 +240,30 @@ jobs:
           $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $manifest = "$zipPath.sha256"
           [IO.File]::WriteAllText($manifest, "$zipHash  $artifactName.zip`n", [Text.Encoding]::ASCII)
+          $installerName = "$artifactName-Setup.exe"
+          $installerPath = Join-Path $root $installerName
+          Copy-Item -LiteralPath 'build/bin/password-saver-amd64-installer.exe' -Destination $installerPath
+          $installerVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($installerPath)
+          if ($installerVersion.FileVersion -cne $version -or $installerVersion.ProductVersion -cne $version) {
+            throw 'Windows installer version mismatch'
+          }
+          $installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$installerPath.sha256", "$installerHash  $installerName`n", [Text.Encoding]::ASCII)
           "artifact-name=$artifactName" >> $env:GITHUB_OUTPUT
           "product-version=$version" >> $env:GITHUB_OUTPUT
           "zip-path=$zipPath" >> $env:GITHUB_OUTPUT
           "manifest-path=$manifest" >> $env:GITHUB_OUTPUT
           "zip-sha256=$zipHash" >> $env:GITHUB_OUTPUT
           "exe-sha256=$hash" >> $env:GITHUB_OUTPUT
+          "installer-path=$installerPath" >> $env:GITHUB_OUTPUT
+          "installer-sha256=$installerHash" >> $env:GITHUB_OUTPUT
           @"
           ### Windows x64 release candidate
 
           Sign in to GitHub and download **$artifactName** under **Artifacts** in the
           [run summary]($runUrl). Extract the outer download. Verify **$artifactName.zip**
           against **$artifactName.zip.sha256**, then unpack and open **PasswordSaver/README.txt**.
+          Verify **$installerName** against **$installerName.sha256**.
           Use a dedicated Windows test profile with synthetic data.
 
           Commit: $env:GITHUB_SHA · Source: $env:GITHUB_REF · Attempt: $env:GITHUB_RUN_ATTEMPT
@@ -250,6 +276,17 @@ jobs:
           path: |
             ${{ steps.package-candidate.outputs.zip-path }}
             ${{ steps.package-candidate.outputs.manifest-path }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package-candidate.outputs.artifact-name }}-Setup
+          path: |
+            ${{ steps.package-candidate.outputs.installer-path }}
+            ${{ steps.package-candidate.outputs.installer-path }}.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -274,3 +311,21 @@ jobs:
           EXPECTED_ZIP_SHA256: ${{ needs.windows.outputs.zip-sha256 }}
           EXPECTED_EXE_SHA256: ${{ needs.windows.outputs.exe-sha256 }}
         run: python3 .github/scripts/verify_windows_candidate.py
+
+      - name: Download the uploaded installer
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows.outputs.artifact-name }}-Setup
+          path: downloaded-setup
+
+      - name: Verify the downloaded installer independently
+        env:
+          ARTIFACT_NAME: ${{ needs.windows.outputs.artifact-name }}
+          EXPECTED_INSTALLER_SHA256: ${{ needs.windows.outputs.installer-sha256 }}
+        shell: bash
+        working-directory: downloaded-setup
+        run: |
+          set -euo pipefail
+          name="$ARTIFACT_NAME-Setup.exe"
+          printf '%s  %s\n' "$EXPECTED_INSTALLER_SHA256" "$name" | cmp - "$name.sha256"
+          sha256sum --strict -c "$name.sha256"
