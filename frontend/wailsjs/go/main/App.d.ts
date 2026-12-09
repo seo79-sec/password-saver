@@ -8,6 +8,8 @@ export function AcceptV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promis
 
 export function AddAccount(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function AddAccountDetails(arg1:main.AccountInput):Promise<void>;
+
 export function ApplyV3ReconnectReview(arg1:string,arg2:string):Promise<main.DeviceReconnectReview>;
 
 export function ApproveManagedV3Pairing(arg1:string,arg2:string,arg3:string):Promise<void>;
@@ -160,9 +162,13 @@ export function Generate2FA():Promise<main.TOTPSetup>;
 
 export function GenerateMasterPasswordHint(arg1:string):Promise<string>;
 
+export function GeneratePassphrase(arg1:number,arg2:string,arg3:boolean):Promise<string>;
+
 export function GenerateTwoFABackupCodes(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function GetAccounts():Promise<Array<main.Account>>;
+
+export function GetAccountTOTPCode(arg1:string):Promise<main.AccountTOTPCode>;
 
 export function GetAuthRecoveryStatus():Promise<main.AuthRecoveryStatus>;
 
@@ -312,9 +318,13 @@ export function SubmitV3LANRequest(arg1:string,arg2:string):Promise<main.LANJoin
 
 export function SwitchV3TransportMode(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string):Promise<main.RelaySwitchResult>;
 
+export function ToggleAccountFavorite(arg1:string,arg2:string):Promise<void>;
+
 export function TouchActivity():Promise<void>;
 
 export function UpdateAccount(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function UpdateAccountDetails(arg1:string,arg2:main.AccountInput,arg3:string):Promise<void>;
 
 export function UpdateV3Account(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<void>;
 

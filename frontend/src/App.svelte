@@ -28,7 +28,7 @@
     PrepareStorageLocationMigration, ConfirmStorageLocationMigration, CancelStorageLocationMigration,
     SelectLegacyStorageDirectory, PrepareSelectedStorageLocationMigration, CancelLegacyStorageSelection,
     PrepareV2Migration, ConfirmV2Migration, BeginCancelV2Preparation, ConfirmCancelV2Preparation,
-    Logout, GetAccounts, AddAccount, DeleteAccount, ResetVault, UpdateAccount, ChangeMasterPassword, ChangeMasterPasswordWithHint,
+    Logout, GetAccounts, AddAccount, AddAccountDetails, DeleteAccount, ResetVault, UpdateAccount, UpdateAccountDetails, ToggleAccountFavorite, GeneratePassphrase, ChangeMasterPassword, ChangeMasterPasswordWithHint,
     UpdateV3Account, DeleteV3Account,
     GetDevicesStatus,
     BeginVaultReset, CancelVaultReset, PrepareVaultRecovery, ConfirmVaultRecovery, CancelVaultRecovery,
@@ -93,6 +93,11 @@
   let newTitle = '';
   let newLogin = '';
   let newPass = '';
+  let newURL = '';
+  let newNotes = '';
+  let newFavorite = false;
+  let newTOTPSecret = '';
+  let editingHistory = [];
   let visiblePasswordIDs = new Set();
   let selectedCategory = 'Общие';
   let editingId = null;
@@ -472,12 +477,43 @@
   }
 
   function generatePassword(options) {
-    const { length = 16, numbers = true, symbols = true } = options || {};
+    const { length = 16, numbers = true, symbols = true, excludeAmbiguous = false } = options || {};
     let chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
     if (numbers) chars += '0123456789';
     if (symbols) chars += '!@#$%^&*()_+-=?';
+    if (excludeAmbiguous) chars = chars.replace(/[0O1lI]/g, '');
     const bytes = new Uint32Array(length); window.crypto.getRandomValues(bytes);
     newPass = Array.from(bytes, value => chars[value % chars.length]).join('');
+  }
+
+  async function generatePassphrase(options) {
+    const { words = 5, separator = '-', includeNumber = true } = options || {};
+    try {
+      const phrase = await GeneratePassphrase(words, separator, includeNumber);
+      if (phrase) newPass = phrase;
+    } catch {
+      generatePassword({ length: 20, numbers: true, symbols: true });
+    }
+  }
+
+  function handleWindowKeydown(event) {
+    handleActivity();
+    if (!isLoggedIn || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    const modalOpen = editorOpen || dialog.show || passwordChangeOpen || masterHintOpen || Boolean(recoveryKeyMode) || Boolean(externalBackupMode) || show2FASetupModal || twoFABackupCodes.length > 0 || showMigrationModal || showStorageMigrationModal || showAbout || showUninstall;
+    if (modalOpen) return;
+    const k = String(event.key || '').toLowerCase();
+    if (k === 'f') {
+      event.preventDefault();
+      activeView = 'passwords';
+      setTimeout(() => document.getElementById('vault-search-input')?.focus(), 0);
+    } else if (k === 'n') {
+      event.preventDefault();
+      activeView = 'passwords';
+      addRecord();
+    } else if (k === 'l') {
+      event.preventDefault();
+      handleLogout('Хранилище заблокировано');
+    }
   }
 
   async function copyData(text) {
@@ -687,19 +723,52 @@
     if (!newTitle || !newLogin || !newPass) { showAlert("Внимание", "Заполните все поля перед сохранением."); return; }
     editorBusy = true;
     const combinedTitle = `${newTitle}|||${selectedCategory}`;
+    const payload = {
+      title: combinedTitle,
+      login: newLogin,
+      password: newPass,
+      url: newURL,
+      notes: newNotes,
+      favorite: Boolean(newFavorite),
+      totpSecret: newTOTPSecret,
+    };
     try {
-      if (editingId) { if(editingVersion) await UpdateV3Account(editingId, combinedTitle, newLogin, newPass, editingVersion); else await UpdateAccount(editingId, combinedTitle, newLogin, newPass); }
-      else { await AddAccount(combinedTitle, newLogin, newPass); }
+      if (editingId) {
+        if (typeof UpdateAccountDetails === 'function') {
+          await UpdateAccountDetails(editingId, payload, editingVersion || '');
+        } else if (editingVersion) {
+          await UpdateV3Account(editingId, combinedTitle, newLogin, newPass, editingVersion);
+        } else {
+          await UpdateAccount(editingId, combinedTitle, newLogin, newPass);
+        }
+      } else if (typeof AddAccountDetails === 'function') {
+        await AddAccountDetails(payload);
+      } else {
+        await AddAccount(combinedTitle, newLogin, newPass);
+      }
       if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
       editorOpen = false; cancelEdit(); loadAccounts(); await refreshVaultStatus();
     } catch (err) { if (sessionGeneration.isCurrent(generation)) await reportBackendFailure(err); }
     finally { if (sessionGeneration.isCurrent(generation)) editorBusy = false; }
   }
 
+  async function handleToggleFavorite(acc) {
+    if (!isLoggedIn || !acc?.id) return;
+    const generation = sessionGeneration.capture();
+    try {
+      await ToggleAccountFavorite(acc.id, acc.syncVersion || '');
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      loadAccounts();
+    } catch (err) { if (sessionGeneration.isCurrent(generation)) await reportBackendFailure(err); }
+  }
+
   function startEdit(acc) {
-    editingVersion=acc.syncVersion||'';
+    editingVersion = acc.syncVersion || '';
     editingId = acc.id; const [title, category] = acc.title.split('|||');
     newTitle = title; newLogin = acc.login; newPass = acc.password; selectedCategory = category || 'Общие';
+    newURL = acc.url || ''; newNotes = acc.notes || ''; newFavorite = Boolean(acc.favorite);
+    newTOTPSecret = acc.totpSecret || '';
+    editingHistory = Array.isArray(acc.passwordHistory) ? acc.passwordHistory : [];
 
     editorOpen = true;
   }
@@ -707,7 +776,11 @@
   function addRecord() { cancelEdit(); editorOpen = true; }
   function closeEditor() { editorOpen = false; cancelEdit(); }
 
-  function cancelEdit() { editingId = null; editingVersion=''; newTitle = ''; newLogin = ''; newPass = ''; selectedCategory = 'Общие'; }
+  function cancelEdit() {
+    editingId = null; editingVersion = ''; newTitle = ''; newLogin = ''; newPass = '';
+    newURL = ''; newNotes = ''; newFavorite = false; newTOTPSecret = ''; editingHistory = [];
+    selectedCategory = 'Общие';
+  }
 
   function togglePassword(id) {
     visiblePasswordIDs = toggleSecretVisibility(visiblePasswordIDs, id);
@@ -1004,7 +1077,7 @@
   }
 </script>
 
-<svelte:window on:mousemove={handleActivity} on:keydown={handleActivity} on:click={handleActivity} on:touchstart={handleActivity} on:wheel={handleActivity}/>
+<svelte:window on:mousemove={handleActivity} on:keydown={handleWindowKeydown} on:click={handleActivity} on:touchstart={handleActivity} on:wheel={handleActivity}/>
 {#if toastMessage}<div class="toast" role="status">{toastMessage}</div>{/if}
 {#if !isLoggedIn}
   <LoginView {theme} on:change={e => setTheme(e.detail)}>
@@ -1126,7 +1199,7 @@
         {#if workspaceActive}<p class="risk-summary">{workspaceState==='local-v2-copy'?'Открыта локальная копия v2':'Открыта рабочая копия v3'}. Конфликтов: {workspaceConflicts}. <button class="text-button" on:click={()=>navigate('devices')}>Устройства и обмен</button></p>{/if}
         <SearchAndFilters {accounts} bind:query={searchQuery} bind:category={activeFilter} bind:risk={riskFilter}/>
         {#if riskFilter !== 'all'}<div class="risk-summary"><span>Фильтр безопасности: {{ weak:'слабые', reused:'повторяющиеся', old:'старше 180 дней', breached:'найденные в утечках' }[riskFilter]}</span><button class="text-button" on:click={() => riskFilter = 'all'}>Сбросить</button></div>{/if}
-        <PasswordList accounts={filteredAccounts} total={accounts.length} visibleIDs={visiblePasswordIDs} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)}/>
+        <PasswordList accounts={filteredAccounts} total={accounts.length} visibleIDs={visiblePasswordIDs} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
         <StorageStatusBar storage={displayedStorage} on:click={() => handleLogout('Хранилище заблокировано')}/>
       </div>
     {:else if activeView === 'vaults'}
@@ -1200,7 +1273,7 @@
     {#if externalRestoreError}<p class="error" role="alert">{externalRestoreError}</p>{/if}
   </Modal>
 {/if}
-{#if editorOpen && isLoggedIn}<PasswordEditor bind:title={newTitle} bind:login={newLogin} bind:password={newPass} bind:category={selectedCategory} editing={!!editingId} busy={editorBusy} on:save={handleSave} on:close={closeEditor} on:generate={e => generatePassword(e.detail)}/>{/if}
+{#if editorOpen && isLoggedIn}<PasswordEditor bind:title={newTitle} bind:login={newLogin} bind:password={newPass} bind:category={selectedCategory} bind:url={newURL} bind:notes={newNotes} bind:favorite={newFavorite} bind:totpSecret={newTOTPSecret} passwordHistory={editingHistory} editing={!!editingId} busy={editorBusy} on:save={handleSave} on:close={closeEditor} on:copy={e => copyData(e.detail)} on:generate={e => generatePassword(e.detail)} on:generatePassphrase={e => generatePassphrase(e.detail)}/>{/if}
 {#if dialog.show}
   <Modal title={dialog.title} on:close={closeDialog}><p class="dialog-message">{dialog.message}</p><div class="dialog-buttons"><button class="secondary-button" on:click={closeDialog}>{dialog.type === 'confirm' ? 'Отмена' : 'Понятно'}</button>{#if dialog.type === 'confirm'}<button class="primary-button" on:click={confirmDialog}>Подтвердить</button>{/if}</div></Modal>
 {/if}

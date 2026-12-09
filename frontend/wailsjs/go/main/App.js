@@ -10,6 +10,10 @@ export function AddAccount(arg1, arg2, arg3) {
   return window['go']['main']['App']['AddAccount'](arg1, arg2, arg3);
 }
 
+export function AddAccountDetails(arg1) {
+  return window['go']['main']['App']['AddAccountDetails'](arg1);
+}
+
 export function ApplyV3ReconnectReview(arg1, arg2) {
   return window['go']['main']['App']['ApplyV3ReconnectReview'](arg1, arg2);
 }
@@ -314,12 +318,20 @@ export function GenerateMasterPasswordHint(arg1) {
   return window['go']['main']['App']['GenerateMasterPasswordHint'](arg1);
 }
 
+export function GeneratePassphrase(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GeneratePassphrase'](arg1, arg2, arg3);
+}
+
 export function GenerateTwoFABackupCodes(arg1, arg2) {
   return window['go']['main']['App']['GenerateTwoFABackupCodes'](arg1, arg2);
 }
 
 export function GetAccounts() {
   return window['go']['main']['App']['GetAccounts']();
+}
+
+export function GetAccountTOTPCode(arg1) {
+  return window['go']['main']['App']['GetAccountTOTPCode'](arg1);
 }
 
 export function GetAuthRecoveryStatus() {
@@ -618,12 +630,20 @@ export function SwitchV3TransportMode(arg1, arg2, arg3, arg4, arg5, arg6) {
   return window['go']['main']['App']['SwitchV3TransportMode'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
+export function ToggleAccountFavorite(arg1, arg2) {
+  return window['go']['main']['App']['ToggleAccountFavorite'](arg1, arg2);
+}
+
 export function TouchActivity() {
   return window['go']['main']['App']['TouchActivity']();
 }
 
 export function UpdateAccount(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['UpdateAccount'](arg1, arg2, arg3, arg4);
+}
+
+export function UpdateAccountDetails(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UpdateAccountDetails'](arg1, arg2, arg3);
 }
 
 export function UpdateV3Account(arg1, arg2, arg3, arg4, arg5) {

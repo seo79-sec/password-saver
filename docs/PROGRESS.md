@@ -1,3 +1,22 @@
+## 3.0 — расширенная карточка записи, встроенный TOTP, генератор фраз и горячие клавиши (PR #93, `pr93-rich-records-totp-passphrase-hotkeys`), 2026-12-10
+
+Ветка `pr93-rich-records-totp-passphrase-hotkeys` (PR #93, от актуального `origin/main` `2fefdc6` после PR #92) расширяет карточку записи до полноценного менеджера паролей при полной обратной совместимости со старыми v2- и v3-хранилищами:
+
+- **Модель данных и Go-бэкенд (`vault.go`, `vault_v2.go`, `app.go`, `account_details.go`, `account_details_test.go`):**
+  - В `Account` добавлены опциональные (`omitempty`) поля `URL`, `Notes`, `Favorite`, `TOTPSecret` и `PasswordHistory` (до 5 последних паролей записи с датой изменения), с полной очисткой в `wipeVault` и глубоким копированием в `cloneVault`; совместимо с синхронизацией v3 (`syncmerge`/`replicastore`).
+  - Добавлены Wails-методы `AddAccountDetails`, `UpdateAccountDetails`, `ToggleAccountFavorite`, `GetAccountTOTPCode` и `GeneratePassphrase`.
+  - Валидация отклоняет опасные схемы URL (`javascript:`, `data:`, `file:`, `ftp:`), управляющие символы, слишком длинные поля (> 512 символов URL / > 4000 заметки) и некорректные TOTP-секреты; принимаются как Base32-ключи, так и ссылки `otpauth://totp/...`.
+  - Генератор парольных фраз (`GeneratePassphrase`) использует `crypto/rand` и словарь из 256 однозначных слов (4–8 слов, выбор разделителя, опциональное двузначное число).
+- **UI и горячие клавиши (`PasswordEditor.svelte`, `PasswordRow.svelte`, `PasswordList.svelte`, `SearchAndFilters.svelte`, `App.svelte`, `ui.js`, `security.js`):**
+  - В редакторе записи добавлены шкала стойкости пароля (биты энтропии), URL, заметки, «В избранное», поле TOTP с переключением видимости, две вкладки генератора («Символы» с опцией «Без 0/O, 1/l/I» и «Парольная фраза») и сворачиваемая «История паролей» с копированием.
+  - В списке записей появились звёздочка избранного (избранные закрепляются сверху + фильтр «Избранное»), копируемый домен URL, поиск по URL и заметкам, а также встроенный живой 2FA-код с таймером обратного отсчёта прямо в строке записи.
+  - Добавлены глобальные горячие клавиши: `Ctrl+F` (поиск), `Ctrl+N` (новая запись), `Ctrl+L` (мгновенная блокировка).
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 . -run 'TestAccountDetails|TestAccountInputSanitization|TestGeneratePassphrase|TestV3Recovery|TestTwoFA|TestRecovery'` — PASS; полный `go test -count=1 ./...` — PASS (все 14 пакетов).
+- Frontend и E2E: `npm --prefix frontend test` — **27/27 PASS**; `npm --prefix frontend run build` — OK; Playwright E2E — **111/111 PASS** (включая новый `frontend/e2e/rich-records.spec.js` и полную регрессию).
+
 ## 3.0 — безопасное восстановление мастер-пароля для активной рабочей копии v3 (PR #92, `pr92-v3-workspace-recovery`), 2026-12-09
 
 Ветка `pr92-v3-workspace-recovery` (PR #92, от актуального `origin/main` `b0a595a` после PR #91) снимает главный пробел многоустройственной синхронизации — невозможность восстановить забытый мастер-пароль при активной рабочей копии v3 — без изменения формата контейнера v2 и без нарушения изоляции `errDeviceRekey` для локальных v2-методов:

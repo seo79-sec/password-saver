@@ -408,11 +408,10 @@ func wipeVault(vault *Vault) {
 		return
 	}
 	for i := range vault.Accounts {
-		vault.Accounts[i].ID = ""
-		vault.Accounts[i].Title = ""
-		vault.Accounts[i].Login = ""
-		vault.Accounts[i].Password = ""
-		vault.Accounts[i].UpdatedAt = 0
+		for j := range vault.Accounts[i].PasswordHistory {
+			vault.Accounts[i].PasswordHistory[j] = PasswordHistoryItem{}
+		}
+		vault.Accounts[i] = Account{}
 	}
 	vault.Accounts = nil
 	vault.TwoFASecret = ""

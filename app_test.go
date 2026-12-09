@@ -88,7 +88,7 @@ func TestMutationFailureRollsBackMemory(t *testing.T) {
 	if !failed {
 		t.Fatal("write failure injection was not reached")
 	}
-	if a.vault.TwoFAEnabled != original.TwoFAEnabled || len(a.vault.Accounts) != len(original.Accounts) || a.vault.Accounts[0] != original.Accounts[0] {
+	if a.vault.TwoFAEnabled != original.TwoFAEnabled || len(a.vault.Accounts) != len(original.Accounts) || !accountsEqual(a.vault.Accounts[0], original.Accounts[0]) {
 		t.Fatalf("vault memory changed after failed save: %#v", a.vault)
 	}
 }

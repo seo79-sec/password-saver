@@ -10,17 +10,43 @@ import (
 	"os"
 	"password-saver/crypto"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
+func accountsEqual(a, b Account) bool {
+	return a.ID == b.ID &&
+		a.Title == b.Title &&
+		a.Login == b.Login &&
+		a.Password == b.Password &&
+		a.URL == b.URL &&
+		a.Notes == b.Notes &&
+		a.Favorite == b.Favorite &&
+		a.TOTPSecret == b.TOTPSecret &&
+		a.UpdatedAt == b.UpdatedAt &&
+		a.SyncVersion == b.SyncVersion &&
+		slices.Equal(a.PasswordHistory, b.PasswordHistory)
+}
+
+// PasswordHistoryItem stores a previous password revision inside the encrypted vault.
+type PasswordHistoryItem struct {
+	Password  string `json:"password"`
+	ChangedAt int64  `json:"changedAt"`
+}
+
 // Account — это структура одной записи (одного сохраненного пароля)
 type Account struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Login       string `json:"login"`
-	Password    string `json:"password"`
-	UpdatedAt   int64  `json:"updatedAt"`
-	SyncVersion string `json:"syncVersion,omitempty"` // UI causal parent; cleared before persistence/export.
+	ID              string                `json:"id"`
+	Title           string                `json:"title"`
+	Login           string                `json:"login"`
+	Password        string                `json:"password"`
+	URL             string                `json:"url,omitempty"`
+	Notes           string                `json:"notes,omitempty"`
+	Favorite        bool                  `json:"favorite,omitempty"`
+	TOTPSecret      string                `json:"totpSecret,omitempty"`
+	PasswordHistory []PasswordHistoryItem `json:"passwordHistory,omitempty"`
+	UpdatedAt       int64                 `json:"updatedAt"`
+	SyncVersion     string                `json:"syncVersion,omitempty"` // UI causal parent; cleared before persistence/export.
 }
 
 // TwoFABackupCode stores one single-use 2FA recovery code as a salted SHA-256

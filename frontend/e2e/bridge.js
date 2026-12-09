@@ -495,7 +495,37 @@ export async function installBridge(page, options = {}) {
       CancelExternalV2Import: async () => {},
       GetAccounts:async()=>{if(state.locked || state.pending)throw Error('locked');if(options.delayAccounts)return later('resolveAccounts');return copy(state.accounts);},
       AddAccount:async(title,login,password)=>{state.accounts.push({id:String(Date.now()),title,login,password,updatedAt:Date.now()/1000});},
+      AddAccountDetails:async(input)=>{
+        if(state.errors?.AddAccount) throw Error(state.errors.AddAccount);
+        state.accounts.push({
+          id:String(Date.now()+Math.floor(Math.random()*1000)),
+          title:input.title, login:input.login, password:input.password,
+          url:input.url||'', notes:input.notes||'', favorite:Boolean(input.favorite), totpSecret:input.totpSecret||'',
+          passwordHistory:[], updatedAt:Date.now()/1000,
+        });
+      },
       UpdateAccount:async(id,title,login,password)=>{state.accounts=state.accounts.map(a=>a.id===id?{...a,title,login,password}:a);},
+      UpdateAccountDetails:async(id,input)=>{
+        if(state.errors?.UpdateAccount) throw Error(state.errors.UpdateAccount);
+        state.accounts=state.accounts.map(a=>{
+          if(a.id!==id) return a;
+          const history = a.password !== input.password ? [{password:a.password, changedAt:Math.floor(Date.now()/1000)}, ...(a.passwordHistory||[])].slice(0,5) : (a.passwordHistory||[]);
+          return {...a, title:input.title, login:input.login, password:input.password, url:input.url||'', notes:input.notes||'', favorite:Boolean(input.favorite), totpSecret:input.totpSecret||'', passwordHistory:history, updatedAt:Date.now()/1000};
+        });
+      },
+      ToggleAccountFavorite:async(id)=>{
+        state.accounts=state.accounts.map(a=>a.id===id?{...a, favorite:!a.favorite}:a);
+      },
+      GetAccountTOTPCode:async(id)=>{
+        const acc = state.accounts.find(a=>a.id===id);
+        if(!acc?.totpSecret) throw Error('для этой записи не настроен TOTP');
+        return { code:'482913', remaining:22, period:30 };
+      },
+      GeneratePassphrase:async(words,sep,includeNum)=>{
+        const base = ['Amber','Falcon','Bridge','River','Cedar','Harbor','Quartz','Linden'].slice(0, Math.max(4, Math.min(8, words||5)));
+        const s = sep || '-';
+        return includeNum ? `${base.join(s)}${s}42` : base.join(s);
+      },
       DeleteAccount:async id=>{state.accounts=state.accounts.filter(a=>a.id!==id);},
       Generate2FA:async()=> options.delayTOTP ? later('resolveTOTP') : ({secret:'SYNTHETICSETUPSECRET',qrCode:''}),
       ConfirmAndEnable2FA:async()=>{state.totp=true;},

@@ -79,7 +79,7 @@ func (a *App) prepareV3Migration(ctx context.Context) (_ v3MigrationCandidate, e
 	if err != nil {
 		return v3MigrationCandidate{}, err
 	}
-	if !slices.Equal(accounts, reopened) {
+	if !slices.EqualFunc(accounts, reopened, accountsEqual) {
 		return v3MigrationCandidate{}, ErrVaultMigrationMismatch
 	}
 	if err := errors.Join(ctx.Err(), a.checkV3MigrationSourceLocked(source)); err != nil {
