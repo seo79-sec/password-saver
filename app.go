@@ -62,6 +62,14 @@ type App struct {
 	totpBlockedUntil           time.Time
 	managedJoinCode            string
 	lanJoin                    *lanJoinSession
+	screenCaptureProtected     bool
+	lockOnOSLock               bool
+	stopSessionMonitor         func()
+	stopScreenProtectRetry     func()
+	clipboardMu                sync.Mutex
+	lastCopiedSecret           string
+	clipboardClearTimer        *time.Timer
+	clipboardGeneration        uint64
 }
 
 type totpSetupChallenge struct {
@@ -85,16 +93,31 @@ const totpSetupLifetime = 5 * time.Minute
 var recoveryChallengeLifetime = 5 * time.Minute
 
 func NewApp() *App {
-	return &App{idleTimeout: time.Minute, v2Activation: &v2ActivationService{}, hello: systemHello}
+	supported := osSecSupported()
+	return &App{
+		idleTimeout:            time.Minute,
+		v2Activation:           &v2ActivationService{},
+		hello:                  systemHello,
+		screenCaptureProtected: supported,
+		lockOnOSLock:           supported,
+	}
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.ctx = ctx
 	// Initialize the per-user scaffold only when no legacy migration or path
 	// conflict is pending. Errors remain available through the status API.
 	_ = storageLocationStatus()
+	a.startOSSecurityLocked()
+	a.mu.Unlock()
+}
+
+func (a *App) shutdown() {
+	a.mu.Lock()
+	a.stopOSSecurityLocked()
+	a.logoutLocked()
+	a.mu.Unlock()
 }
 
 // 1. АВТОРИЗАЦИЯ И БЕЗОПАСНОСТЬ СЕССИИ
@@ -207,6 +230,7 @@ func (a *App) logoutLocked() {
 	a.vault = nil
 	a.twoFAVerified = false // Сбрасываем статус 2FA
 	a.clearPendingChallengesLocked()
+	a.clearTrackedClipboard()
 	// Удаляем ссылку на открытые данные аккаунтов, отправляя их под сборщик мусора
 }
 

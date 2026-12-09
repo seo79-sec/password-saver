@@ -222,6 +222,10 @@ export function ConfirmVaultRecovery(arg1) {
   return window['go']['main']['App']['ConfirmVaultRecovery'](arg1);
 }
 
+export function CopySecretToClipboard(arg1, arg2) {
+  return window['go']['main']['App']['CopySecretToClipboard'](arg1, arg2);
+}
+
 export function CreateAndSaveV3DeviceRequest(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateAndSaveV3DeviceRequest'](arg1, arg2, arg3);
 }
@@ -354,6 +358,10 @@ export function GetMasterPasswordHintStatus() {
   return window['go']['main']['App']['GetMasterPasswordHintStatus']();
 }
 
+export function GetOSSecurityStatus() {
+  return window['go']['main']['App']['GetOSSecurityStatus']();
+}
+
 export function GetRecoveryReadiness() {
   return window['go']['main']['App']['GetRecoveryReadiness']();
 }
@@ -412,6 +420,10 @@ export function Login(arg1) {
 
 export function LoginV2(arg1) {
   return window['go']['main']['App']['LoginV2'](arg1);
+}
+
+export function LoginV2WithAuth() {
+  return window['go']['main']['App']['LoginV2WithAuth']();
 }
 
 export function Logout() {
@@ -610,8 +622,16 @@ export function SetIdleTimeout(arg1) {
   return window['go']['main']['App']['SetIdleTimeout'](arg1);
 }
 
+export function SetLockOnOSLock(arg1) {
+  return window['go']['main']['App']['SetLockOnOSLock'](arg1);
+}
+
 export function SetMasterPasswordHint(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SetMasterPasswordHint'](arg1, arg2, arg3, arg4);
+}
+
+export function SetScreenCaptureProtection(arg1) {
+  return window['go']['main']['App']['SetScreenCaptureProtection'](arg1);
 }
 
 export function SetV3ExchangeEnabled(arg1, arg2) {

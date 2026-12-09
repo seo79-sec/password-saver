@@ -38,7 +38,7 @@ func main() {
 		OnStartup:        app.startup,
 		Windows:          &windows.Options{WindowClassName: hello.WindowClass},
 		OnBeforeClose:    func(context.Context) bool { app.Logout(); return false },
-		OnShutdown:       func(context.Context) { app.Logout() },
+		OnShutdown:       func(context.Context) { app.shutdown() },
 		Bind: []interface{}{
 			app,
 		},

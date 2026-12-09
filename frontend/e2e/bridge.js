@@ -12,6 +12,7 @@ export async function installBridge(page, options = {}) {
     const state = { accounts, devices:options.devices, locked:true, pending:false, calls:[], totp: options.totp ?? true,
       vault:{state:'v2-active', v2ContainerPresent:true,v2BackupPresent:true,preparationFresh:false, ...options.vault},
       storage:{ state:'ready',path:'C:\\Users\\Test\\AppData\\Local\\PasswordSaver\\vaults\\default',legacyPaths:[],format:'v2',algorithm:'AES-256-GCM',backupPresent:true,temporaryFiles:0,diagnostic:'', ...options.storage },
+      osSecurity:{ supported:true, screenCaptureProtected:true, lockOnOSLock:true, secureClipboardNative:false, ...options.osSecurity },
     };
     window.mock = state;
     const later = key => new Promise((resolve, reject) => { state[key] = resolve; state['reject' + key.slice(7)] = reject; });
@@ -229,6 +230,26 @@ export async function installBridge(page, options = {}) {
       },
       SetIdleTimeout:async()=>{},TouchActivity:async()=>{},CheckInactivity:async()=>state.locked,
       LoginV2:async()=>{state.locked=false;state.pending=state.totp;return state.totp;},
+      LoginV2WithAuth:async()=>{
+        if(options.authLoginError) throw Error(options.authLoginError);
+        if(!state.vault.authRecoveryConfigured) throw Error('восстановление с аутентификатором не настроено');
+        if(state.vault.v3WorkspacePresent) throw Error('v3 workspace blocks authenticator login');
+        state.locked=false;
+        state.pending=state.totp;
+        return state.totp;
+      },
+      GetOSSecurityStatus:async()=>copy(state.osSecurity),
+      SetScreenCaptureProtection:async enabled=>{
+        state.osSecurity={...state.osSecurity,screenCaptureProtected:Boolean(enabled)};
+        return copy(state.osSecurity);
+      },
+      SetLockOnOSLock:async enabled=>{
+        state.osSecurity={...state.osSecurity,lockOnOSLock:Boolean(enabled)};
+        return copy(state.osSecurity);
+      },
+      CopySecretToClipboard:async(value,seconds)=>{
+        state.lastNativeClipboard={value,seconds};
+      },
       Login:async()=>{state.locked=false;state.pending=state.totp;return state.totp;},
       Verify2FA:async code=>{if(code !== '123456')throw Error('неверный код 2FA');state.pending=false;},
       Logout:async()=>{state.locked=true;state.pending=false;}, IsLocked:async()=>state.locked || state.pending,

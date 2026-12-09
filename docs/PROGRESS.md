@@ -1,3 +1,25 @@
+## 3.0 — защита уровня ОС Windows и ежедневный вход через Windows Hello / WebAuthn PRF (PR #95, `pr95-windows-os-security-and-hello-unlock`), 2026-12-10
+
+Ветка `pr95-windows-os-security-and-hello-unlock` (PR #95, от актуального `origin/main` `f53f317` после PR #94) добавляет нативную защиту десктопного клиента на уровне ОС Windows и ежедневную разблокировку локального v2-хранилища через зарегистрированный аутентификатор Windows Hello / FIDO2:
+
+- **Пакет `internal/ossec` (`ossec.go`, `screen_windows.go`, `clipboard_windows.go`, `session_lock_windows.go`, `*_other.go`, `ossec_windows_test.go`):**
+  - Защита окна от захвата экрана и скриншотов через `SetWindowDisplayAffinity` (`WDA_EXCLUDEFROMCAPTURE` с откатом на `WDA_MONITOR`) с проверкой владения PID процесса.
+  - Защищённый буфер обмена Windows (`CopySecretToClipboard`, `ClearSecretFromClipboardIfUnchanged`): выставляет официальные маркеры `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`, чтобы скопированные секреты не попадали в историю `Win+V` и облачную синхронизацию Windows; очищает буфер только если содержимое не менялось.
+  - Монитор блокировки сессии и сна Windows (`StartSessionLockMonitor`): выделенный `LockOSThread` + скрытое `HWND_MESSAGE`-окно с `WTSRegisterSessionNotification` (`WTS_SESSION_LOCK`, `WTS_CONSOLE_DISCONNECT`, `WTS_REMOTE_DISCONNECT`) и `WM_POWERBROADCAST` (`PBT_APMSUSPEND`) с корректной идемпотентной остановкой при завершении приложения.
+- **Интеграция OS Security в `App` (`os_security.go`, `app.go`, `main.go`):**
+  - Автоматический запуск защиты от захвата экрана (с безопасными ретраями появления HWND) и монитора блокировки Windows при `startup`, корректная остановка и очистка в `shutdown` (`OnShutdown`).
+  - При срабатывании `Win+L` / отключения консоли / ухода в сон (если опция включена) немедленно вызывается `Logout()` с очисткой RAM и буфера обмена, а в UI отправляется событие `os-locked`.
+  - Экспортированы Wails-методы `GetOSSecurityStatus`, `SetScreenCaptureProtection`, `SetLockOnOSLock`, `CopySecretToClipboard` с отслеживанием поколения таймера автоочистки и немедленной очисткой секрета при `Logout()`.
+- **Ежедневный вход через Windows Hello / WebAuthn PRF (`crypto/v2/auth_recovery.go`, `v2_auth_recovery.go`, `App.svelte`, `SettingsView.svelte`):**
+  - В `crypto/v2` добавлен `UnlockWithAuthRecovery(prfOutput, expectedProfileID, serialized)`, возвращающий непрозрачную `*Session` с DEK (без удержания пароля и без нарушения сохранения `AuthRecoverySlot` при последующих записях).
+  - В `App` добавлен `LoginV2WithAuth()` по трёхфазной схеме без удержания мьютексов во время системного окна WebAuthn: проверяет отсутствие v3-рабочей копии (`errDeviceRekey`), неизменность файла, совпадение `ProfileID` в постоянном времени и **никогда не обходит 2FA** (при включённом TOTP возвращает `needsTOTP = true` и оставляет хранилище заблокированным до `Verify2FA`).
+  - На экране входа появляется кнопка «Войти через Windows Hello / FIDO2» (если слот настроен для локального v2), а в «Настройках» — блок «Защита среды Windows» с переключателями защиты от захвата экрана и автоблокировки по `Win+L`/сну.
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 ./internal/ossec ./crypto/v2` — PASS; `go test -race -count=1 . -run 'TestLoginV2WithAuth|TestOSSecurityControls|TestAuthRecovery'` — PASS; полный `go test -count=1 ./...` — PASS (все 15 пакетов).
+- Frontend и E2E: `npm --prefix frontend test` — **27/27 PASS**; `npm --prefix frontend run build` — OK; Playwright E2E — **114/114 PASS** (включая новый `frontend/e2e/os-security-and-hello-login.spec.js` и полную регрессию).
+
 ## 3.0 — бесшовное автооткрытие рабочей копии v3 и безопасный CSV-импорт из браузеров (PR #94, `pr94-seamless-v3-login-csv-import`), 2026-12-10
 
 Ветка `pr94-seamless-v3-login-csv-import` (PR #94, от актуального `origin/main` `406ad09` после PR #93) устраняет повторный ввод пароля для пользователей с активной синхронизацией v3 и добавляет безопасный локальный импорт CSV из популярных браузеров и менеджеров паролей:

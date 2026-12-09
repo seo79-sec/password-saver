@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -691,6 +693,187 @@ func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, from
 		a.CancelRecoveryKeyReset(token)
 	})
 	return token, nil
+}
+
+// LoginV2WithAuth unlocks an active local v2 container using a previously
+// registered WebAuthn PRF authenticator (e.g. Windows Hello or FIDO2 security
+// key). The master password is not required for daily unlock, and the opaque
+// session retains only the DEK.
+//
+// If 2FA (TOTP) is enabled on the vault, LoginV2WithAuth returns (true, nil)
+// and keeps the session locked until Verify2FA succeeds — Windows Hello never
+// bypasses 2FA. Blocked when a v3 synced workspace is present on disk.
+func (a *App) LoginV2WithAuth() (bool, error) {
+	var (
+		engine      *cryptov2.Engine
+		directory   string
+		primaryPath string
+		primaryHash [sha256.Size]byte
+		slot        *cryptov2.AuthRecoverySlot
+		credID      []byte
+		prfSalt     []byte
+	)
+
+	// Phase 1: check rate limit, resolve active v2 storage, verify no v3
+	// workspace is present, and inspect AuthRecoverySlot metadata under locks.
+	err := func() error {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if err := a.checkTOTPAttemptsLocked(); err != nil {
+			return err
+		}
+		a.logoutLocked()
+
+		var err error
+		directory, err = activeVaultStorageDirectory()
+		if err != nil {
+			return err
+		}
+		if deviceWorkspaceOnDisk(directory) {
+			return errDeviceRekey
+		}
+		engine, err = a.v2EngineLocked()
+		if err != nil {
+			return err
+		}
+
+		vaultActivationMu.Lock()
+		defer vaultActivationMu.Unlock()
+		v2VaultFileMu.Lock()
+		defer v2VaultFileMu.Unlock()
+
+		selection, err := resolveVaultSelectionLocked(directory)
+		if err != nil {
+			return err
+		}
+		if !selection.ActiveV2 {
+			return ErrVaultV2NotActive
+		}
+		paths := vaultPaths(directory)
+		primaryPath, err = filepath.Abs(paths.v2)
+		if err != nil {
+			return err
+		}
+		serialized, err := readV2File(primaryPath)
+		if err != nil {
+			return ErrVaultV2Corrupt
+		}
+		primaryHash = sha256.Sum256(serialized)
+
+		inspected, slotErr := engine.InspectAuthRecoverySlot(serialized)
+		if slotErr != nil {
+			return mapAuthRecoveryError(slotErr)
+		}
+		slot = inspected
+
+		credID, err = base64.RawURLEncoding.Strict().DecodeString(slot.CredentialID)
+		if err != nil || len(credID) == 0 {
+			return ErrVaultV2Corrupt
+		}
+		prfSalt, err = base64.StdEncoding.Strict().DecodeString(slot.PRFSalt)
+		if err != nil || len(prfSalt) != cryptov2.SaltSize {
+			return ErrVaultV2Corrupt
+		}
+		return nil
+	}()
+	if err != nil {
+		return false, err
+	}
+
+	// Phase 2: run interactive WebAuthn PRF assertion WITHOUT holding locks.
+	prfOutput, err := authRecoveryAssert(0, authRecoveryRPID, credID, prfSalt)
+	if err != nil {
+		return false, mapAuthRecoveryError(err)
+	}
+	defer wipeBytes(prfOutput)
+	if len(prfOutput) != cryptov2.DEKSize {
+		return false, errAuthRecoveryInvalid
+	}
+
+	// Phase 3: re-acquire locks, confirm container revision unchanged, unwrap
+	// DEK into an opaque Session, verify ProfileID binding, and install session.
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.checkTOTPAttemptsLocked(); err != nil {
+		return false, err
+	}
+	a.logoutLocked()
+
+	currentDir, err := activeVaultStorageDirectory()
+	if err != nil {
+		return false, err
+	}
+	if !sameStoragePath(currentDir, directory) {
+		return false, ErrVaultSessionChanged
+	}
+	if deviceWorkspaceOnDisk(currentDir) {
+		return false, errDeviceRekey
+	}
+
+	vaultActivationMu.Lock()
+	v2VaultFileMu.Lock()
+	selection, selErr := resolveVaultSelectionLocked(currentDir)
+	if selErr != nil || !selection.ActiveV2 {
+		v2VaultFileMu.Unlock()
+		vaultActivationMu.Unlock()
+		if selErr != nil {
+			return false, selErr
+		}
+		return false, ErrVaultV2NotActive
+	}
+	current, readErr := readV2File(primaryPath)
+	if readErr != nil {
+		v2VaultFileMu.Unlock()
+		vaultActivationMu.Unlock()
+		return false, ErrVaultSessionChanged
+	}
+	if sha256.Sum256(current) != primaryHash {
+		v2VaultFileMu.Unlock()
+		vaultActivationMu.Unlock()
+		return false, ErrVaultSessionChanged
+	}
+	cryptoSession, plaintext, unlockErr := engine.UnlockWithAuthRecovery(prfOutput, slot.ProfileID, current)
+	v2VaultFileMu.Unlock()
+	vaultActivationMu.Unlock()
+	if unlockErr != nil {
+		return false, mapAuthRecoveryError(unlockErr)
+	}
+	defer wipeBytes(plaintext)
+
+	var vault Vault
+	if err := json.Unmarshal(plaintext, &vault); err != nil {
+		cryptoSession.Close()
+		return false, ErrVaultV2Corrupt
+	}
+	if !validProfileIDHex(vault.ProfileID) ||
+		subtle.ConstantTimeCompare([]byte(vault.ProfileID), []byte(slot.ProfileID)) != 1 {
+		cryptoSession.Close()
+		wipeVault(&vault)
+		return false, errAuthRecoveryInvalid
+	}
+	if err := ensureV2FileUnchanged(primaryPath, current); err != nil {
+		cryptoSession.Close()
+		wipeVault(&vault)
+		return false, ErrVaultSessionChanged
+	}
+
+	a.cm = nil
+	a.v2Session = &v2VaultSession{
+		crypto: cryptoSession,
+		engine: engine,
+		path:   primaryPath,
+		digest: primaryHash,
+	}
+	a.vault = &vault
+	needsTOTP := vault.TwoFAEnabled
+	a.twoFAVerified = !needsTOTP
+	if !needsTOTP {
+		a.totpFailures = 0
+		a.totpBlockedUntil = time.Time{}
+	}
+	a.lastActivity = time.Now()
+	a.armIdleTimerLocked()
+	return needsTOTP, nil
 }
 
 func mapAuthRecoveryError(err error) error {
