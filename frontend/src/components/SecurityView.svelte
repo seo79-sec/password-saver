@@ -4,7 +4,7 @@
   import Modal from './Modal.svelte';
   import WindowsHelloPanel from './WindowsHelloPanel.svelte';
   import { friendlyBackendError } from '../security.js';
-  import { GetTwoFABackupStatus, GenerateTwoFABackupCodes, TouchActivity } from '../../wailsjs/go/main/App.js';
+  import { GetTwoFABackupStatus, GenerateTwoFABackupCodes, GetRecoveryReadiness, TouchActivity } from '../../wailsjs/go/main/App.js';
 
   export let hasHint = false;
   export let audit = { weak: 0, reused: 0, old: 0 };
@@ -14,9 +14,12 @@
   export let totpEnabled = false;
   export let workspaceActive = false;
   export let format = '';
+  export let canManageRecovery = false;
+  export let readinessVersion = 0;
   const dispatch = createEventDispatcher();
 
   let backupStatus = null;
+  let readiness = null;
   let backupModalOpen = false;
   let backupBusy = false;
   let backupPassword = '';
@@ -55,14 +58,33 @@
     }
   }
 
+  async function refreshReadiness() {
+    if (typeof GetRecoveryReadiness !== 'function') return;
+    try {
+      const next = await GetRecoveryReadiness();
+      if (alive && next) readiness = next;
+    } catch {
+      if (alive) readiness = null;
+    }
+  }
+
   $: if (totpEnabled) {
     refreshBackupStatus();
   } else {
     backupStatus = null;
   }
 
+  $: {
+    void totpEnabled;
+    void hasHint;
+    void workspaceActive;
+    void readinessVersion;
+    refreshReadiness();
+  }
+
   onMount(() => {
     refreshBackupStatus();
+    refreshReadiness();
   });
 
   onDestroy(() => {
@@ -105,12 +127,18 @@
         return;
       }
       printedCodes = Array.isArray(codes) ? codes : [];
-      await refreshBackupStatus();
+      await Promise.all([refreshBackupStatus(), refreshReadiness()]);
     } catch (e) {
       if (alive) backupError = friendlyBackendError(e);
     } finally {
       if (alive) backupBusy = false;
     }
+  }
+
+  function readinessLabel(level) {
+    if (level === 'high') return 'Высокая';
+    if (level === 'medium') return 'Средняя';
+    return 'Низкая';
   }
 </script>
 <header class="page-heading"><div><h1>Безопасность</h1><p>Проверьте пароли и настройки защиты</p></div><span class="heading-icon"><Icon name="shield" size={28}/></span></header>
@@ -119,6 +147,65 @@
     <button class="audit-card" on:click={() => dispatch('risk', item.id)}><span class="audit-icon" class:attention={item.value > 0}><Icon name={item.icon}/></span><strong class="audit-number">{item.value}</strong><span>{item.label}</span><small>Посмотреть записи <Icon name="chevron" size={14}/></small></button>
   {/each}
 </div>
+{#if readiness}
+  <section class="panel security-section" aria-label="Надёжность восстановления">
+    <div class="section-heading">
+      <span class="item-icon"><Icon name="key"/></span>
+      <div>
+        <h2>Надёжность восстановления</h2>
+        <p class="muted">Готовность хранилища к потере пароля, телефона или ПК · {readiness.score}/100</p>
+      </div>
+      <span class="state-chip" class:positive={readiness.level === 'high'} class:warn-chip={readiness.level === 'medium'} class:danger-chip={readiness.level === 'low'}>
+        {readinessLabel(readiness.level)}
+      </span>
+    </div>
+    <ul class="readiness-list">
+      <li>
+        <span>Бумажный ключ (Paper Key) или доли (2 из 3)</span>
+        <strong>{readiness.recoveryKeyConfigured ? 'Настроено' : 'Не настроено'}</strong>
+      </li>
+      <li>
+        <span>Аутентификатор WebAuthn PRF (Windows Hello / FIDO2)</span>
+        <strong>{readiness.authRecoveryConfigured ? (readiness.authRecoveryLabel || 'Подключён') : 'Не подключён'}</strong>
+      </li>
+      <li>
+        <span>Резервные коды 2FA</span>
+        <strong>
+          {#if readiness.twoFAEnabled}
+            {readiness.twoFABackupRemaining} из {readiness.twoFABackupTotal}
+          {:else}
+            2FA не включена
+          {/if}
+        </strong>
+      </li>
+      <li>
+        <span>Подсказка к мастер-паролю</span>
+        <strong>{readiness.masterHintConfigured ? 'Настроена' : 'Не задана'}</strong>
+      </li>
+      <li>
+        <span>Штатная резервная копия (.bak)</span>
+        <strong>{readiness.backupPresent ? 'Есть' : 'Нет'}</strong>
+      </li>
+    </ul>
+    {#if readiness.recommendations?.length}
+      <div class="readiness-recs">
+        {#each readiness.recommendations as rec}
+          <p class="muted">• {rec}</p>
+        {/each}
+      </div>
+    {/if}
+    {#if canManageRecovery && readiness.v2Active && !readiness.v3Blocked}
+      <div class="button-row">
+        <button class="primary-button" on:click={() => dispatch('recoveryAction', 'paper-key')}>Бумажный ключ (Paper Key + QR)</button>
+        <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'shares-kit')}>Три доли с QR</button>
+        <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'auth-register')}>Аутентификатор PRF</button>
+        {#if readiness.recoveryKeyConfigured}
+          <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'verify')}>Проверить ключ/доли</button>
+        {/if}
+      </div>
+    {/if}
+  </section>
+{/if}
 <WindowsHelloPanel {hasHint} {totpEnabled} on:changed on:masterHint/>
 <section class="panel security-section">
   <div class="section-heading"><span class="item-icon"><Icon name="shield"/></span><div><h2>Пароли в утечках</h2><p class="muted">Сетевая проверка Have I Been Pwned</p></div><strong class="breach-number">{['complete','partial'].includes(breachState) ? breached : '—'}</strong></div>
@@ -203,5 +290,37 @@
     border-radius: 6px;
     text-align: center;
     user-select: all;
+  }
+  .readiness-list {
+    list-style: none;
+    padding: 0;
+    margin: 10px 0;
+    display: grid;
+    gap: 6px;
+  }
+  .readiness-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.94rem;
+  }
+  .readiness-recs {
+    margin: 8px 0 12px;
+    display: grid;
+    gap: 4px;
+  }
+  .readiness-recs p {
+    margin: 0;
+  }
+  .warn-chip {
+    background: rgba(217, 119, 6, 0.14);
+    color: #b45309;
+  }
+  .danger-chip {
+    background: rgba(220, 38, 38, 0.14);
+    color: #b91c1c;
   }
 </style>

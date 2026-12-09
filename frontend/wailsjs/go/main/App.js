@@ -202,12 +202,20 @@ export function CreateAndSaveV3DeviceRequest(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateAndSaveV3DeviceRequest'](arg1, arg2, arg3);
 }
 
+export function CreatePaperKeyKit(arg1, arg2) {
+  return window['go']['main']['App']['CreatePaperKeyKit'](arg1, arg2);
+}
+
 export function CreateRecoveryKey(arg1, arg2) {
   return window['go']['main']['App']['CreateRecoveryKey'](arg1, arg2);
 }
 
 export function CreateRecoveryKeyShares(arg1, arg2) {
   return window['go']['main']['App']['CreateRecoveryKeyShares'](arg1, arg2);
+}
+
+export function CreateRecoverySharesKit(arg1, arg2) {
+  return window['go']['main']['App']['CreateRecoverySharesKit'](arg1, arg2);
 }
 
 export function CreateV2Vault(arg1) {
@@ -300,6 +308,10 @@ export function GetDevicesStatus() {
 
 export function GetMasterPasswordHintStatus() {
   return window['go']['main']['App']['GetMasterPasswordHintStatus']();
+}
+
+export function GetRecoveryReadiness() {
+  return window['go']['main']['App']['GetRecoveryReadiness']();
 }
 
 export function GetStorageLocationStatus() {

@@ -71,6 +71,8 @@
   let exportBusy = false;
   let externalBackupMode = null;
   let recoveryKeyMode = null;
+  let recoveryKeyAction = 'create';
+  let recoveryReadinessVersion = 0;
   let externalImportWriting = false;
   let externalRestoreOpen = false;
   let externalRestoreBusy = false;
@@ -253,6 +255,7 @@
     setupHintText = '';
     closeExternalRestore(); exportBusy = false; externalBackupMode = null; externalImportWriting = false;
     recoveryKeyMode = null;
+    recoveryKeyAction = 'create';
     recoveryBusy = false; confirmNewVault = false; setupMasterPassword = ''; setupConfirmPassword = '';
     cancelEdit(); searchQuery = ''; breachedCount = 0; activeFilter = 'Все';
     if (reason) lockReason = reason;
@@ -1133,13 +1136,13 @@
         {/if}
       </StorageView>
     {:else if activeView === 'security'}
-      <SecurityView hasHint={!!vaultStatus.masterPasswordHint} on:masterHint={() => masterHintOpen = true} on:changed={refreshVaultStatus} {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} {workspaceActive} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
+      <SecurityView hasHint={!!vaultStatus.masterPasswordHint} canManageRecovery={canChangeMasterPassword} readinessVersion={recoveryReadinessVersion} on:masterHint={() => masterHintOpen = true} on:changed={refreshVaultStatus} on:recoveryAction={e => { if (canChangeMasterPassword) { recoveryKeyAction = e.detail || 'create'; recoveryKeyMode = 'manage'; } }} {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} {workspaceActive} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
     {:else if activeView === 'settings'}
       <SettingsView {totpEnabled} on:changed={refreshVaultStatus} {theme} {idleMinutes} {clipboardSeconds} {canChangeMasterPassword} vaultState={vaultStatus.state} masterPasswordHint={vaultStatus.masterPasswordHint || ''}
         on:uninstall={() => showUninstall = true}
         on:theme={e => setTheme(e.detail)} on:idle={e => setIdlePreference(e.detail)} on:clipboard={e => setClipboardPreference(e.detail)} on:about={() => showAbout = true}
         on:changePassword={() => { if (canChangeMasterPassword) passwordChangeOpen = true; }}
-        on:recoveryKey={() => { if (canChangeMasterPassword) recoveryKeyMode = 'manage'; }}
+        on:recoveryKey={() => { if (canChangeMasterPassword) { recoveryKeyAction = 'create'; recoveryKeyMode = 'manage'; } }}
         on:masterHint={() => { masterHintOpen = true; }}/>
     {:else if activeView === 'devices'}
       <DevicesView on:change={e=>{workspaceState=e.detail.state;workspaceConflicts=e.detail.conflicts?.length||0;loadAccounts();}} on:records={()=>{activeView='passwords';loadAccounts();}}/>
@@ -1164,7 +1167,7 @@
     on:close={() => setupHintOpen = false}/>
 {/if}
 {#if ((recoveryKeyMode === 'recover' || recoveryKeyMode === 'reset-2fa') && !isLoggedIn && !show2FAInput) || (recoveryKeyMode === 'manage' && isLoggedIn)}
-  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} resetTwoFA={recoveryKeyMode === 'reset-2fa'} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)} on:close={() => recoveryKeyMode = null}
+  <RecoveryKeyDialog recover={recoveryKeyMode === 'recover'} resetTwoFA={recoveryKeyMode === 'reset-2fa'} initialAction={recoveryKeyAction} {totpEnabled} hasExistingHint={Boolean(vaultStatus.masterPasswordHint)} on:close={() => { recoveryKeyMode = null; recoveryKeyAction = 'create'; recoveryReadinessVersion += 1; }}
     on:reset={() => { errorMessage = ''; clearSensitiveState('Мастер-пароль изменён. Войдите с новым паролем. Затем настройте новый способ восстановления в разделе «Настройки → Ключ восстановления».'); refreshVaultStatus(); }}
     on:twofaReset={() => { errorMessage = ''; clearSensitiveState('Двухфакторная защита (TOTP) отключена. Войдите с мастер-паролем и при необходимости заново настройте TOTP в разделе «Безопасность».'); refreshVaultStatus(); }}
     on:locked={event => clearSensitiveState('Сессия закрыта. ' + event.detail)}/>

@@ -1,3 +1,20 @@
+## 3.0 — карточка «Надёжность восстановления» и экстренный лист с QR / Paper Key (PR #91, `pr91-recovery-readiness-emergency-kit`), 2026-12-09
+
+Ветка `pr91-recovery-readiness-emergency-kit` (PR #91, от актуального `origin/main` `c844e14` после PR #89 и PR #90) добавляет честную диагностику готовности к восстановлению и печатные QR-листы (Paper Key и 3 карточки долей Шамира) без изменения формата контейнера v2 и без сохранения открытых ключей на диск:
+
+- **Go-бэкенд (`v2_emergency_kit.go`, `v2_emergency_kit_test.go`):**
+  - `GetRecoveryReadiness`: возвращает только несекретные флаги и счётчики для открытого хранилища (`v2Active`, `v3Blocked`, наличие ключа/долей `RecoverySlot`, подключённого WebAuthn PRF и его метки, статус 2FA и остаток резервных кодов, наличие подсказки к мастер-паролю и `.bak`), вычисляет честный уровень готовности (`low` / `medium` / `high`, балл `0–100`) и конкретные рекомендации на русском.
+  - `CreatePaperKeyKit`: выпускает одиночный 256-битный ключ восстановления (`PSRK1-...`) через штатный путь `manageRecoveryKey(..., recoveryKeyCreate)`, локально генерирует QR-код PNG (`go-qrcode`) и несекретный 8-символьный идентификатор листа (`KeyID`, Crockford Base32 из доменного SHA-256) для сверки распечаток; открытый ключ на диск не пишется.
+  - `CreateRecoverySharesKit`: выпускает 3 доли Шамира (2 из 3, `PSRS1-...`), каждую со своим индивидуальным QR-кодом PNG и общим `KitID` для раздельной печати и хранения; при активной v3-копии оба метода блокируются прежним `errDeviceRekey`.
+- **UI, печать и биндинги (`SecurityView.svelte`, `RecoveryKeyDialog.svelte`, `App.svelte`, `style.css`, Wails-биндинги):**
+  - В разделе «Безопасность» добавлена карточка **«Надёжность восстановления»** с индикатором уровня (`Высокая` / `Средняя` / `Низкая`), чек-листом настроенных факторов, рекомендациями и быстрыми кнопками выпуска Paper Key + QR, трёх долей с QR, подключения WebAuthn PRF и сухой проверки («Проверить ключ/доли»).
+  - В `RecoveryKeyDialog.svelte` добавлены режимы `paper-key` и `shares-kit` с печатным экстренным листом (`.emergency-print-sheet` + `@media print`), строкой для рукописных заметок и очисткой ключей/QR при закрытии и автоблокировке; прежние режимы (`create`, `verify`, `disable`, `auth-register`, `auth-disable`, `recover`, `reset-2fa`) полностью сохранены.
+
+### Автоматические проверки
+
+- Go (`CGO_ENABLED=1`, `-race`): `go vet ./...` — PASS; `go test -race -count=1 . -run 'TestRecoveryReadiness|TestCreatePaperKeyKit|TestCreateRecoverySharesKit|TestEmergencyKitBlocked|TestTwoFA|TestRecovery|TestAuthRecovery|TestV2Recovery|TestWindowsHello|TestMasterPasswordHint'` — PASS (включая 4 новых теста в `v2_emergency_kit_test.go`); полный `go test -count=1 ./...` — PASS (все 14 пакетов).
+- Frontend и E2E: `npm --prefix frontend test` — **26/26 PASS**; `npm --prefix frontend run build` — OK; Playwright E2E — **108/108 PASS** (включая новый `frontend/e2e/emergency-kit.spec.js` и полную регрессию).
+
 ## 3.0 — резервные коды 2FA, двухфакторный сброс TOTP и доработка UX восстановления (PR #89, `pr89-2fa-recovery-ux`), 2026-12-09
 
 Ветка `pr89-2fa-recovery-ux` (PR #89, от актуального `origin/main` `2ae4db7` после PR #88) закрывает потерю второго фактора (TOTP) без снижения криптографической стойкости и устраняет основные UX-барьеры при настройке и восстановлении доступа:

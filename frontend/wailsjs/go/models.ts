@@ -781,6 +781,26 @@ export namespace main {
 	        this.label = source["label"];
 	    }
 	}
+	export class PaperKeyKit {
+	    key: string;
+	    keyID: string;
+	    qrCode: string;
+	    createdAt: string;
+	    vaultFormat: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PaperKeyKit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.keyID = source["keyID"];
+	        this.qrCode = source["qrCode"];
+	        this.createdAt = source["createdAt"];
+	        this.vaultFormat = source["vaultFormat"];
+	    }
+	}
 	export class PhoneTransferInvitation {
 	    id: string;
 	    qr: string;
@@ -799,6 +819,98 @@ export namespace main {
 	        this.invitation = source["invitation"];
 	        this.expires = source["expires"];
 	        this.count = source["count"];
+	    }
+	}
+	export class RecoveryReadiness {
+	    v2Active: boolean;
+	    v3Blocked: boolean;
+	    recoveryKeyConfigured: boolean;
+	    authRecoveryConfigured: boolean;
+	    authRecoveryLabel?: string;
+	    authRecoveryAvailable: boolean;
+	    twoFAEnabled: boolean;
+	    twoFABackupTotal: number;
+	    twoFABackupRemaining: number;
+	    masterHintConfigured: boolean;
+	    backupPresent: boolean;
+	    level: string;
+	    score: number;
+	    recommendations: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new RecoveryReadiness(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.v2Active = source["v2Active"];
+	        this.v3Blocked = source["v3Blocked"];
+	        this.recoveryKeyConfigured = source["recoveryKeyConfigured"];
+	        this.authRecoveryConfigured = source["authRecoveryConfigured"];
+	        this.authRecoveryLabel = source["authRecoveryLabel"];
+	        this.authRecoveryAvailable = source["authRecoveryAvailable"];
+	        this.twoFAEnabled = source["twoFAEnabled"];
+	        this.twoFABackupTotal = source["twoFABackupTotal"];
+	        this.twoFABackupRemaining = source["twoFABackupRemaining"];
+	        this.masterHintConfigured = source["masterHintConfigured"];
+	        this.backupPresent = source["backupPresent"];
+	        this.level = source["level"];
+	        this.score = source["score"];
+	        this.recommendations = source["recommendations"];
+	    }
+	}
+	export class RecoveryShareCard {
+	    index: number;
+	    total: number;
+	    share: string;
+	    qrCode: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RecoveryShareCard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.total = source["total"];
+	        this.share = source["share"];
+	        this.qrCode = source["qrCode"];
+	    }
+	}
+	export class RecoverySharesKit {
+	    shares: RecoveryShareCard[];
+	    kitID: string;
+	    createdAt: string;
+	    vaultFormat: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RecoverySharesKit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.shares = this.convertValues(source["shares"], RecoveryShareCard);
+	        this.kitID = source["kitID"];
+	        this.createdAt = source["createdAt"];
+	        this.vaultFormat = source["vaultFormat"];
+	    }
+	
+	    convertValues(a: any, classs: any, asMap: boolean = false): any {
+	        if (!a) {
+	            return a;
+	        }
+	        if (a.slice && a.map) {
+	            return (a as any[]).map(elem => this.convertValues(elem, classs));
+	        } else if ("object" === typeof a) {
+	            if (asMap) {
+	                for (const key of Object.keys(a)) {
+	                    a[key] = new classs(a[key]);
+	                }
+	                return a;
+	            }
+	            return new classs(a);
+	        }
+	        return a;
 	    }
 	}
 	export class RelayProbeResult {
