@@ -96,20 +96,32 @@ func (s *state) encode() ([]byte, error) {
 			return nil, err
 		}
 	}
+	return s.encodeValidatedExchange()
+}
+
+func (s *state) encodeValidatedExchange() ([]byte, error) {
 	if len(s.History) > maxHistory || len(s.Pending) > maxPending {
 		return nil, ErrLimit
 	}
-	for _, part := range []struct {
-		items any
-		limit int
-	}{{s.History, maxHistoryBytes}, {s.Pending, maxPendingBytes}} {
-		data, err := json.Marshal(part.items)
+	if len(s.History) > 0 {
+		data, err := json.Marshal(s.History)
 		if err != nil {
 			return nil, err
 		}
 		size := len(data)
 		clear(data)
-		if size > part.limit {
+		if size > maxHistoryBytes {
+			return nil, ErrLimit
+		}
+	}
+	if len(s.Pending) > 0 {
+		data, err := json.Marshal(s.Pending)
+		if err != nil {
+			return nil, err
+		}
+		size := len(data)
+		clear(data)
+		if size > maxPendingBytes {
 			return nil, ErrLimit
 		}
 	}
@@ -125,6 +137,9 @@ func (s *state) encode() ([]byte, error) {
 }
 
 func decodeState(data []byte) (*state, *syncmerge.Replica, error) {
+	if len(data) > maxStateSize {
+		return nil, nil, ErrCorrupt
+	}
 	var s *state
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -138,6 +153,12 @@ func decodeState(data []byte) (*state, *syncmerge.Replica, error) {
 	if len(s.History) > maxHistory || len(s.Pending) > maxPending || s.Counter != uint64(len(s.Outbox)) ||
 		(s.Exchange != nil && !s.emptyLegacy()) {
 		return nil, nil, ErrCorrupt
+	}
+	if s.Exchange != nil {
+		if _, err := s.Exchange.validate(); err != nil {
+			return nil, nil, ErrCorrupt
+		}
+		return s, syncmerge.New(maxPending), nil
 	}
 	encoded, err := s.encode()
 	clear(encoded)

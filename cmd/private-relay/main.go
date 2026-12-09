@@ -6,12 +6,15 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"password-saver/internal/syncrelay"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -62,7 +65,28 @@ func run() error {
 		return d.Revoke(context.Background(), *id)
 	case "serve":
 		s := &http.Server{Addr: *addr, Handler: d, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
-		return s.ListenAndServeTLS(*cert, *key)
+		sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- s.ListenAndServeTLS(*cert, *key)
+		}()
+		select {
+		case err := <-errCh:
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		case <-sigCtx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.Shutdown(shutdownCtx)
+			err := <-errCh
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		}
 	default:
 		return fmt.Errorf("unknown command")
 	}

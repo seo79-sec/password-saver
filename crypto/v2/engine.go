@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -404,6 +405,7 @@ func (e *Engine) ChangeMasterPassword(serialized []byte, currentPassword, newPas
 
 type openedContainer struct {
 	container Container
+	nonce     []byte
 	dek       []byte
 	plaintext []byte
 }
@@ -435,7 +437,7 @@ func (e *Engine) openContainer(masterPassword string, serialized []byte) (opened
 		wipe(dek)
 		return opened, err
 	}
-	return openedContainer{container: validated.container, dek: dek, plaintext: plaintext}, nil
+	return openedContainer{container: validated.container, nonce: validated.nonce, dek: dek, plaintext: plaintext}, nil
 }
 
 type validatedContainer struct {
@@ -533,28 +535,63 @@ func (v validatedContainer) openPayload(dek []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
+var ciphertextJSONFieldPrefix = []byte(`,"ciphertext":"`)
+
 func parseContainer(serialized []byte) (Container, error) {
 	var container Container
 	if len(serialized) == 0 || len(serialized) > MaxContainerSize {
 		return container, ErrInputTooLarge
 	}
-	decoder := json.NewDecoder(bytes.NewReader(serialized))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&container); err != nil {
+	if err := json.Unmarshal(serialized, &container); err != nil {
 		return Container{}, fmt.Errorf("%w: %v", ErrInvalidContainer, err)
 	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return Container{}, ErrInvalidContainer
-	}
-	canonical, err := json.Marshal(container)
-	if err != nil || !bytes.Equal(canonical, serialized) {
+	if !matchesCanonicalContainerJSON(container, serialized) {
 		return Container{}, ErrInvalidContainer
 	}
 	if !validAlgorithmID(container.AEAD) || !validAlgorithmID(container.KDF.ID) {
 		return Container{}, ErrInvalidContainer
 	}
 	return container, nil
+}
+
+// matchesCanonicalContainerJSON verifies serialized equals json.Marshal(container)
+// without re-allocating and re-marshaling the large Ciphertext string on the
+// common ASCII base64 path.
+func matchesCanonicalContainerJSON(container Container, serialized []byte) bool {
+	if isUnescapedJSONASCII(container.Ciphertext) {
+		skeleton := container
+		skeleton.Ciphertext = ""
+		skelJSON, err := json.Marshal(skeleton)
+		if err != nil {
+			return false
+		}
+		idx := bytes.Index(skelJSON, ciphertextJSONFieldPrefix)
+		if idx >= 0 {
+			prefixEnd := idx + len(ciphertextJSONFieldPrefix)
+			prefix := skelJSON[:prefixEnd]
+			suffix := skelJSON[prefixEnd:]
+			ctLen := len(container.Ciphertext)
+			if len(serialized) != len(prefix)+ctLen+len(suffix) {
+				return false
+			}
+			if !bytes.HasPrefix(serialized, prefix) || !bytes.HasSuffix(serialized, suffix) {
+				return false
+			}
+			return string(serialized[len(prefix):len(prefix)+ctLen]) == container.Ciphertext
+		}
+	}
+	canonical, err := json.Marshal(container)
+	return err == nil && bytes.Equal(canonical, serialized)
+}
+
+func isUnescapedJSONASCII(value string) bool {
+	for i := 0; i < len(value); i++ {
+		b := value[i]
+		if b < 0x20 || b >= 0x7f || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
+			return false
+		}
+	}
+	return true
 }
 
 func validateKDFConfig(config KDFConfig) error {
@@ -678,8 +715,13 @@ func decodeCanonicalBase64(encoded string, maximumDecoded int) ([]byte, error) {
 	if len(encoded) > maximumEncoded {
 		return nil, ErrInputTooLarge
 	}
+	// encoding/base64.Strict still skips \r and \n; reject them up front so a
+	// strict decode with matching EncodedLen is a bijection with EncodeToString.
+	if strings.IndexByte(encoded, '\n') >= 0 || strings.IndexByte(encoded, '\r') >= 0 {
+		return nil, ErrInvalidContainer
+	}
 	decoded, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(decoded) > maximumDecoded || base64.StdEncoding.EncodeToString(decoded) != encoded {
+	if err != nil || len(decoded) > maximumDecoded || base64.StdEncoding.EncodedLen(len(decoded)) != len(encoded) {
 		return nil, ErrInvalidContainer
 	}
 	return decoded, nil

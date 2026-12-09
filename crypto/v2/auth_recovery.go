@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -451,8 +452,11 @@ func decodeCanonicalRawURLBase64(encoded string, maximumDecoded int) ([]byte, er
 	if len(encoded) > maximumEncoded {
 		return nil, ErrInputTooLarge
 	}
+	if strings.IndexByte(encoded, '\n') >= 0 || strings.IndexByte(encoded, '\r') >= 0 {
+		return nil, ErrInvalidContainer
+	}
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(decoded) > maximumDecoded || base64.RawURLEncoding.EncodeToString(decoded) != encoded {
+	if err != nil || len(decoded) > maximumDecoded || base64.RawURLEncoding.EncodedLen(len(decoded)) != len(encoded) {
 		return nil, ErrInvalidContainer
 	}
 	return decoded, nil
