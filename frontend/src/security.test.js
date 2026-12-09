@@ -227,4 +227,6 @@ test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA 
   assert.match(friendlyBackendError('не удалось подтвердить зарегистрированный аутентификатор и контейнер'), /Не удалось подтвердить/i);
   assert.match(friendlyBackendError('двухфакторная аутентификация не включена'), /не включена/i);
   assert.match(friendlyBackendError('подтверждение сброса 2FA истекло'), /сброса 2FA истёк/i);
+  assert.match(friendlyBackendError('подтверждение восстановления рабочей копии v3 истекло'), /рабочей копии v3 истёк/i);
+  assert.match(friendlyBackendError('завершите или отмените активную операцию обмена устройств'), /активный обмен устройств/i);
 });

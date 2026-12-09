@@ -79,9 +79,17 @@ func (s *v2VaultSession) save(vault *Vault) error {
 	return s.saveChecked(vault, nil)
 }
 
+func (s *v2VaultSession) saveAuthMetadata(vault *Vault) error {
+	return s.saveCheckedInternal(vault, nil, true)
+}
+
 // beforeReplace runs under the file locks immediately before a rename. The
 // second call sees the old primary already copied to the normal backup.
 func (s *v2VaultSession) saveChecked(vault *Vault, beforeReplace func(backupWritten bool) error) error {
+	return s.saveCheckedInternal(vault, beforeReplace, false)
+}
+
+func (s *v2VaultSession) saveCheckedInternal(vault *Vault, beforeReplace func(backupWritten bool) error, allowV3 bool) error {
 	if s == nil {
 		return ErrVaultSessionClosed
 	}
@@ -91,7 +99,7 @@ func (s *v2VaultSession) saveChecked(vault *Vault, beforeReplace func(backupWrit
 		return ErrVaultSessionClosed
 	}
 	dir := filepath.Dir(s.path)
-	if deviceWorkspaceOnDisk(dir) {
+	if !allowV3 && deviceWorkspaceOnDisk(dir) {
 		return errDeviceRekey
 	}
 	activeDir, locationErr := activeVaultStorageDirectory()

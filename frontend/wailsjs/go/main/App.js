@@ -94,6 +94,10 @@ export function CancelV3Reconnect(arg1) {
   return window['go']['main']['App']['CancelV3Reconnect'](arg1);
 }
 
+export function CancelV3RecoveryReset(arg1) {
+  return window['go']['main']['App']['CancelV3RecoveryReset'](arg1);
+}
+
 export function CancelVaultRecovery(arg1) {
   return window['go']['main']['App']['CancelVaultRecovery'](arg1);
 }
@@ -194,6 +198,14 @@ export function ConfirmV3Devices(arg1, arg2, arg3) {
   return window['go']['main']['App']['ConfirmV3Devices'](arg1, arg2, arg3);
 }
 
+export function ConfirmV3RecoveryReset(arg1) {
+  return window['go']['main']['App']['ConfirmV3RecoveryReset'](arg1);
+}
+
+export function ConfirmV3RecoveryResetWithHint(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ConfirmV3RecoveryResetWithHint'](arg1, arg2, arg3);
+}
+
 export function ConfirmVaultRecovery(arg1) {
   return window['go']['main']['App']['ConfirmVaultRecovery'](arg1);
 }
@@ -230,6 +242,14 @@ export function CreateV3LANInvitation(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateV3LANInvitation'](arg1, arg2, arg3);
 }
 
+export function CreateV3RecoveryPaperKeyKit(arg1, arg2) {
+  return window['go']['main']['App']['CreateV3RecoveryPaperKeyKit'](arg1, arg2);
+}
+
+export function CreateV3RecoverySharesKit(arg1, arg2) {
+  return window['go']['main']['App']['CreateV3RecoverySharesKit'](arg1, arg2);
+}
+
 export function DeleteAccount(arg1) {
   return window['go']['main']['App']['DeleteAccount'](arg1);
 }
@@ -252,6 +272,10 @@ export function DisableAuthRecovery(arg1, arg2) {
 
 export function DisableRecoveryKey(arg1, arg2) {
   return window['go']['main']['App']['DisableRecoveryKey'](arg1, arg2);
+}
+
+export function DisableV3Recovery(arg1, arg2) {
+  return window['go']['main']['App']['DisableV3Recovery'](arg1, arg2);
 }
 
 export function DisableWindowsHello() {
@@ -466,6 +490,14 @@ export function PrepareV3Devices(arg1, arg2) {
   return window['go']['main']['App']['PrepareV3Devices'](arg1, arg2);
 }
 
+export function PrepareV3RecoveryKeyReset(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['PrepareV3RecoveryKeyReset'](arg1, arg2, arg3, arg4);
+}
+
+export function PrepareV3RecoverySharesReset(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['PrepareV3RecoverySharesReset'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function PrepareVaultRecovery(arg1) {
   return window['go']['main']['App']['PrepareVaultRecovery'](arg1);
 }
@@ -612,6 +644,14 @@ export function VerifyRecoveryKey(arg1, arg2, arg3) {
 
 export function VerifyRecoveryKeyShares(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['VerifyRecoveryKeyShares'](arg1, arg2, arg3, arg4);
+}
+
+export function VerifyV3RecoveryKey(arg1, arg2, arg3) {
+  return window['go']['main']['App']['VerifyV3RecoveryKey'](arg1, arg2, arg3);
+}
+
+export function VerifyV3RecoveryShares(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['VerifyV3RecoveryShares'](arg1, arg2, arg3, arg4);
 }
 
 export function VerifyWindowsHello(arg1) {

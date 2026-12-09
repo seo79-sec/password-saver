@@ -824,6 +824,7 @@ export namespace main {
 	export class RecoveryReadiness {
 	    v2Active: boolean;
 	    v3Blocked: boolean;
+	    v3RecoveryConfigured?: boolean;
 	    recoveryKeyConfigured: boolean;
 	    authRecoveryConfigured: boolean;
 	    authRecoveryLabel?: string;
@@ -845,9 +846,11 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.v2Active = source["v2Active"];
 	        this.v3Blocked = source["v3Blocked"];
+	        this.v3RecoveryConfigured = source["v3RecoveryConfigured"];
 	        this.recoveryKeyConfigured = source["recoveryKeyConfigured"];
 	        this.authRecoveryConfigured = source["authRecoveryConfigured"];
 	        this.authRecoveryLabel = source["authRecoveryLabel"];
+	        this.v3WorkspacePresent = source["v3WorkspacePresent"];
 	        this.authRecoveryAvailable = source["authRecoveryAvailable"];
 	        this.twoFAEnabled = source["twoFAEnabled"];
 	        this.twoFABackupTotal = source["twoFABackupTotal"];
@@ -1013,6 +1016,7 @@ export namespace main {
 	    masterPasswordHint?: string;
 	    authRecoveryConfigured?: boolean;
 	    authRecoveryLabel?: string;
+	    v3WorkspacePresent?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new VaultPublicStatus(source);
@@ -1027,6 +1031,7 @@ export namespace main {
 	        this.masterPasswordHint = source["masterPasswordHint"];
 	        this.authRecoveryConfigured = source["authRecoveryConfigured"];
 	        this.authRecoveryLabel = source["authRecoveryLabel"];
+	        this.v3WorkspacePresent = source["v3WorkspacePresent"];
 	    }
 	}
 	export class WindowsHelloStatus {
