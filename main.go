@@ -7,6 +7,7 @@ import (
 	"os" // Обязательно добавляем пакет os для экстренного закрытия программы
 	"password-saver/antidebug"
 	"password-saver/internal/hello"
+	"runtime"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -26,8 +27,8 @@ func main() {
 
 	app := NewApp()
 
-	err := wails.Run(&options.App{
-		Title:  "password-saver",
+	window := &options.App{
+		Title:  "PasswordSaver",
 		Width:  1024,
 		Height: 768,
 		AssetServer: &assetserver.Options{
@@ -41,7 +42,13 @@ func main() {
 		Bind: []interface{}{
 			app,
 		},
-	})
+	}
+	if runtime.GOOS == "windows" {
+		window.Frameless = true
+		window.MinWidth = 640
+		window.MinHeight = 480
+	}
+	err := wails.Run(window)
 
 	if err != nil {
 		log.Fatal(err)
