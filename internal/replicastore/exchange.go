@@ -1,14 +1,17 @@
 package replicastore
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"database/sql"
+	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 	"unicode/utf8"
 
-	"password-saver/internal/syncmerge"
 	"password-saver/internal/syncwire"
 )
 
@@ -82,116 +85,282 @@ type ExchangeView struct {
 	syncwire.ReplayResult
 }
 
-func (e *ExchangeState) validate() (uint64, error) {
+type exchangeCache struct {
+	generation   int64
+	envelopeHash [32]byte
+	contextHash  [32]byte
+	exchange     *ExchangeState
+	replayState  *syncwire.ReplayState
+	sequence     uint64
+	wireBytes    int
+	commands     map[string]bool
+}
+
+func (c *exchangeCache) close() {
+	if c == nil {
+		return
+	}
+	if c.replayState != nil {
+		c.replayState.Close()
+		c.replayState = nil
+	}
+	c.exchange = nil
+	clear(c.commands)
+	c.commands = nil
+}
+
+func exchangeContextDigest(c ExchangeContext) [32]byte {
+	h := sha256.New()
+	b := c.Binding
+	h.Write([]byte("PasswordSaver/replicastore/exchange-context/v1\x00"))
+	h.Write(b.SpaceID[:])
+	h.Write(b.DeviceID[:])
+	h.Write(binary.BigEndian.AppendUint64(nil, b.Epoch))
+	h.Write(b.MembershipHash[:])
+	h.Write(b.CheckpointHash[:])
+	h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(b.RelayURL))))
+	h.Write([]byte(b.RelayURL))
+	cpHash := sha256.Sum256(c.Checkpoint)
+	h.Write(cpHash[:])
+	keyHash := sha256.Sum256(c.EpochKey)
+	h.Write(keyHash[:])
+	ids := make([][16]byte, 0, len(c.Signers))
+	for id := range c.Signers {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b [16]byte) int { return bytes.Compare(a[:], b[:]) })
+	h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(ids))))
+	for _, id := range ids {
+		pub := c.Signers[id]
+		h.Write(id[:])
+		h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(pub))))
+		h.Write(pub)
+	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
+func cloneExchangeState(e *ExchangeState) *ExchangeState {
+	if e == nil {
+		return nil
+	}
+	cloned := *e
+	if e.Journal != nil {
+		cloned.Journal = make([]ExchangeEnvelope, len(e.Journal))
+		for i, entry := range e.Journal {
+			entry.Wire = bytes.Clone(entry.Wire)
+			cloned.Journal[i] = entry
+		}
+	}
+	if e.Removal != nil {
+		r := *e.Removal
+		r.Membership = bytes.Clone(r.Membership)
+		r.Checkpoint = bytes.Clone(r.Checkpoint)
+		r.KeyPackage = bytes.Clone(r.KeyPackage)
+		cloned.Removal = &r
+	}
+	if e.ActivatedRemoval != nil {
+		a := *e.ActivatedRemoval
+		a.PreviousMembership = bytes.Clone(a.PreviousMembership)
+		a.Transition.Membership = bytes.Clone(a.Transition.Membership)
+		a.Transition.Checkpoint = bytes.Clone(a.Transition.Checkpoint)
+		a.Transition.KeyPackage = bytes.Clone(a.Transition.KeyPackage)
+		cloned.ActivatedRemoval = &a
+	}
+	if e.ReconnectConfirmation != nil {
+		rc := *e.ReconnectConfirmation
+		cloned.ReconnectConfirmation = &rc
+	}
+	if e.ReconnectMergeReceipt != nil {
+		rm := *e.ReconnectMergeReceipt
+		cloned.ReconnectMergeReceipt = &rm
+	}
+	return &cloned
+}
+
+func (e *ExchangeState) validateDetailed() (uint64, int, map[string]bool, error) {
 	b := e.Binding
 	if b.SpaceID == [16]byte{} || b.DeviceID == [16]byte{} || b.Epoch < 2 || b.RelayURL == "" ||
 		b.MembershipHash == [32]byte{} || b.CheckpointHash == [32]byte{} {
-		return 0, ErrExchange
+		return 0, 0, nil, ErrExchange
 	}
 	if saved := e.ReconnectConfirmation; saved != nil &&
 		(!e.Disconnected || saved.Generation < 1 || saved.CheckpointHash == [32]byte{}) {
-		return 0, ErrReconnectConfirmation
+		return 0, 0, nil, ErrReconnectConfirmation
 	}
 	if len(e.Journal) > MaxExchangeEnvelopes {
-		return 0, ErrLimit
+		return 0, 0, nil, ErrLimit
 	}
-	size, sequence := 0, uint64(0)
 	if e.Removal != nil {
 		if err := e.Removal.validate(); err != nil {
-			return 0, err
+			return 0, 0, nil, err
 		}
 	}
 	if e.ActivatedRemoval != nil {
 		active := e.ActivatedRemoval
 		if err := active.Transition.validate(); err != nil {
-			return 0, err
+			return 0, 0, nil, err
 		}
 		if e.Removal != nil || active.ID != sha256.Sum256(active.Transition.Checkpoint) ||
 			b.MembershipHash != sha256.Sum256(active.Transition.Membership) || active.SigningPub == [32]byte{} ||
 			active.Previous.MembershipHash != sha256.Sum256(active.PreviousMembership) {
-			return 0, ErrExchange
+			return 0, 0, nil, ErrExchange
 		}
 	}
 	commands := make(map[string]bool)
-	for _, entry := range e.Journal {
+	sequence, size, err := validateJournalEntries(b.DeviceID, e.Journal, 0, 0, commands)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if e.SentSequence > sequence {
+		return 0, 0, nil, ErrExchange
+	}
+	return sequence, size, commands, nil
+}
+
+func validateJournalEntries(deviceID [16]byte, entries []ExchangeEnvelope, sequence uint64, size int, commands map[string]bool) (uint64, int, error) {
+	for _, entry := range entries {
 		if len(entry.Wire) > MaxExchangeWireBytes-size {
-			return 0, ErrLimit
+			return 0, 0, ErrLimit
 		}
 		size += len(entry.Wire)
 		if entry.CommandID == "" {
 			if entry.Sequence != 0 || entry.CommandHash != [32]byte{} {
-				return 0, ErrExchange
+				return 0, 0, ErrExchange
 			}
 			continue
 		}
 		sequence++
 		wire, err := syncwire.Parse(entry.Wire)
-		if err != nil || wire.Header.DeviceID != b.DeviceID || wire.Header.Seq != sequence || entry.Sequence != sequence ||
+		if err != nil || wire.Header.DeviceID != deviceID || wire.Header.Seq != sequence || entry.Sequence != sequence ||
 			entry.CommandHash == [32]byte{} || commands[entry.CommandID] || len(entry.CommandID) > maxIDBytes || !utf8.ValidString(entry.CommandID) {
-			return 0, ErrExchange
+			return 0, 0, ErrExchange
 		}
 		commands[entry.CommandID] = true
 	}
-	if e.SentSequence > sequence {
-		return 0, ErrExchange
-	}
-	return sequence, nil
+	return sequence, size, nil
 }
 
-func (e *ExchangeState) replay(confirmed ExchangeContext) (syncwire.ReplayResult, error) {
+func (e *ExchangeState) validate() (uint64, error) {
+	seq, _, _, err := e.validateDetailed()
+	return seq, err
+}
+
+func (e *ExchangeState) buildReplayState(confirmed ExchangeContext) (*syncwire.ReplayState, uint64, int, map[string]bool, error) {
 	b := e.Binding
 	if e.ActivatedRemoval != nil {
 		if e.ActivatedRemoval.EpochKeyHash != sha256.Sum256(confirmed.EpochKey) {
-			return syncwire.ReplayResult{}, ErrExchange
+			return nil, 0, 0, nil, ErrExchange
 		}
 		confirmed.Signers = map[[16]byte]ed25519.PublicKey{b.DeviceID: e.ActivatedRemoval.SigningPub[:]}
 	}
 	if b != confirmed.Binding || b.CheckpointHash != sha256.Sum256(confirmed.Checkpoint) ||
 		len(confirmed.EpochKey) != 32 || len(confirmed.Signers[b.DeviceID]) != ed25519.PublicKeySize {
-		return syncwire.ReplayResult{}, ErrExchange
+		return nil, 0, 0, nil, ErrExchange
 	}
-	sequence, err := e.validate()
+	sequence, size, commands, err := e.validateDetailed()
+	if err != nil {
+		return nil, 0, 0, nil, err
+	}
+	rs, err := syncwire.NewReplayState(confirmed.Checkpoint, b.SpaceID, b.Epoch, confirmed.EpochKey, confirmed.Signers)
+	if err != nil {
+		return nil, 0, 0, nil, err
+	}
+	for _, entry := range e.Journal {
+		if err := rs.Append(entry.Wire); err != nil {
+			rs.Close()
+			return nil, 0, 0, nil, err
+		}
+	}
+	if confirmed.ValidateData != nil {
+		if err := rs.ValidateAll(confirmed.ValidateData); err != nil {
+			rs.Close()
+			return nil, 0, 0, nil, err
+		}
+	}
+	if rs.WriterSeq(b.DeviceID) != sequence {
+		rs.Close()
+		return nil, 0, 0, nil, ErrExchange
+	}
+	return rs, sequence, size, commands, nil
+}
+
+func (e *ExchangeState) replay(confirmed ExchangeContext) (syncwire.ReplayResult, error) {
+	rs, _, _, _, err := e.buildReplayState(confirmed)
 	if err != nil {
 		return syncwire.ReplayResult{}, err
 	}
-	journal := make([][]byte, len(e.Journal))
-	for i, entry := range e.Journal {
-		journal[i] = entry.Wire
-	}
-	result, err := syncwire.Replay(confirmed.Checkpoint, journal, b.SpaceID, b.Epoch, confirmed.EpochKey, confirmed.Signers)
-	if err == nil && confirmed.ValidateData != nil {
-		for _, record := range result.Snapshot {
-			for _, version := range record.Versions {
-				if version.Action != syncmerge.Delete {
-					if err := confirmed.ValidateData(record.ID, version.Data); err != nil {
-						return syncwire.ReplayResult{}, err
-					}
-				}
-			}
-		}
-		for _, wire := range journal {
-			if err := syncwire.ValidateEnvelopeData(wire, b.SpaceID, b.Epoch, confirmed.EpochKey, confirmed.Signers, confirmed.ValidateData); err != nil {
-				return syncwire.ReplayResult{}, err
-			}
-		}
-	}
-	if err == nil && result.Heads[b.DeviceID].Seq != sequence {
-		return syncwire.ReplayResult{}, ErrExchange
-	}
-	return result, err
+	defer rs.Close()
+	return rs.Result(), nil
 }
 
 // ReadExchange returns the generation and rebuilds the snapshot of an enabled replica.
 func (s *Store) ReadExchange(ctx context.Context, confirmed ExchangeContext) (ExchangeView, error) {
-	generation, data, _, err := s.readState(ctx)
-	if err != nil || data.Exchange == nil {
-		return ExchangeView{Generation: generation}, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return ExchangeView{}, ErrClosed
 	}
-	replayed, err := data.Exchange.replay(confirmed)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ExchangeView{}, storageError(err)
+	}
+	defer tx.Rollback()
+	identity, generation, rawEnvelope, err := s.loadRaw(ctx, tx)
+	if err != nil {
+		return ExchangeView{}, storageError(err)
+	}
+	if identity != s.identity {
+		return ExchangeView{}, ErrAuthentication
+	}
+	envHash := sha256.Sum256(rawEnvelope)
+	ctxHash := exchangeContextDigest(confirmed)
+	if s.cache != nil && s.cache.generation == generation && s.cache.envelopeHash == envHash && s.cache.contextHash == ctxHash {
+		if confirmed.ValidateData != nil {
+			if err := s.cache.replayState.ValidateAll(confirmed.ValidateData); err != nil {
+				return ExchangeView{}, err
+			}
+		}
+		return ExchangeView{
+			Generation:   generation,
+			State:        cloneExchangeState(s.cache.exchange),
+			ReplayResult: s.cache.replayState.Result(),
+		}, nil
+	}
+	plaintext, err := openState(&s.key, identity, generation, rawEnvelope)
+	if err != nil {
+		return ExchangeView{}, storageError(err)
+	}
+	defer clear(plaintext)
+	data, _, err := decodeState(plaintext)
+	if err != nil {
+		return ExchangeView{}, storageError(err)
+	}
+	if data.Exchange == nil {
+		return ExchangeView{Generation: generation}, nil
+	}
+	rs, seq, wireBytes, commands, err := data.Exchange.buildReplayState(confirmed)
 	if err != nil {
 		return ExchangeView{}, err
 	}
-	return ExchangeView{Generation: generation, State: data.Exchange, ReplayResult: replayed}, nil
+	view := ExchangeView{
+		Generation:   generation,
+		State:        cloneExchangeState(data.Exchange),
+		ReplayResult: rs.Result(),
+	}
+	s.invalidateCacheLocked()
+	s.cache = &exchangeCache{
+		generation:   generation,
+		envelopeHash: envHash,
+		contextHash:  ctxHash,
+		exchange:     data.Exchange,
+		replayState:  rs,
+		sequence:     seq,
+		wireBytes:    wireBytes,
+		commands:     commands,
+	}
+	return view, nil
 }
 
 // CommitExchange enables exchange on an empty replica or appends to its journal
@@ -207,12 +376,102 @@ func (s *Store) CommitExchange(ctx context.Context, confirmed ExchangeContext, e
 		return storageError(err)
 	}
 	defer tx.Rollback()
-	identity, generation, data, _, err := s.load(ctx, tx)
+	identity, generation, rawEnvelope, err := s.loadRaw(ctx, tx)
 	if err != nil {
 		return storageError(err)
 	}
 	if identity != s.identity {
 		return ErrAuthentication
+	}
+	envHash := sha256.Sum256(rawEnvelope)
+	ctxHash := exchangeContextDigest(confirmed)
+
+	// Fast path: incrementally verify only the newly appended entries when our
+	// tamper-checked cache matches the exact committed SQLite row and context.
+	if s.cache != nil && s.cache.generation == generation && s.cache.envelopeHash == envHash && s.cache.contextHash == ctxHash {
+		cached := s.cache
+		if cached.exchange.Disconnected {
+			return ErrExchangeDisconnected
+		}
+		if cached.exchange.Removal != nil {
+			return ErrRemovalStaged
+		}
+		if generation != expected {
+			return ErrGeneration
+		}
+		if generation == math.MaxInt64 || len(entries) > MaxExchangeEnvelopes || len(cached.exchange.Journal)+len(entries) > MaxExchangeEnvelopes {
+			return ErrLimit
+		}
+		if sent < cached.exchange.SentSequence || cursor < cached.exchange.Cursor {
+			return ErrExchange
+		}
+		nextCommands := make(map[string]bool, len(cached.commands)+len(entries))
+		for k, v := range cached.commands {
+			nextCommands[k] = v
+		}
+		nextSeq, nextWireBytes, err := validateJournalEntries(cached.exchange.Binding.DeviceID, entries, cached.sequence, cached.wireBytes, nextCommands)
+		if err != nil {
+			return err
+		}
+		if sent > nextSeq {
+			return ErrExchange
+		}
+		nextRS := cached.replayState.Clone()
+		promoted := false
+		defer func() {
+			if !promoted {
+				nextRS.Close()
+			}
+		}()
+		for _, entry := range entries {
+			if err := nextRS.Append(entry.Wire); err != nil {
+				return err
+			}
+		}
+		if confirmed.ValidateData != nil {
+			if err := nextRS.ValidateAll(confirmed.ValidateData); err != nil {
+				return err
+			}
+		}
+		if nextRS.WriterSeq(cached.exchange.Binding.DeviceID) != nextSeq {
+			return ErrExchange
+		}
+		nextExchange := cloneExchangeState(cached.exchange)
+		for _, entry := range entries {
+			entry.Wire = bytes.Clone(entry.Wire)
+			nextExchange.Journal = append(nextExchange.Journal, entry)
+		}
+		nextExchange.SentSequence, nextExchange.Cursor = sent, cursor
+		nextData := &state{Exchange: nextExchange}
+		newEnvHash, err := s.writeEncoded(ctx, tx, generation+1, nextData, true)
+		if err != nil {
+			return storageError(err)
+		}
+		if err := s.commit(tx); err != nil {
+			return err
+		}
+		promoted = true
+		s.cache = &exchangeCache{
+			generation:   generation + 1,
+			envelopeHash: newEnvHash,
+			contextHash:  ctxHash,
+			exchange:     nextExchange,
+			replayState:  nextRS,
+			sequence:     nextSeq,
+			wireBytes:    nextWireBytes,
+			commands:     nextCommands,
+		}
+		return nil
+	}
+
+	plaintext, err := openState(&s.key, identity, generation, rawEnvelope)
+	if err != nil {
+		return storageError(err)
+	}
+	defer clear(plaintext)
+	data, _, err := decodeState(plaintext)
+	if err != nil {
+		return storageError(err)
 	}
 	if data.Exchange != nil && data.Exchange.Disconnected {
 		return ErrExchangeDisconnected
@@ -236,15 +495,40 @@ func (s *Store) CommitExchange(ctx context.Context, confirmed ExchangeContext, e
 	if sent < e.SentSequence || cursor < e.Cursor {
 		return ErrExchange
 	}
-	e.Journal = append(e.Journal, entries...)
+	for _, entry := range entries {
+		entry.Wire = bytes.Clone(entry.Wire)
+		e.Journal = append(e.Journal, entry)
+	}
 	e.SentSequence, e.Cursor = sent, cursor
-	if _, err := e.replay(confirmed); err != nil {
+	rs, seq, wireBytes, commands, err := e.buildReplayState(confirmed)
+	if err != nil {
 		return err
 	}
-	if err := s.write(ctx, tx, generation+1, data); err != nil {
+	promoted := false
+	defer func() {
+		if !promoted {
+			rs.Close()
+		}
+	}()
+	newEnvHash, err := s.writeEncoded(ctx, tx, generation+1, data, true)
+	if err != nil {
 		return storageError(err)
 	}
-	return s.commit(tx)
+	if err := s.commit(tx); err != nil {
+		return err
+	}
+	promoted = true
+	s.cache = &exchangeCache{
+		generation:   generation + 1,
+		envelopeHash: newEnvHash,
+		contextHash:  ctxHash,
+		exchange:     e,
+		replayState:  rs,
+		sequence:     seq,
+		wireBytes:    wireBytes,
+		commands:     commands,
+	}
+	return nil
 }
 
 // DisconnectExchange durably stops exchange while keeping the replica readable.

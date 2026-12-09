@@ -273,6 +273,55 @@ func (r *Replica) History() []Operation {
 	return history
 }
 
+// Clone returns an independent deep copy of the replica state.
+func (r *Replica) Clone() *Replica {
+	cloned := &Replica{
+		maxPending: r.maxPending,
+		accepted:   make(map[string]Operation, len(r.accepted)),
+		pending:    make(map[string]Operation, len(r.pending)),
+		waiting:    make(map[string]map[string]struct{}, len(r.waiting)),
+		heads:      make(map[string]map[string]struct{}, len(r.heads)),
+	}
+	for id, op := range r.accepted {
+		cloned.accepted[id] = cloneOperation(op)
+	}
+	for id, op := range r.pending {
+		cloned.pending[id] = cloneOperation(op)
+	}
+	for parent, children := range r.waiting {
+		copied := make(map[string]struct{}, len(children))
+		for child := range children {
+			copied[child] = struct{}{}
+		}
+		cloned.waiting[parent] = copied
+	}
+	for recID, recHeads := range r.heads {
+		copied := make(map[string]struct{}, len(recHeads))
+		for head := range recHeads {
+			copied[head] = struct{}{}
+		}
+		cloned.heads[recID] = copied
+	}
+	return cloned
+}
+
+// Clear wipes sensitive operation data retained by the replica.
+func (r *Replica) Clear() {
+	if r == nil {
+		return
+	}
+	for id, op := range r.accepted {
+		clear(op.Data)
+		delete(r.accepted, id)
+	}
+	for id, op := range r.pending {
+		clear(op.Data)
+		delete(r.pending, id)
+	}
+	clear(r.waiting)
+	clear(r.heads)
+}
+
 func cloneOperation(op Operation) Operation {
 	op.Parents = cloneSlice(op.Parents)
 	op.Data = cloneSlice(op.Data)

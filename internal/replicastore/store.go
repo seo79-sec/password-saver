@@ -5,6 +5,7 @@ package replicastore
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -53,10 +54,18 @@ type Store struct {
 	db       *sql.DB
 	identity [identitySize]byte
 	key      [KeySize]byte
+	cache    *exchangeCache
 
 	// The tests inject an error or stop a child process at these boundaries.
 	beforeCommit func() error
 	afterCommit  func() error
+}
+
+func (s *Store) invalidateCacheLocked() {
+	if s.cache != nil {
+		s.cache.close()
+		s.cache = nil
+	}
 }
 
 // Create reserves a new file in an existing, private local directory.
@@ -195,10 +204,10 @@ func (s *Store) validate(ctx context.Context) error {
 	return nil
 }
 
-func (s *Store) load(ctx context.Context, tx *sql.Tx) ([identitySize]byte, int64, *state, *syncmerge.Replica, error) {
+func (s *Store) loadRaw(ctx context.Context, tx *sql.Tx) ([identitySize]byte, int64, []byte, error) {
 	var identity [identitySize]byte
 	if err := checkSchema(ctx, tx); err != nil {
-		return identity, 0, nil, nil, err
+		return identity, 0, nil, err
 	}
 	var identityBytes, envelope []byte
 	var generation int64
@@ -207,12 +216,20 @@ func (s *Store) load(ctx context.Context, tx *sql.Tx) ([identitySize]byte, int64
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrCorrupt
 		}
-		return identity, 0, nil, nil, err
+		return identity, 0, nil, err
 	}
 	if len(identityBytes) != len(identity) || generation < 1 {
-		return identity, 0, nil, nil, ErrCorrupt
+		return identity, 0, nil, ErrCorrupt
 	}
 	copy(identity[:], identityBytes)
+	return identity, generation, envelope, nil
+}
+
+func (s *Store) load(ctx context.Context, tx *sql.Tx) ([identitySize]byte, int64, *state, *syncmerge.Replica, error) {
+	identity, generation, envelope, err := s.loadRaw(ctx, tx)
+	if err != nil {
+		return identity, 0, nil, nil, err
+	}
 	plaintext, err := openState(&s.key, identity, generation, envelope)
 	if err != nil {
 		return identity, 0, nil, nil, err
@@ -303,17 +320,32 @@ func (s *Store) Apply(ctx context.Context, op syncmerge.Operation, source Source
 }
 
 func (s *Store) write(ctx context.Context, tx *sql.Tx, generation int64, data *state) error {
-	encoded, err := data.encode()
+	_, err := s.writeEncoded(ctx, tx, generation, data, false)
+	return err
+}
+
+func (s *Store) writeEncoded(ctx context.Context, tx *sql.Tx, generation int64, data *state, exchangeValidated bool) ([32]byte, error) {
+	s.invalidateCacheLocked()
+	var zero [32]byte
+	var encoded []byte
+	var err error
+	if exchangeValidated {
+		encoded, err = data.encodeValidatedExchange()
+	} else {
+		encoded, err = data.encode()
+	}
 	if err != nil {
-		return err
+		return zero, err
 	}
 	defer clear(encoded)
 	envelope, err := sealState(&s.key, s.identity, generation, encoded)
 	if err != nil {
-		return err
+		return zero, err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE replica SET generation=?, envelope=? WHERE id=1", generation, envelope)
-	return err
+	if _, err = tx.ExecContext(ctx, "UPDATE replica SET generation=?, envelope=? WHERE id=1", generation, envelope); err != nil {
+		return zero, err
+	}
+	return sha256.Sum256(envelope), nil
 }
 
 func (s *Store) commit(tx *sql.Tx) error {
@@ -372,6 +404,7 @@ func (s *Store) readState(ctx context.Context) (int64, *state, *syncmerge.Replic
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.invalidateCacheLocked()
 	if s.db == nil {
 		return nil
 	}

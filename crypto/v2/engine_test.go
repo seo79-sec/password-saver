@@ -432,6 +432,33 @@ func TestUnsupportedFormatsAndNonCanonicalJSONAreRejected(t *testing.T) {
 	if _, err := engine.Decrypt(testPassword, []byte(`{"format":"passwordsaver-v2","version":2,"unknown":true}`)); !errors.Is(err, ErrInvalidContainer) {
 		t.Fatalf("unknown JSON member error = %v", err)
 	}
+	// Regression: fast canonical validation must still reject non-canonical base64,
+	// embedded newlines, unicode-escaped ciphertext, duplicate keys, and trailing tokens.
+	if _, err := engine.Decrypt(testPassword, append(append([]byte{}, serialized...), []byte(" {}")...)); !errors.Is(err, ErrInvalidContainer) {
+		t.Fatalf("trailing JSON token error = %v", err)
+	}
+	container := decodeTestContainer(t, serialized)
+	escapedCT := strings.Replace(string(serialized), `"ciphertext":"`+container.Ciphertext[:1], `"ciphertext":"\u00`+strings.ToLower(string([]byte{
+		"0123456789abcdef"[container.Ciphertext[0]>>4],
+		"0123456789abcdef"[container.Ciphertext[0]&0x0f],
+	})), 1)
+	if _, err := engine.Decrypt(testPassword, []byte(escapedCT)); !errors.Is(err, ErrInvalidContainer) {
+		t.Fatalf("unicode-escaped ciphertext error = %v", err)
+	}
+	withNewline := container
+	withNewline.Ciphertext = container.Ciphertext[:4] + "\n" + container.Ciphertext[4:]
+	if _, err := engine.Decrypt(testPassword, marshalTestContainer(t, withNewline)); !errors.Is(err, ErrInvalidContainer) {
+		t.Fatalf("newline in base64 ciphertext error = %v", err)
+	}
+	withCR := container
+	withCR.Ciphertext = container.Ciphertext[:4] + "\r" + container.Ciphertext[4:]
+	if _, err := engine.Decrypt(testPassword, marshalTestContainer(t, withCR)); !errors.Is(err, ErrInvalidContainer) {
+		t.Fatalf("CR in base64 ciphertext error = %v", err)
+	}
+	dupKey := strings.Replace(string(serialized), `"version":2,`, `"version":2,"version":2,`, 1)
+	if _, err := engine.Decrypt(testPassword, []byte(dupKey)); !errors.Is(err, ErrInvalidContainer) {
+		t.Fatalf("duplicate JSON key error = %v", err)
+	}
 }
 
 func FuzzParseContainer(f *testing.F) {

@@ -128,40 +128,61 @@ func RestoreCheckpoint(wire []byte, spaceID [16]byte, epoch uint64, epochKey []b
 		}
 	}
 	receiver := NewReceiver(spaceID, epoch, epochKey, signers)
-	// History is ordered by ID on export. Walk parents first to replay in causal order.
-	var apply func(string) error
-	apply = func(id string) error {
+	// History is ordered by ID on export. Walk parents iteratively to replay in causal order
+	// without unbounded recursion depth.
+	type dfsFrame struct {
+		id       string
+		hash     [32]byte
+		op       checkpointOperation
+		expanded bool
+	}
+	var stack []dfsFrame
+	decodeHash := func(id string) ([32]byte, error) {
 		var hash [32]byte
 		if len(id) != hex.EncodedLen(len(hash)) {
-			return errors.New("invalid checkpoint operation hash length")
+			return hash, errors.New("invalid checkpoint operation hash length")
 		}
 		if _, err := hex.Decode(hash[:], []byte(id)); err != nil || hex.EncodeToString(hash[:]) != id {
-			return errors.New("invalid checkpoint operation hash")
+			return hash, errors.New("invalid checkpoint operation hash")
 		}
-		if _, applied := receiver.accepted[hash]; applied {
-			return nil
-		}
-		op, ok := pending[id]
-		if !ok {
-			return errors.New("unknown or cyclic checkpoint parent")
-		}
-		delete(pending, id)
-		for _, parent := range op.Parents {
-			if err := apply(parent); err != nil {
-				return err
-			}
-		}
-		result := receiver.replica.Apply(syncmerge.Operation{ID: op.ID, AuthorID: op.AuthorID,
-			RecordID: op.RecordID, Parents: op.Parents, Action: op.Action, Data: op.Data})
-		if result.Status != syncmerge.Applied {
-			return fmt.Errorf("apply checkpoint operation: %w", result.Err)
-		}
-		receiver.accepted[hash] = struct{}{}
-		return nil
+		return hash, nil
 	}
-	for _, op := range snapshot.History {
-		if err := apply(op.ID); err != nil {
-			return nil, err
+	for _, root := range snapshot.History {
+		stack = append(stack[:0], dfsFrame{id: root.ID})
+		for len(stack) > 0 {
+			top := &stack[len(stack)-1]
+			if top.expanded {
+				op := top.op
+				hash := top.hash
+				stack = stack[:len(stack)-1]
+				result := receiver.replica.Apply(syncmerge.Operation{ID: op.ID, AuthorID: op.AuthorID,
+					RecordID: op.RecordID, Parents: op.Parents, Action: op.Action, Data: op.Data})
+				if result.Status != syncmerge.Applied {
+					return nil, fmt.Errorf("apply checkpoint operation: %w", result.Err)
+				}
+				receiver.accepted[hash] = struct{}{}
+				continue
+			}
+			hash, err := decodeHash(top.id)
+			if err != nil {
+				return nil, err
+			}
+			if _, applied := receiver.accepted[hash]; applied {
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			op, ok := pending[top.id]
+			if !ok {
+				return nil, errors.New("unknown or cyclic checkpoint parent")
+			}
+			delete(pending, top.id)
+			top.hash = hash
+			top.op = op
+			top.expanded = true
+			// Push parents in reverse order so the first parent is popped first (exact DFS order).
+			for i := len(op.Parents) - 1; i >= 0; i-- {
+				stack = append(stack, dfsFrame{id: op.Parents[i]})
+			}
 		}
 	}
 	return receiver, nil

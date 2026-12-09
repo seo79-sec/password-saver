@@ -2,6 +2,7 @@ package syncwire
 
 import (
 	"bytes"
+	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -42,6 +43,13 @@ type writerChain struct {
 	seen map[uint64][32]byte // hashes of accepted envelopes and envelopes waiting for dependencies
 }
 
+type verifiedEnvelope struct {
+	header  Header
+	digest  [32]byte
+	op      syncmerge.Operation
+	parents [][32]byte
+}
+
 // Receiver owns an in-memory replica and writer chains for one space and epoch.
 // Callers must serialize access to a Receiver.
 type Receiver struct {
@@ -49,6 +57,7 @@ type Receiver struct {
 	epoch    uint64
 	epochKey []byte
 	signers  map[[16]byte]ed25519.PublicKey
+	aeads    map[[16]byte]cipher.AEAD
 	chains   map[[16]byte]*writerChain
 	accepted map[[32]byte]struct{}
 	replica  *syncmerge.Replica
@@ -62,9 +71,55 @@ func NewReceiver(spaceID [16]byte, epoch uint64, epochKey []byte, signers map[[1
 	}
 	return &Receiver{
 		spaceID: spaceID, epoch: epoch, epochKey: bytes.Clone(epochKey), signers: trusted,
+		aeads:  make(map[[16]byte]cipher.AEAD, len(trusted)),
 		chains: make(map[[16]byte]*writerChain), accepted: make(map[[32]byte]struct{}),
 		replica: syncmerge.New(0),
 	}
+}
+
+// Clone returns an independent copy of the receiver state.
+func (r *Receiver) Clone() *Receiver {
+	trusted := make(map[[16]byte]ed25519.PublicKey, len(r.signers))
+	for deviceID, key := range r.signers {
+		trusted[deviceID] = bytes.Clone(key)
+	}
+	aeads := make(map[[16]byte]cipher.AEAD, len(r.aeads))
+	for deviceID, aead := range r.aeads {
+		aeads[deviceID] = aead
+	}
+	chains := make(map[[16]byte]*writerChain, len(r.chains))
+	for deviceID, chain := range r.chains {
+		seen := make(map[uint64][32]byte, len(chain.seen))
+		for seq, digest := range chain.seen {
+			seen[seq] = digest
+		}
+		chains[deviceID] = &writerChain{seq: chain.seq, hash: chain.hash, seen: seen}
+	}
+	accepted := make(map[[32]byte]struct{}, len(r.accepted))
+	for digest := range r.accepted {
+		accepted[digest] = struct{}{}
+	}
+	return &Receiver{
+		spaceID:  r.spaceID,
+		epoch:    r.epoch,
+		epochKey: bytes.Clone(r.epochKey),
+		signers:  trusted,
+		aeads:    aeads,
+		chains:   chains,
+		accepted: accepted,
+		replica:  r.replica.Clone(),
+	}
+}
+
+// Close wipes sensitive key and record data held by the receiver.
+func (r *Receiver) Close() {
+	if r == nil {
+		return
+	}
+	clear(r.epochKey)
+	r.epochKey = nil
+	clear(r.aeads)
+	r.replica.Clear()
 }
 
 // Snapshot returns a deep copy of the current record versions.
@@ -73,21 +128,80 @@ func (r *Receiver) Snapshot() []syncmerge.Record { return r.replica.Snapshot() }
 // Receive verifies a wire envelope and applies it when its dependencies are present.
 // On Waiting, the caller retains the wire bytes and retries after receiving dependencies.
 func (r *Receiver) Receive(wire []byte) syncmerge.Outcome {
-	envelope, err := Parse(wire)
+	v, err := r.decodeAndVerify(wire)
 	if err != nil {
 		return syncmerge.Outcome{Status: syncmerge.Rejected, Err: err}
 	}
-	plaintext, err := Open(envelope, r.spaceID, r.epoch, r.epochKey, r.signers)
+	defer clear(v.op.Data)
+	return r.applyVerified(v)
+}
+
+func (r *Receiver) openEnvelope(envelope Envelope) ([]byte, error) {
+	if err := envelope.validate(); err != nil {
+		return nil, err
+	}
+	header := envelope.Header
+	if header.SpaceID != r.spaceID || header.Epoch != r.epoch {
+		return nil, errors.New("change envelope belongs to a different space or epoch")
+	}
+	signer, ok := r.signers[header.DeviceID]
+	if !ok {
+		return nil, errors.New("unknown change envelope signer")
+	}
+	if len(signer) != ed25519.PublicKeySize {
+		return nil, errors.New("invalid change signer public key length")
+	}
+	signed, err := changeSignatureInput(envelope)
 	if err != nil {
-		return syncmerge.Outcome{Status: syncmerge.Rejected, Err: err}
+		return nil, err
+	}
+	if !ed25519.Verify(signer, signed, envelope.Signature[:]) {
+		return nil, errChangeSignature
+	}
+	aead, ok := r.aeads[header.DeviceID]
+	if !ok {
+		aead, err = changeAEAD(header, r.epochKey)
+		if err != nil {
+			return nil, err
+		}
+		if r.aeads == nil {
+			r.aeads = make(map[[16]byte]cipher.AEAD)
+		}
+		r.aeads[header.DeviceID] = aead
+	}
+	aad, err := changeAAD(header)
+	if err != nil {
+		return nil, err
+	}
+	plaintext, err := aead.Open(nil, nil, envelope.Ciphertext, aad)
+	if err != nil {
+		return nil, errChangeDecrypt
+	}
+	return plaintext, nil
+}
+
+func (r *Receiver) decodeAndVerify(wire []byte) (verifiedEnvelope, error) {
+	envelope, err := Parse(wire)
+	if err != nil {
+		return verifiedEnvelope{}, err
+	}
+	plaintext, err := r.openEnvelope(envelope)
+	if err != nil {
+		return verifiedEnvelope{}, err
 	}
 	digest := sha256.Sum256(wire)
 	op, parents, err := decodeOperation(plaintext, envelope.Header.DeviceID, digest)
 	clear(plaintext)
 	if err != nil {
-		return syncmerge.Outcome{Status: syncmerge.Rejected, Err: err}
+		return verifiedEnvelope{}, err
 	}
-	header := envelope.Header
+	return verifiedEnvelope{header: envelope.Header, digest: digest, op: op, parents: parents}, nil
+}
+
+func (r *Receiver) applyVerified(v verifiedEnvelope) syncmerge.Outcome {
+	header := v.header
+	digest := v.digest
+	op := v.op
 	chain := r.chains[header.DeviceID]
 	if chain == nil {
 		chain = &writerChain{seen: make(map[uint64][32]byte)}
@@ -103,7 +217,7 @@ func (r *Receiver) Receive(wire []byte) syncmerge.Outcome {
 	if ready && header.PrevHash != chain.hash {
 		return syncmerge.Outcome{ID: op.ID, Status: syncmerge.Rejected, Err: errors.New("change previous hash does not match writer chain")}
 	}
-	for _, parent := range parents {
+	for _, parent := range v.parents {
 		if _, ok := r.accepted[parent]; !ok {
 			ready = false
 			break
