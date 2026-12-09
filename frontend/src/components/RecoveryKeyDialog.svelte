@@ -6,9 +6,12 @@
     CreateRecoveryKeyShares, VerifyRecoveryKey, VerifyRecoveryKeyShares, DisableRecoveryKey, PrepareRecoveryKeyReset, PrepareRecoverySharesReset,
     ConfirmRecoveryKeyReset, ConfirmRecoveryKeyResetWithHint, CancelRecoveryKeyReset, IsLocked, GenerateMasterPasswordHint,
     GetAuthRecoveryStatus, RegisterAuthRecovery, DisableAuthRecovery, PrepareAuthRecoveryReset,
+    PrepareTwoFAResetByKey, PrepareTwoFAResetByShares, PrepareTwoFAResetByAuth, ConfirmTwoFAReset, CancelTwoFAReset,
+    TouchActivity,
   } from '../../wailsjs/go/main/App.js';
 
   export let recover = false;
+  export let resetTwoFA = false;
   export let totpEnabled = false;
   export let hasExistingHint = false;
   const dispatch = createEventDispatcher();
@@ -43,6 +46,9 @@
   let alive = true;
   let message = '';
   let error = '';
+  let keepaliveTimer = null;
+
+  $: lockedFlow = recover || resetTwoFA;
 
   async function suggestResetHint() {
     if (busy) return;
@@ -72,14 +78,30 @@
 
   onMount(() => {
     refreshAuthStatus();
+    if (!recover && !resetTwoFA) {
+      keepaliveTimer = setInterval(() => {
+        if (alive) {
+          Promise.resolve().then(() => TouchActivity()).catch(() => {});
+        }
+      }, 20000);
+    }
   });
 
   function cancelToken(value) {
-    if (value) CancelRecoveryKeyReset(value).catch(() => {});
+    if (!value) return;
+    if (resetTwoFA) {
+      CancelTwoFAReset(value).catch(() => {});
+    } else {
+      CancelRecoveryKeyReset(value).catch(() => {});
+    }
   }
 
   onDestroy(() => {
     alive = false;
+    if (keepaliveTimer) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
     cancelToken(token);
     token = '';
     printedShares.fill('');
@@ -103,34 +125,41 @@
       return 'Результат записи не подтверждён. Проверьте вход перед повтором. Если основной файл не открывается, проверьте вход из резервной копии.';
     }
     if (text.includes('подтверждение восстановления по ключу истекло')) return 'Подтверждение истекло. Начните проверку заново.';
+    if (text.includes('подтверждение сброса 2FA истекло')) return 'Подтверждение сброса 2FA истекло. Начните проверку заново.';
     if (text.includes('не совпадают')) return 'Новый мастер-пароль и подтверждение не совпадают.';
     if (text.includes('слишком много неверных кодов')) return 'Слишком много неверных кодов TOTP. Повторите попытку позже.';
     return friendlyBackendError(failure);
   }
 
   async function submit() {
-    const needsKeyOrShares = (recover && inputMode !== 'authenticator') || (!recover && action === 'verify');
+    const needsKeyOrShares = (lockedFlow && inputMode !== 'authenticator') || (!lockedFlow && action === 'verify');
     if (busy || token || !password || (needsKeyOrShares && (inputMode === 'shares' ? !firstShare || !secondShare : !key))) return;
     busy = true;
     error = message = '';
     try {
-      const pending = recover
+      const pending = resetTwoFA
         ? (inputMode === 'authenticator'
-          ? PrepareAuthRecoveryReset(code, password, confirmation, fromBackup)
+          ? PrepareTwoFAResetByAuth(password)
           : inputMode === 'shares'
-            ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
-            : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
-        : action === 'create' ? CreateRecoveryKeyShares(password, code)
-        : action === 'verify' ? (inputMode === 'shares'
-          ? VerifyRecoveryKeyShares(password, code, firstShare, secondShare)
-          : VerifyRecoveryKey(password, code, key.trim()))
-        : action === 'auth-register' ? RegisterAuthRecovery(password, code, authLabel.trim())
-        : action === 'auth-disable' ? DisableAuthRecovery(password, code)
-        : DisableRecoveryKey(password, code);
+            ? PrepareTwoFAResetByShares(password, firstShare, secondShare)
+            : PrepareTwoFAResetByKey(password, key.trim()))
+        : recover
+          ? (inputMode === 'authenticator'
+            ? PrepareAuthRecoveryReset(code, password, confirmation, fromBackup)
+            : inputMode === 'shares'
+              ? PrepareRecoverySharesReset(firstShare, secondShare, code, password, confirmation, fromBackup)
+              : PrepareRecoveryKeyReset(key.trim(), code, password, confirmation, fromBackup))
+          : action === 'create' ? CreateRecoveryKeyShares(password, code)
+          : action === 'verify' ? (inputMode === 'shares'
+            ? VerifyRecoveryKeyShares(password, code, firstShare, secondShare)
+            : VerifyRecoveryKey(password, code, key.trim()))
+          : action === 'auth-register' ? RegisterAuthRecovery(password, code, authLabel.trim())
+          : action === 'auth-disable' ? DisableAuthRecovery(password, code)
+          : DisableRecoveryKey(password, code);
       unsetCredentials();
       const result = await pending;
-      if (!alive) { if (recover) cancelToken(result); else if (Array.isArray(result)) result.fill(''); return; }
-      if (recover) token = result;
+      if (!alive) { if (lockedFlow) cancelToken(result); else if (Array.isArray(result)) result.fill(''); return; }
+      if (lockedFlow) token = result;
       else if (action === 'create') printedShares = result;
       else if (action === 'auth-register') {
         authStatus = result || authStatus;
@@ -145,7 +174,7 @@
     } catch (failure) {
       if (!alive) return;
       error = formatError(failure);
-      if (!recover) {
+      if (!lockedFlow) {
         try {
           if (await IsLocked() && alive) dispatch('locked', error);
         } catch { /* Keep diagnostic feedback if the lock status is unavailable. */ }
@@ -157,6 +186,21 @@
 
   async function confirmReset() {
     if (!token || busy) return;
+    if (resetTwoFA) {
+      busy = true;
+      error = '';
+      const confirmationToken = token;
+      try {
+        await ConfirmTwoFAReset(confirmationToken);
+        if (alive) dispatch('twofaReset');
+      } catch (failure) {
+        if (alive) error = formatError(failure);
+      } finally {
+        if (alive) { cancelToken(confirmationToken); token = ''; busy = false; }
+      }
+      return;
+    }
+
     const trimmedHint = resetHintText.trim();
     if (resetHintAction === 'set') {
       if (!trimmedHint) {
@@ -190,7 +234,7 @@
   }
 </script>
 
-<Modal title={recover ? 'Восстановление по ключу' : 'Ключ восстановления'} {busy} on:close>
+<Modal title={resetTwoFA ? 'Сброс 2FA (TOTP)' : recover ? 'Восстановление по ключу' : 'Ключ восстановления'} {busy} on:close>
   {#if printedShares.length}
     <p>Сохраните все три доли раздельно, вне этого компьютера. Любые две разные доли одного комплекта восстанавливают доступ. PasswordSaver показывает их один раз.</p>
     {#each printedShares as share, i}
@@ -199,8 +243,11 @@
       </label>
     {/each}
     <p class="muted">Не храните две доли вместе или рядом с зашифрованными копиями. Замена комплекта отменяет прежний способ восстановления текущего хранилища.</p>
+  {:else if token && resetTwoFA}
+    <p>Мастер-пароль и фактор восстановления проверены. Подтвердите отключение двухфакторной защиты (TOTP) и очистку старых резервных кодов 2FA.</p>
+    <p class="muted">Настроенные способы восстановления (ключ/доли и аутентификатор) и все ваши записи сохранятся. После входа вы сможете снова включить TOTP на новом устройстве.</p>
   {:else if token}
-    <p>Контейнер и данные доступа проверены. Подтвердите запись нового мастер-пароля. Использованный ключ перестанет открывать текущее хранилище.</p>
+    <p>Контейнер и данные доступа проверены. Подтвердите запись нового мастер-пароля. Использованный ключ перестанет открывать текущее хранилище — после входа настройте новый способ восстановления в «Настройки → Ключ восстановления».</p>
     {#if fromBackup}<p class="warning-text">Записи и настройки TOTP будут восстановлены из .bak. Изменения, сделанные после этой копии, могут отсутствовать.</p>{/if}
     <fieldset class="reset-hint-box" disabled={busy}>
       <legend>Подсказка к новому мастер-паролю</legend>
@@ -241,7 +288,9 @@
     </fieldset>
   {:else}
     <form id="recovery-key-form" on:submit|preventDefault={submit}>
-      {#if recover}
+      {#if resetTwoFA}
+        <p>Чтобы сбросить потерянный TOTP без снижения уровня защиты, подтвердите <strong>оба фактора</strong>: текущий мастер-пароль и заранее настроенный способ восстановления (две доли, ключ или аутентификатор).</p>
+      {:else if recover}
         <p>Выберите сохранённый ключ, две разные доли одного комплекта или заранее подключённый аутентификатор. Без заранее сохранённых данных восстановить доступ невозможно.</p>
         <label class="backup-choice">
           <input type="checkbox" bind:checked={fromBackup} disabled={busy} />Использовать .bak, если основной файл отсутствует или повреждён
@@ -278,24 +327,26 @@
           <p class="muted">Ранее экспортированные копии и диагностические архивы остаются читаемыми с прежними данными доступа.</p>
         {/if}
       {/if}
-      {#if recover || action === 'verify'}
+      {#if lockedFlow || action === 'verify'}
         <label>Способ восстановления
           <select bind:value={inputMode} on:change={() => { unsetCredentials(); error = message = ''; }} disabled={busy}>
             <option value="shares">Восстановить по двум долям</option>
             <option value="key">Одиночный ключ (прежний режим)</option>
-            {#if recover}
+            {#if lockedFlow}
               <option value="authenticator">Восстановить через аутентификатор (Windows Hello / FIDO2)</option>
             {/if}
           </select>
         </label>
-        {#if inputMode === 'authenticator' && recover}
+        {#if inputMode === 'authenticator' && lockedFlow}
           <div class="auth-status-note">
             {#if authStatus?.configured || authStatus?.backupConfigured}
               <p>Будет запрошено подтверждение зарегистрированного аутентификатора: <strong>{authStatus.label || 'WebAuthn PRF'}</strong>.</p>
             {:else}
               <p class="muted">Система запросит подтверждение аутентификатора, ранее привязанного к выбранной копии хранилища.</p>
             {/if}
-            <p class="muted">6-значный код TOTP не используется для расшифровки контейнера, но проверяется отдельно, если 2FA включена.</p>
+            {#if recover}
+              <p class="muted">Код TOTP или резервный код 2FA не используется для расшифровки контейнера, но проверяется отдельно, если 2FA включена.</p>
+            {/if}
           </div>
         {:else if inputMode === 'shares'}
           <label>Первая доля
@@ -318,8 +369,12 @@
           <input type="password" bind:value={confirmation} autocomplete="new-password" disabled={busy} />
         </label>
       {/if}
-      {#if recover || totpEnabled}
-        <label>{recover ? 'Код TOTP выбранной версии, если он включён' : 'Код TOTP'}
+      {#if recover}
+        <label>Код TOTP выбранной версии, если он включён (или резервный код XXXX-XXXX)
+          <input type="text" maxlength="16" placeholder="6 цифр или XXXX-XXXX" bind:value={code} autocomplete="one-time-code" disabled={busy} />
+        </label>
+      {:else if !resetTwoFA && totpEnabled}
+        <label>Код TOTP
           <input type="text" inputmode="numeric" maxlength="6" bind:value={code} autocomplete="one-time-code" disabled={busy} />
         </label>
       {/if}
@@ -330,11 +385,13 @@
   <div class="dialog-buttons">
     <button class="secondary-button" disabled={busy} on:click={() => dispatch('close')}>{printedShares.length ? 'Готово' : 'Отмена'}</button>
     {#if token}
-      <button class="primary-button" disabled={busy} on:click={confirmReset}>Подтвердить смену пароля</button>
+      <button class="primary-button" disabled={busy} on:click={confirmReset}>
+        {resetTwoFA ? 'Подтвердить сброс 2FA' : 'Подтвердить смену пароля'}
+      </button>
     {:else if !printedShares.length}
       <button type="submit" form="recovery-key-form" class="primary-button"
-        disabled={busy || !password || (((recover && inputMode !== 'authenticator') || (!recover && action === 'verify')) && (inputMode === 'shares' ? !firstShare || !secondShare : !key)) || (recover && !confirmation)}>
-        {busy ? 'Проверка…' : recover ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить') : action === 'create' ? 'Выпустить три доли' : action === 'verify' ? 'Проверить ключ' : action === 'auth-register' ? 'Подключить аутентификатор' : action === 'auth-disable' ? 'Отключить аутентификатор' : 'Отключить ключ'}
+        disabled={busy || !password || (((lockedFlow && inputMode !== 'authenticator') || (!lockedFlow && action === 'verify')) && (inputMode === 'shares' ? !firstShare || !secondShare : !key)) || (recover && !confirmation)}>
+        {busy ? 'Проверка…' : resetTwoFA ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить сброс 2FA') : recover ? (inputMode === 'authenticator' ? 'Подтвердить аутентификатор и подготовить' : 'Проверить и подготовить') : action === 'create' ? 'Выпустить три доли' : action === 'verify' ? 'Проверить ключ' : action === 'auth-register' ? 'Подключить аутентификатор' : action === 'auth-disable' ? 'Отключить аутентификатор' : 'Отключить ключ'}
       </button>
     {/if}
   </div>

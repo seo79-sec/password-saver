@@ -225,4 +225,6 @@ test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA 
   assert.match(friendlyBackendError('восстановление с WebAuthn PRF недоступно на этой системе'), /недоступно на этой системе/i);
   assert.match(friendlyBackendError('восстановление с аутентификатором не настроено для этого хранилища'), /не настроено/i);
   assert.match(friendlyBackendError('не удалось подтвердить зарегистрированный аутентификатор и контейнер'), /Не удалось подтвердить/i);
+  assert.match(friendlyBackendError('двухфакторная аутентификация не включена'), /не включена/i);
+  assert.match(friendlyBackendError('подтверждение сброса 2FA истекло'), /сброса 2FA истёк/i);
 });

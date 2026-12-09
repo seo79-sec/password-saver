@@ -39,6 +39,7 @@ type App struct {
 	pendingExternalRestore     externalRestoreChallenge
 	pendingExternalImport      externalImportChallenge
 	pendingRecoveryKey         recoveryKeyResetChallenge
+	pendingTwoFAReset          twoFAResetChallenge
 	phoneTransfer              *qrtransfer.Session
 	devices                    *deviceWorkspace
 	deviceMigration            *deviceMigrationChallenge
@@ -76,7 +77,7 @@ type recoveryChallenge struct {
 const challengeLifetime = 2 * time.Minute
 const totpSetupLifetime = 5 * time.Minute
 
-var recoveryChallengeLifetime = challengeLifetime
+var recoveryChallengeLifetime = 5 * time.Minute
 
 func NewApp() *App {
 	return &App{idleTimeout: time.Minute, v2Activation: &v2ActivationService{}, hello: systemHello}
@@ -401,6 +402,7 @@ func cloneVault(v *Vault) *Vault {
 	}
 	copy := *v
 	copy.Accounts = append([]Account(nil), v.Accounts...)
+	copy.TwoFABackupCodes = append([]TwoFABackupCode(nil), v.TwoFABackupCodes...)
 	return &copy
 }
 
@@ -766,6 +768,7 @@ func (a *App) clearPendingChallengesLocked() {
 	a.clearPendingExternalRestoreLocked()
 	a.clearExternalImportLocked()
 	a.clearRecoveryKeyResetLocked()
+	a.clearTwoFAResetLocked()
 	a.selectedExternalBackup = ""
 	a.backupDialogGeneration++
 	a.backupDialogOpen = false
@@ -886,8 +889,19 @@ func (a *App) Verify2FA(code string) error {
 
 	valid := totp.Validate(code, a.vault.TwoFASecret)
 	if !valid {
-		a.recordTOTPFailureLocked()
-		return errors.New("неверный код 2FA")
+		idx := matchTwoFABackupCode(a.vault.TwoFABackupCodes, code)
+		if idx < 0 {
+			a.recordTOTPFailureLocked()
+			return errors.New("неверный код 2FA")
+		}
+		// Burn the single-use backup code durably before unlocking the session.
+		if err := a.updateVault(func(v *Vault) {
+			if idx < len(v.TwoFABackupCodes) {
+				v.TwoFABackupCodes[idx].Used = true
+			}
+		}); err != nil {
+			return fmt.Errorf("не удалось зафиксировать использование резервного кода 2FA: %w", err)
+		}
 	}
 
 	// Код верный! Разблокируем полный доступ к функциям приложения

@@ -393,6 +393,22 @@ export async function installBridge(page, options = {}) {
       DeleteAccount:async id=>{state.accounts=state.accounts.filter(a=>a.id!==id);},
       Generate2FA:async()=> options.delayTOTP ? later('resolveTOTP') : ({secret:'SYNTHETICSETUPSECRET',qrCode:''}),
       ConfirmAndEnable2FA:async()=>{state.totp=true;},
+      ConfirmAndEnable2FAWithBackupCodes:async()=>{
+        if(state.errors?.ConfirmAndEnable2FA) throw Error(state.errors.ConfirmAndEnable2FA);
+        state.totp=true;
+        state.backupCodes = { enabled:true, total:8, remaining:8 };
+        return ['A234-5678','B234-5678','C234-5678','D234-5678','E234-5678','F234-5678','G234-5678','H234-5678'];
+      },
+      GetTwoFABackupStatus:async()=> copy(state.backupCodes || { enabled: state.totp, total: state.totp ? 8 : 0, remaining: state.totp ? 8 : 0 }),
+      GenerateTwoFABackupCodes:async()=>{
+        state.backupCodes = { enabled:true, total:8, remaining:8 };
+        return ['J234-5678','K234-5678','M234-5678','N234-5678','P234-5678','Q234-5678','R234-5678','S234-5678'];
+      },
+      PrepareTwoFAResetByKey:async()=> 'synthetic-twofa-reset-token',
+      PrepareTwoFAResetByShares:async()=> 'synthetic-twofa-reset-token',
+      PrepareTwoFAResetByAuth:async()=> 'synthetic-twofa-reset-token',
+      ConfirmTwoFAReset:async()=>{ state.totp=false; state.backupCodes={ enabled:false, total:0, remaining:0 }; state.locked=true; state.pending=false; },
+      CancelTwoFAReset:async()=>{},
       OpenStorageFolder:async()=>{}, OpenLegacyStorageFolder:async()=>{},
       SelectLegacyStorageDirectory:async()=>({token:'synthetic-selection',path:'D:\\SyntheticVault',targetPath:state.storage.path}),
       CancelLegacyStorageSelection:async()=>{}, CancelStorageLocationMigration:async()=>{},

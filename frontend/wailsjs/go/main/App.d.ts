@@ -38,6 +38,8 @@ export function CancelRecoveryKeyReset(arg1:string):Promise<void>;
 
 export function CancelStorageLocationMigration(arg1:string):Promise<void>;
 
+export function CancelTwoFAReset(arg1:string):Promise<void>;
+
 export function CancelV2VaultRecovery(arg1:string):Promise<void>;
 
 export function CancelV3DeviceSetup(arg1:string,arg2:string):Promise<void>;
@@ -74,6 +76,8 @@ export function ConfigureV3Relay(arg1:string,arg2:string,arg3:string,arg4:string
 
 export function ConfirmAndEnable2FA(arg1:string,arg2:string):Promise<void>;
 
+export function ConfirmAndEnable2FAWithBackupCodes(arg1:string,arg2:string):Promise<Array<string>>;
+
 export function ConfirmCancelV2Preparation(arg1:string):Promise<void>;
 
 export function ConfirmExternalV2Import(arg1:string,arg2:Array<main.ExternalImportChoice>):Promise<number>;
@@ -87,6 +91,8 @@ export function ConfirmRecoveryKeyReset(arg1:string):Promise<void>;
 export function ConfirmRecoveryKeyResetWithHint(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ConfirmStorageLocationMigration(arg1:string):Promise<void>;
+
+export function ConfirmTwoFAReset(arg1:string):Promise<void>;
 
 export function ConfirmV2Migration(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -138,6 +144,8 @@ export function Generate2FA():Promise<main.TOTPSetup>;
 
 export function GenerateMasterPasswordHint(arg1:string):Promise<string>;
 
+export function GenerateTwoFABackupCodes(arg1:string,arg2:string):Promise<Array<string>>;
+
 export function GetAccounts():Promise<Array<main.Account>>;
 
 export function GetAuthRecoveryStatus():Promise<main.AuthRecoveryStatus>;
@@ -147,6 +155,8 @@ export function GetDevicesStatus():Promise<main.DevicesStatus>;
 export function GetMasterPasswordHintStatus():Promise<main.MasterPasswordHintStatus>;
 
 export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
+
+export function GetTwoFABackupStatus():Promise<main.TwoFABackupStatus>;
 
 export function GetV3LANInvitationStatus(arg1:string):Promise<main.LANInvitationView>;
 
@@ -207,6 +217,12 @@ export function PrepareRecoverySharesReset(arg1:string,arg2:string,arg3:string,a
 export function PrepareSelectedStorageLocationMigration(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function PrepareStorageLocationMigration(arg1:string,arg2:string):Promise<string>;
+
+export function PrepareTwoFAResetByAuth(arg1:string):Promise<string>;
+
+export function PrepareTwoFAResetByKey(arg1:string,arg2:string):Promise<string>;
+
+export function PrepareTwoFAResetByShares(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function PrepareV2Migration(arg1:string,arg2:string):Promise<string>;
 

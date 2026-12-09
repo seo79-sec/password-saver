@@ -70,6 +70,7 @@
 <section class="panel settings-section">
   <h2>Windows Hello</h2>
   <p role="status">{status?.message || 'Проверяем доступность Windows Hello…'}</p>
+  <p class="muted">Этот переключатель используется только для подтверждения действий внутри уже открытого хранилища (например, удаления подсказки) и не восстанавливает забытый мастер-пароль. Для аварийного восстановления через Windows Hello (WebAuthn PRF) перейдите в «Настройки → Ключ восстановления».</p>
   {#if status?.enabled}<p>Подтверждение удаления подсказки включено для этого профиля на этом ПК.</p>{/if}
   <div class="button-row">
     {#if status?.enabled}

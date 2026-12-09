@@ -70,6 +70,10 @@ export function CancelStorageLocationMigration(arg1) {
   return window['go']['main']['App']['CancelStorageLocationMigration'](arg1);
 }
 
+export function CancelTwoFAReset(arg1) {
+  return window['go']['main']['App']['CancelTwoFAReset'](arg1);
+}
+
 export function CancelV2VaultRecovery(arg1) {
   return window['go']['main']['App']['CancelV2VaultRecovery'](arg1);
 }
@@ -142,6 +146,10 @@ export function ConfirmAndEnable2FA(arg1, arg2) {
   return window['go']['main']['App']['ConfirmAndEnable2FA'](arg1, arg2);
 }
 
+export function ConfirmAndEnable2FAWithBackupCodes(arg1, arg2) {
+  return window['go']['main']['App']['ConfirmAndEnable2FAWithBackupCodes'](arg1, arg2);
+}
+
 export function ConfirmCancelV2Preparation(arg1) {
   return window['go']['main']['App']['ConfirmCancelV2Preparation'](arg1);
 }
@@ -168,6 +176,10 @@ export function ConfirmRecoveryKeyResetWithHint(arg1, arg2, arg3) {
 
 export function ConfirmStorageLocationMigration(arg1) {
   return window['go']['main']['App']['ConfirmStorageLocationMigration'](arg1);
+}
+
+export function ConfirmTwoFAReset(arg1) {
+  return window['go']['main']['App']['ConfirmTwoFAReset'](arg1);
 }
 
 export function ConfirmV2Migration(arg1, arg2, arg3) {
@@ -270,6 +282,10 @@ export function GenerateMasterPasswordHint(arg1) {
   return window['go']['main']['App']['GenerateMasterPasswordHint'](arg1);
 }
 
+export function GenerateTwoFABackupCodes(arg1, arg2) {
+  return window['go']['main']['App']['GenerateTwoFABackupCodes'](arg1, arg2);
+}
+
 export function GetAccounts() {
   return window['go']['main']['App']['GetAccounts']();
 }
@@ -288,6 +304,10 @@ export function GetMasterPasswordHintStatus() {
 
 export function GetStorageLocationStatus() {
   return window['go']['main']['App']['GetStorageLocationStatus']();
+}
+
+export function GetTwoFABackupStatus() {
+  return window['go']['main']['App']['GetTwoFABackupStatus']();
 }
 
 export function GetV3LANInvitationStatus(arg1) {
@@ -408,6 +428,18 @@ export function PrepareSelectedStorageLocationMigration(arg1, arg2, arg3) {
 
 export function PrepareStorageLocationMigration(arg1, arg2) {
   return window['go']['main']['App']['PrepareStorageLocationMigration'](arg1, arg2);
+}
+
+export function PrepareTwoFAResetByAuth(arg1) {
+  return window['go']['main']['App']['PrepareTwoFAResetByAuth'](arg1);
+}
+
+export function PrepareTwoFAResetByKey(arg1, arg2) {
+  return window['go']['main']['App']['PrepareTwoFAResetByKey'](arg1, arg2);
+}
+
+export function PrepareTwoFAResetByShares(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PrepareTwoFAResetByShares'](arg1, arg2, arg3);
 }
 
 export function PrepareV2Migration(arg1, arg2) {
