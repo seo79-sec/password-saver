@@ -45,11 +45,30 @@ export namespace lansync {
 
 export namespace main {
 	
+	export class PasswordHistoryItem {
+	    password: string;
+	    changedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PasswordHistoryItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.password = source["password"];
+	        this.changedAt = source["changedAt"];
+	    }
+	}
 	export class Account {
 	    id: string;
 	    title: string;
 	    login: string;
 	    password: string;
+	    url?: string;
+	    notes?: string;
+	    favorite?: boolean;
+	    totpSecret?: string;
+	    passwordHistory?: PasswordHistoryItem[];
 	    updatedAt: number;
 	    syncVersion?: string;
 	
@@ -63,8 +82,71 @@ export namespace main {
 	        this.title = source["title"];
 	        this.login = source["login"];
 	        this.password = source["password"];
+	        this.url = source["url"];
+	        this.notes = source["notes"];
+	        this.favorite = source["favorite"];
+	        this.totpSecret = source["totpSecret"];
+	        this.passwordHistory = this.convertValues(source["passwordHistory"], PasswordHistoryItem);
 	        this.updatedAt = source["updatedAt"];
 	        this.syncVersion = source["syncVersion"];
+	    }
+	
+	    convertValues(a: any, classs: any, asMap: boolean = false): any {
+	        if (!a) {
+	            return a;
+	        }
+	        if (a.slice && a.map) {
+	            return (a as any[]).map(elem => this.convertValues(elem, classs));
+	        } else if ("object" === typeof a) {
+	            if (asMap) {
+	                for (const key of Object.keys(a)) {
+	                    a[key] = new classs(a[key]);
+	                }
+	                return a;
+	            }
+	            return new classs(a);
+	        }
+	        return a;
+	    }
+	}
+	export class AccountInput {
+	    title: string;
+	    login: string;
+	    password: string;
+	    url: string;
+	    notes: string;
+	    favorite: boolean;
+	    totpSecret: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccountInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.login = source["login"];
+	        this.password = source["password"];
+	        this.url = source["url"];
+	        this.notes = source["notes"];
+	        this.favorite = source["favorite"];
+	        this.totpSecret = source["totpSecret"];
+	    }
+	}
+	export class AccountTOTPCode {
+	    code: string;
+	    remaining: number;
+	    period: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccountTOTPCode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.remaining = source["remaining"];
+	        this.period = source["period"];
 	    }
 	}
 	export class AuthRecoveryStatus {

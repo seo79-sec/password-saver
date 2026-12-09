@@ -791,7 +791,7 @@ func (a *App) updateDeviceVaultLocked(change func(*Vault)) error {
 		old[acc.ID] = acc
 	}
 	for _, acc := range copy.Accounts {
-		if prior, ok := old[acc.ID]; !ok || prior != acc {
+		if prior, ok := old[acc.ID]; !ok || !accountsEqual(prior, acc) {
 			if ok {
 				return errors.New("Правка v3 требует показанной версии")
 			}

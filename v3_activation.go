@@ -55,7 +55,7 @@ func (a *App) activateV3Copy(ctx context.Context, candidate v3MigrationCandidate
 	expected := slices.Clone(a.vault.Accounts)
 	defer clear(expected)
 	slices.SortFunc(expected, func(a, b Account) int { return strings.Compare(a.ID, b.ID) })
-	if err != nil || !slices.Equal(accounts, expected) {
+	if err != nil || !slices.EqualFunc(accounts, expected, accountsEqual) {
 		return errors.Join(ErrVaultMigrationMismatch, err)
 	}
 	if err := writeFileAtomic(filepath.Join(candidate.profile, v3SourceFile), source); err != nil {

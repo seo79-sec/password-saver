@@ -288,7 +288,7 @@ func TestExternalImportCancellationAndStaleSessions(t *testing.T) {
 				t.Fatal("consumed challenge remained active")
 			}
 			for _, record := range records {
-				if record != (Account{}) {
+				if !accountsEqual(record, Account{}) {
 					t.Fatal("pending record data was not cleared")
 				}
 			}

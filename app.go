@@ -412,7 +412,13 @@ func cloneVault(v *Vault) *Vault {
 		return nil
 	}
 	copy := *v
-	copy.Accounts = append([]Account(nil), v.Accounts...)
+	copy.Accounts = make([]Account, len(v.Accounts))
+	for i, acc := range v.Accounts {
+		if len(acc.PasswordHistory) > 0 {
+			acc.PasswordHistory = append([]PasswordHistoryItem(nil), acc.PasswordHistory...)
+		}
+		copy.Accounts[i] = acc
+	}
 	copy.TwoFABackupCodes = append([]TwoFABackupCode(nil), v.TwoFABackupCodes...)
 	return &copy
 }

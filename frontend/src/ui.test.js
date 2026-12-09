@@ -1,7 +1,7 @@
 import { installThemeRuntime } from './theme-runtime.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createThemeController, normalizeTheme, resolvedTheme, validView, accountLabel, filterAccounts, auditPasswords } from './ui.js';
+import { createThemeController, normalizeTheme, resolvedTheme, validView, accountLabel, filterAccounts, auditPasswords, estimatePasswordStrength, safeExternalURL, displayDomain } from './ui.js';
 
 test('new installations use light while existing theme values remain compatible', () => {
   assert.equal(normalizeTheme(null), 'light');
@@ -82,4 +82,20 @@ test('bootstrap handles a throwing storage getter before first render', () => {
   runtime.getThemeController().set('dark');
   assert.equal(root.dataset.theme,'dark');
   runtime.getThemeController().destroy();
+});
+
+test('rich search covers URL/notes, favorites sort first, and safeExternalURL blocks unsafe schemes', () => {
+  const fav = { id: '2', title: 'Bank|||Финансы', login: 'u2', password: 'Strong!Password99', url: 'https://bank.example.test/login', notes: 'резервный пин', favorite: true };
+  const regular = { id: '1', title: 'Forum|||Общие', login: 'u1', password: 'Strong!Password88', url: 'forum.example.test' };
+  const ordered = filterAccounts([regular, fav], '', 'Все');
+  assert.deepEqual(ordered.map(a => a.id), ['2', '1']);
+  assert.deepEqual(filterAccounts([regular, fav], '', 'Избранное').map(a => a.id), ['2']);
+  assert.deepEqual(filterAccounts([regular, fav], 'резервный', 'Все').map(a => a.id), ['2']);
+  assert.deepEqual(filterAccounts([regular, fav], 'forum.example', 'Все').map(a => a.id), ['1']);
+  assert.equal(safeExternalURL('javascript:alert(1)'), '');
+  assert.equal(safeExternalURL('data:text/html,x'), '');
+  assert.equal(safeExternalURL('github.com'), 'https://github.com/');
+  assert.equal(displayDomain('https://www.github.com/org'), 'github.com');
+  assert.equal(estimatePasswordStrength('1234').tone, 'weak');
+  assert.equal(estimatePasswordStrength('Amber-Falcon-Bridge-River-42').tone, 'strong');
 });
