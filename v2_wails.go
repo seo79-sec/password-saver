@@ -281,6 +281,16 @@ func (a *App) LoginV2(password string) (bool, error) {
 	}
 	a.lastActivity = time.Now()
 	a.armIdleTimerLocked()
+	// Seamless v3 workspace activation: when no 2FA is pending, open the v3
+	// workspace immediately; when 2FA is pending, stage only opaque crypto
+	// sessions (zero plaintext password retained) and open SQLite after Verify2FA.
+	if a.deviceWorkspaceExistsLocked() {
+		if !needsTOTP {
+			_ = a.openDevicesLocked(password)
+		} else if staged, stageErr := a.stageV3LoginLocked(password); stageErr == nil {
+			a.pendingV3Login = staged
+		}
+	}
 	return needsTOTP, nil
 }
 

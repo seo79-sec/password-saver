@@ -41,6 +41,10 @@ type App struct {
 	pendingRecoveryKey         recoveryKeyResetChallenge
 	pendingTwoFAReset          twoFAResetChallenge
 	pendingV3Recovery          v3RecoveryResetChallenge
+	pendingV3Login             *pendingV3Workspace
+	pendingCSVImport           csvImportChallenge
+	csvDialogOpen              bool
+	csvDialogGeneration        uint64
 	phoneTransfer              *qrtransfer.Session
 	devices                    *deviceWorkspace
 	deviceMigration            *deviceMigrationChallenge
@@ -787,6 +791,10 @@ func (a *App) clearPendingChallengesLocked() {
 	a.clearRecoveryKeyResetLocked()
 	a.clearTwoFAResetLocked()
 	a.clearV3RecoveryResetLocked()
+	a.clearPendingV3LoginLocked()
+	a.clearPendingCSVImportLocked()
+	a.csvDialogGeneration++
+	a.csvDialogOpen = false
 	a.selectedExternalBackup = ""
 	a.backupDialogGeneration++
 	a.backupDialogOpen = false
@@ -929,6 +937,9 @@ func (a *App) Verify2FA(code string) error {
 	a.totpBlockedUntil = time.Time{}
 	a.lastActivity = time.Now()
 	a.armIdleTimerLocked()
+	if a.pendingV3Login != nil {
+		_ = a.activatePendingV3LoginLocked()
+	}
 	return nil
 }
 

@@ -50,6 +50,10 @@ export function CancelExternalV2Import(arg1) {
   return window['go']['main']['App']['CancelExternalV2Import'](arg1);
 }
 
+export function CancelCSVImport(arg1) {
+  return window['go']['main']['App']['CancelCSVImport'](arg1);
+}
+
 export function CancelExternalV2Restore(arg1) {
   return window['go']['main']['App']['CancelExternalV2Restore'](arg1);
 }
@@ -160,6 +164,10 @@ export function ConfirmAndEnable2FAWithBackupCodes(arg1, arg2) {
 
 export function ConfirmCancelV2Preparation(arg1) {
   return window['go']['main']['App']['ConfirmCancelV2Preparation'](arg1);
+}
+
+export function ConfirmCSVImport(arg1, arg2) {
+  return window['go']['main']['App']['ConfirmCSVImport'](arg1, arg2);
 }
 
 export function ConfirmExternalV2Import(arg1, arg2) {
@@ -576,6 +584,10 @@ export function SelectExternalV2Backup() {
 
 export function SelectExternalV2Import(arg1) {
   return window['go']['main']['App']['SelectExternalV2Import'](arg1);
+}
+
+export function SelectAndPreviewCSVImport() {
+  return window['go']['main']['App']['SelectAndPreviewCSVImport']();
 }
 
 export function SelectLegacyStorageDirectory() {

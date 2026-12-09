@@ -493,6 +493,29 @@ export async function installBridge(page, options = {}) {
         return Number(separate) + Number(other);
       },
       CancelExternalV2Import: async () => {},
+      SelectAndPreviewCSVImport: async () => ({
+        token: 'synthetic-csv-token',
+        fileName: 'chrome-passwords.csv',
+        detectedFormat: 'Chrome / Edge CSV',
+        totalRows: 3,
+        skippedRows: 1,
+        duplicateCount: 1,
+        conflictCount: 1,
+        records: [
+          { index: 0, title: 'GitHub', category: 'Работа', login: 'developer@example.com', url: 'https://github.com', duplicate: true, conflict: false },
+          { index: 1, title: 'Example.com', category: 'Общие', login: 'user@example.com', url: 'https://example.com', duplicate: false, conflict: true },
+          { index: 2, title: 'Cloudflare', category: 'Работа', login: 'ops@example.test', url: 'https://dash.cloudflare.com', hasTOTP: true, duplicate: false, conflict: false },
+        ],
+      }),
+      ConfirmCSVImport: async (_token, indices) => {
+        for (const idx of indices) {
+          if (idx === 2) {
+            state.accounts.push({ id: 'csv-imported-2', title: 'Cloudflare|||Работа', login: 'ops@example.test', password: 'CSV-Imported-Strong!99', url: 'https://dash.cloudflare.com', totpSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', updatedAt: Date.now() / 1000 });
+          }
+        }
+        return indices.length;
+      },
+      CancelCSVImport: async () => {},
       GetAccounts:async()=>{if(state.locked || state.pending)throw Error('locked');if(options.delayAccounts)return later('resolveAccounts');return copy(state.accounts);},
       AddAccount:async(title,login,password)=>{state.accounts.push({id:String(Date.now()),title,login,password,updatedAt:Date.now()/1000});},
       AddAccountDetails:async(input)=>{
