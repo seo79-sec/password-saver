@@ -1204,6 +1204,24 @@ export namespace main {
 	        this.message = source["message"];
 	    }
 	}
+	export class OSSecurityStatus {
+	    supported: boolean;
+	    screenCaptureProtected: boolean;
+	    lockOnOSLock: boolean;
+	    secureClipboardNative: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new OSSecurityStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.supported = source["supported"];
+	        this.screenCaptureProtected = source["screenCaptureProtected"];
+	        this.lockOnOSLock = source["lockOnOSLock"];
+	        this.secureClipboardNative = source["secureClipboardNative"];
+	    }
+	}
 	export class WindowsInstallInfo {
 	    directory: string;
 	    installed: boolean;

@@ -25,13 +25,14 @@
   import DevicesView from './components/DevicesView.svelte';
   import { validView, getThemeController, auditPasswords, filterAccounts } from './ui.js';
   import {
-    Login, LoginV2, CreateV2Vault, CreateV2VaultWithHint, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
+    Login, LoginV2, LoginV2WithAuth, CreateV2Vault, CreateV2VaultWithHint, GetVaultStatus, GetStorageLocationStatus, OpenStorageFolder, OpenLegacyStorageFolder,
     PrepareStorageLocationMigration, ConfirmStorageLocationMigration, CancelStorageLocationMigration,
     SelectLegacyStorageDirectory, PrepareSelectedStorageLocationMigration, CancelLegacyStorageSelection,
     PrepareV2Migration, ConfirmV2Migration, BeginCancelV2Preparation, ConfirmCancelV2Preparation,
     Logout, GetAccounts, AddAccount, AddAccountDetails, DeleteAccount, ResetVault, UpdateAccount, UpdateAccountDetails, ToggleAccountFavorite, GeneratePassphrase, ChangeMasterPassword, ChangeMasterPasswordWithHint,
     UpdateV3Account, DeleteV3Account,
     GetDevicesStatus,
+    GetOSSecurityStatus, SetScreenCaptureProtection, SetLockOnOSLock, CopySecretToClipboard,
     BeginVaultReset, CancelVaultReset, PrepareVaultRecovery, ConfirmVaultRecovery, CancelVaultRecovery,
     PrepareV2VaultRecovery, ConfirmV2VaultRecovery, CancelV2VaultRecovery,
     ExportEncryptedV2Backup, SelectExternalV2Backup, PrepareExternalV2Restore, ConfirmExternalV2Restore, CancelExternalV2Restore,
@@ -141,6 +142,8 @@
   let twoFABackupKeepalive = null;
   let idleMinutes = 1;
   let clipboardSeconds = 15;
+  let osSecurity = { supported: false, screenCaptureProtected: false, lockOnOSLock: false, secureClipboardNative: false };
+  let osSecurityBusy = false;
   let clipboardController;
   let lockPoll;
   let lastActivitySent = 0;
@@ -163,12 +166,28 @@
       clipboardSeconds = validChoice(localStorage.getItem('clipboardClearSeconds'), CLIPBOARD_SECONDS, 15);
     } catch { /* Keep safe in-memory defaults. */ }
     SetIdleTimeout(idleMinutes).catch(() => {});
+    GetOSSecurityStatus().then(status => {
+      if (componentAlive && status) osSecurity = status;
+    }).catch(() => {});
+    const unsubscribeOSLock = window.runtime?.EventsOn?.('os-locked', reason => {
+      if (!componentAlive || !isLoggedIn) return;
+      const msg = reason === 'suspend'
+        ? 'Хранилище заблокировано перед переходом Windows в сон'
+        : 'Хранилище заблокировано при блокировке экрана Windows';
+      clearSensitiveState(msg);
+    });
     clipboardController = createClipboardController(navigator.clipboard, clipboardSeconds, () => {
       toastMessage = 'Не удалось получить доступ к буферу обмена';
     });
     themeController = getThemeController();
     theme = themeController.preference;
-    return () => { componentAlive = false; stop2FABackupKeepalive(); statusGeneration.invalidate(); themeController.destroy(); };
+    return () => {
+      if (typeof unsubscribeOSLock === 'function') unsubscribeOSLock();
+      componentAlive = false;
+      stop2FABackupKeepalive();
+      statusGeneration.invalidate();
+      themeController.destroy();
+    };
   });
 
   function setTheme(value) { theme = themeController.set(value); }
@@ -518,8 +537,46 @@
     }
   }
 
+  async function toggleScreenCaptureProtection(enabled) {
+    if (osSecurityBusy) return;
+    osSecurityBusy = true;
+    try {
+      const updated = await SetScreenCaptureProtection(Boolean(enabled));
+      if (componentAlive && updated) osSecurity = updated;
+    } catch (err) {
+      if (componentAlive) {
+        toastMessage = friendlyBackendError(err);
+        setTimeout(() => toastMessage = '', 3500);
+      }
+    } finally {
+      if (componentAlive) osSecurityBusy = false;
+    }
+  }
+
+  async function toggleLockOnOSLock(enabled) {
+    if (osSecurityBusy) return;
+    osSecurityBusy = true;
+    try {
+      const updated = await SetLockOnOSLock(Boolean(enabled));
+      if (componentAlive && updated) osSecurity = updated;
+    } catch (err) {
+      if (componentAlive) {
+        toastMessage = friendlyBackendError(err);
+        setTimeout(() => toastMessage = '', 3500);
+      }
+    } finally {
+      if (componentAlive) osSecurityBusy = false;
+    }
+  }
+
   async function copyData(text) {
     try {
+      if (osSecurity?.secureClipboardNative && typeof CopySecretToClipboard === 'function') {
+        await CopySecretToClipboard(text, clipboardSeconds);
+        toastMessage = 'Скопировано в защищённый буфер Windows!';
+        setTimeout(() => toastMessage = '', 2000);
+        return;
+      }
       const ok = await clipboardController.copy(text);
       if (!ok) throw new Error('clipboard write denied');
       toastMessage = 'Скопировано!'; setTimeout(() => toastMessage = '', 2000);
@@ -603,6 +660,29 @@
         }, () => CancelVaultRecovery(recoveryToken).catch(() => {}));
       } catch { if (sessionGeneration.isCurrent(generation)) errorMessage = friendlyBackendError(err); }
     } finally { if (sessionGeneration.isCurrent(generation)) authBusy = false; }
+  }
+
+  async function handleLoginWithAuth() {
+    if (authBusy || vaultStatus.state !== 'v2-active' || !vaultStatus.authRecoveryConfigured || vaultStatus.v3WorkspacePresent) return;
+    const generation = sessionGeneration.capture();
+    masterPassword = '';
+    authBusy = true;
+    errorMessage = '';
+    try {
+      const requires2FA = await LoginV2WithAuth();
+      if (!sessionGeneration.isCurrent(generation)) return;
+      totpEnabled = requires2FA;
+      errorMessage = '';
+      if (requires2FA) show2FAInput = true;
+      else { sessionGeneration.advance(); isLoggedIn = true; lockReason = ''; authBusy = false; loadAccounts(); }
+    } catch (err) {
+      if (sessionGeneration.isCurrent(generation)) {
+        errorMessage = friendlyBackendError(err);
+        await refreshVaultStatus();
+      }
+    } finally {
+      if (sessionGeneration.isCurrent(generation)) authBusy = false;
+    }
   }
 
   async function handleV2Recovery() {
@@ -1154,6 +1234,11 @@
         <div class="input-group">
           <input type="password" bind:value={masterPassword} aria-label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="current-password" on:keydown={(e) => e.key === 'Enter' && handleLogin()}/>
           <button class="btn-primary" disabled={authBusy || vaultStatus.state === 'loading' || (vaultStatus.state === 'v2-active' && !vaultStatus.v2ContainerPresent)} on:click={handleLogin}>Разблокировать</button>
+          {#if vaultStatus.state === 'v2-active' && vaultStatus.v2ContainerPresent && vaultStatus.authRecoveryConfigured && !vaultStatus.v3WorkspacePresent}
+            <button class="btn-secondary" type="button" disabled={authBusy || vaultStatus.state === 'loading'} on:click={handleLoginWithAuth}>
+              {authBusy ? 'Подтверждение аутентификатора…' : `Войти через ${vaultStatus.authRecoveryLabel || 'Windows Hello / FIDO2'}`}
+            </button>
+          {/if}
         </div>
       {:else if storageStatus.state === 'ready' && show2FAInput}
         <div class="input-group">
@@ -1215,8 +1300,10 @@
     {:else if activeView === 'security'}
       <SecurityView hasHint={!!vaultStatus.masterPasswordHint} canManageRecovery={canChangeMasterPassword} {canManageV3Recovery} readinessVersion={recoveryReadinessVersion} on:masterHint={() => masterHintOpen = true} on:changed={refreshVaultStatus} on:recoveryAction={e => { if (canChangeMasterPassword || canManageV3Recovery) { recoveryKeyAction = e.detail || 'create'; recoveryKeyMode = 'manage'; } }} {audit} total={accounts.length} breached={breachedCount} {breachState} {totpEnabled} {workspaceActive} format={displayedStorage.format} on:risk={e => showRisk(e.detail)} on:totp={open2FASetup} on:cancel={() => { cancelBreachCheck(); breachState = 'idle'; }} on:check={() => showConfirm('Проверка через интернет', 'HIBP получит первые 5 символов локально вычисленного SHA-1 хеша каждого пароля. Открытые пароли не отправляются. Разрешить сетевую проверку?', checkBreaches)}/>
     {:else if activeView === 'settings'}
-      <SettingsView {totpEnabled} on:changed={refreshVaultStatus} {theme} {idleMinutes} {clipboardSeconds} {canChangeMasterPassword} vaultState={vaultStatus.state} masterPasswordHint={vaultStatus.masterPasswordHint || ''}
+      <SettingsView {totpEnabled} on:changed={refreshVaultStatus} {theme} {idleMinutes} {clipboardSeconds} {osSecurity} {osSecurityBusy} {canChangeMasterPassword} vaultState={vaultStatus.state} masterPasswordHint={vaultStatus.masterPasswordHint || ''}
         on:uninstall={() => showUninstall = true}
+        on:screenCapture={e => toggleScreenCaptureProtection(e.detail)}
+        on:osLock={e => toggleLockOnOSLock(e.detail)}
         on:theme={e => setTheme(e.detail)} on:idle={e => setIdlePreference(e.detail)} on:clipboard={e => setClipboardPreference(e.detail)} on:about={() => showAbout = true}
         on:changePassword={() => { if (canChangeMasterPassword) passwordChangeOpen = true; }}
         on:recoveryKey={() => { if (canChangeMasterPassword) { recoveryKeyAction = 'create'; recoveryKeyMode = 'manage'; } }}

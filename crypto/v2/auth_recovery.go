@@ -293,47 +293,66 @@ func (e *Engine) RemoveAuthRecoverySlot(serialized []byte, masterPassword string
 	return result, nil
 }
 
-// DecryptWithAuthRecovery opens a rev 4 container using the 32-byte PRF output
-// from the registered authenticator and verifies binding to expectedProfileID.
-func (e *Engine) DecryptWithAuthRecovery(prfOutput []byte, expectedProfileID string, serialized []byte) ([]byte, error) {
+// UnlockWithAuthRecovery opens a rev 4 container using the 32-byte PRF output
+// from the registered authenticator, verifies binding to expectedProfileID, and
+// retains the DEK in an opaque Session. The caller must wipe the returned
+// plaintext after decoding and Close the Session when done.
+func (e *Engine) UnlockWithAuthRecovery(prfOutput []byte, expectedProfileID string, serialized []byte) (*Session, []byte, error) {
 	if e == nil {
-		return nil, ErrInvalidParameters
+		return nil, nil, ErrInvalidParameters
 	}
 	if len(prfOutput) != DEKSize || !validLowerHex(expectedProfileID, authRecoveryProfileIDHexLen) {
-		return nil, ErrAuthRecoveryInvalid
+		return nil, nil, ErrAuthRecoveryInvalid
 	}
 	v, err := e.validateContainer(serialized)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	slot := v.container.AuthRecovery
 	if slot == nil {
-		return nil, ErrAuthRecoveryUnavailable
+		return nil, nil, ErrAuthRecoveryUnavailable
 	}
 	if subtle.ConstantTimeCompare([]byte(slot.ProfileID), []byte(expectedProfileID)) != 1 {
-		return nil, ErrAuthRecoveryInvalid
+		return nil, nil, ErrAuthRecoveryInvalid
 	}
 	prfSalt, salt, nonce, wrapped, err := authRecoverySlotFields(slot, v.algorithm)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	kek, err := hkdf.Key(sha256.New, prfOutput, salt, authRecoveryKeyDomain, DEKSize)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer wipe(kek)
 
 	dek, err := openAEAD(v.algorithm, kek, nonce, wrapped, authRecoveryWrapAAD(v.container, slot, prfSalt, salt, nonce))
 	if err != nil || len(dek) != DEKSize {
 		wipe(dek)
-		return nil, ErrAuthRecoveryInvalid
+		return nil, nil, ErrAuthRecoveryInvalid
 	}
-	defer wipe(dek)
 
 	plaintext, err := v.openPayload(dek)
 	if err != nil {
-		return nil, errors.Join(ErrAuthRecoveryPayload, err)
+		wipe(dek)
+		return nil, nil, errors.Join(ErrAuthRecoveryPayload, err)
 	}
+	session := &Session{
+		engine:     e,
+		container:  v.container,
+		dek:        dek,
+		usedNonces: map[string]struct{}{string(v.nonce): {}},
+	}
+	return session, plaintext, nil
+}
+
+// DecryptWithAuthRecovery opens a rev 4 container using the 32-byte PRF output
+// from the registered authenticator and verifies binding to expectedProfileID.
+func (e *Engine) DecryptWithAuthRecovery(prfOutput []byte, expectedProfileID string, serialized []byte) ([]byte, error) {
+	session, plaintext, err := e.UnlockWithAuthRecovery(prfOutput, expectedProfileID, serialized)
+	if err != nil {
+		return nil, err
+	}
+	session.Close()
 	return plaintext, nil
 }
 

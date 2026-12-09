@@ -8,6 +8,8 @@
   import { createEventDispatcher } from 'svelte';
   import { IDLE_MINUTES, CLIPBOARD_SECONDS } from '../security.js';
   export let theme, idleMinutes, clipboardSeconds;
+  export let osSecurity = { supported: false, screenCaptureProtected: false, lockOnOSLock: false, secureClipboardNative: false };
+  export let osSecurityBusy = false;
   export let canChangeMasterPassword = false;
   export let vaultState = '';
   export let masterPasswordHint = '';
@@ -37,6 +39,20 @@
 <WindowsHelloPanel hasHint={!!masterPasswordHint} {totpEnabled} on:changed on:masterHint/>
 <section class="panel settings-section"><h2>Оформление</h2><p class="muted">System автоматически следует цветовой схеме устройства.</p><ThemeSelector value={theme} on:change={e => dispatch('theme', e.detail)}/></section>
 <section class="panel settings-section"><h2>Блокировка и буфер обмена</h2><label>Автоматическая блокировка<select value={idleMinutes} on:change={e => dispatch('idle', Number(e.currentTarget.value))}>{#each IDLE_MINUTES as minutes}<option value={minutes}>{minutes} мин.</option>{/each}</select></label><label>Очистка скопированного пароля<select value={clipboardSeconds} on:change={e => dispatch('clipboard', Number(e.currentTarget.value))}>{#each CLIPBOARD_SECONDS as seconds}<option value={seconds}>{seconds} сек.</option>{/each}</select></label><p class="muted">Буфер очищается, только если в нём остался тот же пароль.</p></section>
+{#if osSecurity?.supported}
+  <section class="panel settings-section">
+    <h2>Защита среды Windows</h2>
+    <label class="check-container">
+      <input type="checkbox" checked={osSecurity.screenCaptureProtected} disabled={osSecurityBusy} on:change={e => dispatch('screenCapture', e.currentTarget.checked)} />
+      Защита окна от захвата экрана и скриншотов
+    </label>
+    <label class="check-container">
+      <input type="checkbox" checked={osSecurity.lockOnOSLock} disabled={osSecurityBusy} on:change={e => dispatch('osLock', e.currentTarget.checked)} />
+      Автоблокировка при блокировке экрана (Win+L) или сне Windows
+    </label>
+    <p class="muted">Защищённый буфер обмена Windows: {osSecurity.secureClipboardNative ? 'активен (исключён из истории Win+V и облачной синхронизации)' : 'включён на уровне ОС (в браузерном тесте используется Web Clipboard)'}.</p>
+  </section>
+{/if}
 <section class="panel settings-section">
   <h2>О приложении</h2>
   <p>PasswordSaver Standard {version} · AES-256-GCM</p>

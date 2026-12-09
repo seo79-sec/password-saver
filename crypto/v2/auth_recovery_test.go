@@ -97,6 +97,27 @@ func TestAuthRecoverySlotRoundTripAndSessionPreservation(t *testing.T) {
 	if _, err := engine.DecryptWithAuthRecovery(input.PRFOutput, "00000000000000000000000000000000", rotated); !errors.Is(err, ErrAuthRecoveryInvalid) {
 		t.Fatalf("wrong profileID error = %v", err)
 	}
+
+	// UnlockWithAuthRecovery returns a live session that preserves AuthRecoverySlot on save.
+	authSession, unlockedPlain, err := engine.UnlockWithAuthRecovery(input.PRFOutput, profileID, rotated)
+	if err != nil || !bytes.Equal(unlockedPlain, updatedPayload) || !authSession.HasAuthRecovery() {
+		t.Fatalf("UnlockWithAuthRecovery failed: err=%v hasAuth=%v", err, authSession.HasAuthRecovery())
+	}
+	nextPayload := []byte(`{"profileID":"b5aec0a20541676256704025bb6ea0e4","accounts":[{"id":"2","title":"SavedViaHello"}]}`)
+	resaved, err := authSession.Encrypt(nextPayload)
+	if err != nil {
+		t.Fatalf("authSession.Encrypt failed: %v", err)
+	}
+	authSession.Close()
+	if _, err := authSession.Encrypt(nextPayload); !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("closed authSession Encrypt error = %v, want ErrSessionClosed", err)
+	}
+	if gotPass2, err := engine.Decrypt(newPass, resaved); err != nil || !bytes.Equal(gotPass2, nextPayload) {
+		t.Fatalf("password decrypt after authSession save failed: err=%v", err)
+	}
+	if gotAuth2, err := engine.DecryptWithAuthRecovery(input.PRFOutput, profileID, resaved); err != nil || !bytes.Equal(gotAuth2, nextPayload) {
+		t.Fatalf("auth decrypt after authSession save failed: err=%v", err)
+	}
 }
 
 func TestAuthRecoveryCoexistsWithRecoveryKeyAndShamirShares(t *testing.T) {

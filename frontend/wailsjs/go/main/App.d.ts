@@ -114,6 +114,8 @@ export function ConfirmV3RecoveryResetWithHint(arg1:string,arg2:string,arg3:stri
 
 export function ConfirmVaultRecovery(arg1:string):Promise<boolean>;
 
+export function CopySecretToClipboard(arg1:string,arg2:number):Promise<void>;
+
 export function CreateAndSaveV3DeviceRequest(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function CreatePaperKeyKit(arg1:string,arg2:string):Promise<main.PaperKeyKit>;
@@ -180,6 +182,8 @@ export function GetDevicesStatus():Promise<main.DevicesStatus>;
 
 export function GetMasterPasswordHintStatus():Promise<main.MasterPasswordHintStatus>;
 
+export function GetOSSecurityStatus():Promise<main.OSSecurityStatus>;
+
 export function GetRecoveryReadiness():Promise<main.RecoveryReadiness>;
 
 export function GetStorageLocationStatus():Promise<main.StorageLocationStatus>;
@@ -209,6 +213,8 @@ export function ListV3LANAddresses():Promise<Array<string>>;
 export function Login(arg1:string):Promise<boolean>;
 
 export function LoginV2(arg1:string):Promise<boolean>;
+
+export function LoginV2WithAuth():Promise<boolean>;
 
 export function Logout():Promise<void>;
 
@@ -308,7 +314,11 @@ export function SelectV3TransportMode(arg1:string):Promise<void>;
 
 export function SetIdleTimeout(arg1:number):Promise<void>;
 
+export function SetLockOnOSLock(arg1:boolean):Promise<main.OSSecurityStatus>;
+
 export function SetMasterPasswordHint(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<main.MasterPasswordHintStatus>;
+
+export function SetScreenCaptureProtection(arg1:boolean):Promise<main.OSSecurityStatus>;
 
 export function SetV3ExchangeEnabled(arg1:string,arg2:boolean):Promise<void>;
 
