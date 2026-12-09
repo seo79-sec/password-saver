@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 !define REQUEST_EXECUTION_LEVEL "user"
 !define PRODUCT_EXECUTABLE "password-saver.exe"
 !define UNINST_KEY_NAME "PasswordSaver"

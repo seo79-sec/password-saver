@@ -71,11 +71,19 @@ try {
     if ($process.HasExited) { throw "Installed EXE exited during launch ($($process.ExitCode))" }
     Invoke-Uninstall 1
     Assert-Installed $version
-    if (!$process.CloseMainWindow() -or !$process.WaitForExit(10000)) { throw 'Application did not close normally' }
+    Write-Output 'Removal refused while PasswordSaver was open.'
+    $process.Refresh()
+    if ($process.MainWindowHandle) {
+        if (!$process.CloseMainWindow() -or !$process.WaitForExit(10000)) { throw 'Application did not close normally' }
+    } else {
+        # A noninteractive runner can hold the installed EXE open without
+        # exposing a visible main window to CloseMainWindow.
+        Stop-Process -Id $process.Id -Force
+        if (!$process.WaitForExit(10000)) { throw 'The test process did not exit' }
+    }
 } finally {
     if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
 }
-Write-Output 'Removal refused while PasswordSaver was open.'
 
 $vaultDir = Join-Path $temp 'PasswordSaver/vaults/default'
 New-Item -ItemType Directory -Path $vaultDir -Force | Out-Null
