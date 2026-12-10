@@ -41,7 +41,8 @@ func validateDeviceDirectory(path string, pairing bool) error {
 			known = name == v3PairingFile
 		} else {
 			switch name {
-			case "workspace.v2.enc", "local.v2.enc", "local.v2.enc.bak", "replica.sqlite", "exchange.sqlite", v3MarkerFile, v3SourceFile:
+			case "workspace.v2.enc", "local.v2.enc", "local.v2.enc.bak", "replica.sqlite", "exchange.sqlite", v3MarkerFile, v3SourceFile,
+				v3RecoveryJournalFile, v3StageVaultFile, v3StageWorkspaceFile, v3StageLocalFile:
 				known = true
 			}
 			for _, database := range []string{"replica.sqlite", "exchange.sqlite"} {

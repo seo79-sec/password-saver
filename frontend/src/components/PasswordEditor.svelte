@@ -11,6 +11,8 @@
   export let notes = '';
   export let favorite = false;
   export let totpSecret = '';
+  export let hasExistingTOTP = false;
+  export let keepExistingTOTP = false;
   export let passwordHistory = [];
   export let editing = false;
   export let busy = false;
@@ -44,7 +46,7 @@
     {#if password}
       <div class="strength-meter" aria-label="Стойкость пароля">
         <div class="strength-track"><div class="strength-fill tone-{strength.tone}" style="width: {Math.min(100, strength.score * 25)}%"></div></div>
-        <small class="strength-label">Стойкость: <strong>{strength.label}</strong> (~{strength.bits} бит)</small>
+        <small class="strength-label">Стойкость: <strong>{strength.label}</strong></small>
       </div>
     {/if}
     <div class="editor-row">
@@ -53,8 +55,14 @@
     </div>
     <label>Адрес сайта (URL, необязательно)<input type="text" bind:value={url} maxlength="512" autocomplete="off" placeholder="https://example.com"/></label>
     <label>Код 2FA (секрет TOTP или otpauth://, необязательно)
+      {#if editing && hasExistingTOTP && keepExistingTOTP && !totpSecret}
+        <div class="totp-existing-row">
+          <small class="muted">2FA (TOTP) уже настроен в хранилище (исходный секрет скрыт).</small>
+          <button type="button" class="secondary-button history-copy" on:click={() => keepExistingTOTP = false}>Удалить 2FA</button>
+        </div>
+      {/if}
       <span class="input-with-action">
-        <input type={totpVisible ? 'text' : 'password'} value={totpSecret} on:input={e => totpSecret = e.target.value} autocomplete="off" spellcheck="false" placeholder="Base32 или otpauth://totp/..."/>
+        <input type={totpVisible ? 'text' : 'password'} value={totpSecret} on:input={e => { totpSecret = e.target.value; if (totpSecret) keepExistingTOTP = false; }} autocomplete="off" spellcheck="false" placeholder={editing && hasExistingTOTP && keepExistingTOTP ? 'Введите новый секрет для замены' : 'Base32 или otpauth://totp/...'}/>
         <button type="button" class="icon-button" aria-label={totpVisible ? 'Скрыть секрет TOTP' : 'Показать секрет TOTP'} on:click={() => totpVisible = !totpVisible}><Icon name={totpVisible ? 'eyeOff' : 'eye'}/></button>
       </span>
     </label>
@@ -95,11 +103,11 @@
       <details class="history-box">
         <summary><Icon name="clock" size={16}/>История паролей ({passwordHistory.length})</summary>
         <ul class="history-list">
-          {#each passwordHistory as item}
+          {#each passwordHistory as item, idx}
             <li>
               <span class="history-date">{formatHistoryDate(item.changedAt)}</span>
               <code class="history-mask">••••••••••</code>
-              <button type="button" class="secondary-button history-copy" on:click={() => dispatch('copy', item.password)}>Копировать</button>
+              <button type="button" class="secondary-button history-copy" on:click={() => dispatch('copyHistory', { index: item.index ?? idx })}>Копировать</button>
             </li>
           {/each}
         </ul>
@@ -134,4 +142,5 @@
   .history-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.88rem; }
   .history-date { color: var(--muted); }
   .history-copy { padding: 4px 10px; font-size: 0.82rem; }
+  .totp-existing-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 6px; }
 </style>

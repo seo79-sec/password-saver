@@ -29,13 +29,14 @@ const (
 // AccountInput carries validated record fields from the UI for creating or
 // updating an account in either local v2 or synced v3 vaults.
 type AccountInput struct {
-	Title      string `json:"title"`
-	Login      string `json:"login"`
-	Password   string `json:"password"`
-	URL        string `json:"url"`
-	Notes      string `json:"notes"`
-	Favorite   bool   `json:"favorite"`
-	TOTPSecret string `json:"totpSecret"`
+	Title            string `json:"title"`
+	Login            string `json:"login"`
+	Password         string `json:"password"`
+	URL              string `json:"url"`
+	Notes            string `json:"notes"`
+	Favorite         bool   `json:"favorite"`
+	TOTPSecret       string `json:"totpSecret"`
+	KeepExistingTOTP bool   `json:"keepExistingTOTP,omitempty"`
 }
 
 // AccountTOTPCode is a short-lived 6-digit TOTP code generated in Go for a
@@ -237,6 +238,10 @@ func (a *App) UpdateAccountDetails(id string, input AccountInput, parent string)
 		if existing.Password != clean.Password {
 			history = appendPasswordHistory(existing.PasswordHistory, existing.Password, existing.UpdatedAt)
 		}
+		totpSecret := clean.TOTPSecret
+		if clean.KeepExistingTOTP && totpSecret == "" {
+			totpSecret = existing.TOTPSecret
+		}
 		acc := Account{
 			ID:              id,
 			Title:           clean.Title,
@@ -245,7 +250,7 @@ func (a *App) UpdateAccountDetails(id string, input AccountInput, parent string)
 			URL:             clean.URL,
 			Notes:           clean.Notes,
 			Favorite:        clean.Favorite,
-			TOTPSecret:      clean.TOTPSecret,
+			TOTPSecret:      totpSecret,
 			PasswordHistory: history,
 			UpdatedAt:       now,
 		}
@@ -282,7 +287,9 @@ func (a *App) UpdateAccountDetails(id string, input AccountInput, parent string)
 		v.Accounts[index].URL = clean.URL
 		v.Accounts[index].Notes = clean.Notes
 		v.Accounts[index].Favorite = clean.Favorite
-		v.Accounts[index].TOTPSecret = clean.TOTPSecret
+		if !clean.KeepExistingTOTP || clean.TOTPSecret != "" {
+			v.Accounts[index].TOTPSecret = clean.TOTPSecret
+		}
 		v.Accounts[index].PasswordHistory = history
 		v.Accounts[index].UpdatedAt = now
 	})
@@ -333,6 +340,13 @@ func (a *App) ToggleAccountFavorite(id, parent string) error {
 }
 
 func (a *App) findUnlockedAccountLocked(id string) (Account, bool) {
+	if a.vault != nil {
+		for _, acc := range a.vault.Accounts {
+			if acc.ID == id {
+				return acc, true
+			}
+		}
+	}
 	if a.devices != nil {
 		accounts, err := a.devices.accounts(context.Background())
 		if err == nil {
@@ -340,13 +354,6 @@ func (a *App) findUnlockedAccountLocked(id string) (Account, bool) {
 				if acc.ID == id {
 					return acc, true
 				}
-			}
-		}
-	}
-	if a.vault != nil {
-		for _, acc := range a.vault.Accounts {
-			if acc.ID == id {
-				return acc, true
 			}
 		}
 	}

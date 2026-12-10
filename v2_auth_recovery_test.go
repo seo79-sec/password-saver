@@ -189,8 +189,10 @@ func TestAuthRecoveryRegisterRestartAndRecover(t *testing.T) {
 	}
 	found := false
 	for _, acc := range accounts {
-		if acc.Title == "AfterAuthReg" && acc.Password == "SyntheticEntry!99" {
-			found = true
+		if acc.Title == "AfterAuthReg" {
+			if pw, err := reopened.GetAccountPassword(acc.ID); err == nil && pw == "SyntheticEntry!99" {
+				found = true
+			}
 		}
 	}
 	if !found {

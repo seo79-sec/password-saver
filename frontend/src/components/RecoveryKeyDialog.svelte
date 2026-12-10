@@ -257,33 +257,19 @@
       return;
     }
 
-    const trimmedHint = resetHintText.trim();
-    if (resetHintAction === 'set') {
-      if (!trimmedHint) {
-        error = 'Введите новую нейтральную подсказку или выберите удаление прежней.';
-        return;
-      }
-      if ([...trimmedHint].length > MAX_HINT_RUNES) {
-        error = `Подсказка не должна превышать ${MAX_HINT_RUNES} символов.`;
-        return;
-      }
-      if (!resetHintConfirmFinal || !resetHintConfirmLogin) {
-        error = 'Подтвердите окончательный текст новой подсказки и её отображение на экране входа.';
-        return;
-      }
-    }
     busy = true;
     error = '';
     const confirmationToken = token;
+    const actionToSend = resetHintAction === 'separate' ? 'separate' : 'delete';
     try {
       if (v3Workspace) {
-        if ((resetHintAction === 'set' || hasExistingHint) && typeof ConfirmV3RecoveryResetWithHint === 'function') {
-          await ConfirmV3RecoveryResetWithHint(confirmationToken, resetHintAction, resetHintAction === 'set' ? trimmedHint : '');
+        if (hasExistingHint && typeof ConfirmV3RecoveryResetWithHint === 'function') {
+          await ConfirmV3RecoveryResetWithHint(confirmationToken, actionToSend, '');
         } else {
           await ConfirmV3RecoveryReset(confirmationToken);
         }
-      } else if ((resetHintAction === 'set' || hasExistingHint) && typeof ConfirmRecoveryKeyResetWithHint === 'function') {
-        await ConfirmRecoveryKeyResetWithHint(confirmationToken, resetHintAction, resetHintAction === 'set' ? trimmedHint : '');
+      } else if (hasExistingHint && typeof ConfirmRecoveryKeyResetWithHint === 'function') {
+        await ConfirmRecoveryKeyResetWithHint(confirmationToken, actionToSend, '');
       } else {
         await ConfirmRecoveryKeyReset(confirmationToken);
       }
@@ -364,41 +350,27 @@
     <p>Контейнер и данные доступа проверены. Подтвердите запись нового мастер-пароля. Использованный ключ перестанет открывать текущее хранилище — после входа настройте новый способ восстановления в «Настройки → Ключ восстановления».</p>
     {#if fromBackup}<p class="warning-text">Записи и настройки TOTP будут восстановлены из .bak. Изменения, сделанные после этой копии, могут отсутствовать.</p>{/if}
     <fieldset class="reset-hint-box" disabled={busy}>
-      <legend>Подсказка к новому мастер-паролю</legend>
+      <legend>Подсказка к мастер-паролю</legend>
       <label class="backup-choice">
         <input type="radio" name="reset-hint-action" value="delete" bind:group={resetHintAction} />
         <span>Удалить прежнюю подсказку с экрана входа</span>
       </label>
       <label class="backup-choice">
         <input type="radio" name="reset-hint-action" value="separate" bind:group={resetHintAction} />
-        <span>Подобрать новую мнемонику для отдельной памятки (удалить прежнюю с экрана входа)</span>
+        <span>Подобрать нейтральную фразу для отдельной памятки (не сохраняется на экране входа; прежняя удаляется)</span>
       </label>
-      <label class="backup-choice">
-        <input type="radio" name="reset-hint-action" value="set" bind:group={resetHintAction} />
-        <span>Подтвердить новую нейтральную подсказку для экрана входа</span>
-      </label>
-      {#if resetHintAction === 'separate' || resetHintAction === 'set'}
+      {#if resetHintAction === 'separate'}
         <div class="reset-hint-gen">
           <select aria-label="Тема подсказки при сбросе" bind:value={resetHintTheme} disabled={busy}>
             {#each hintThemes as t}<option value={t.id}>{t.label}</option>{/each}
           </select>
           <button type="button" class="secondary-button" disabled={busy} on:click={suggestResetHint}>Предложить фразу</button>
         </div>
-        <label>Новая подсказка (обычный текст, до {MAX_HINT_RUNES} символов)
-          <input type="text" maxlength={MAX_HINT_RUNES} bind:value={resetHintText} on:input={() => resetHintConfirmFinal = false} autocomplete="off" disabled={busy} />
+        <label>Черновик для отдельной памятки (на диск не записывается)
+          <input type="text" maxlength={MAX_HINT_RUNES} bind:value={resetHintText} autocomplete="off" disabled={busy} />
         </label>
       {/if}
-      {#if resetHintAction === 'set'}
-        <p class="warning-text">Эту подсказку увидит любой, кто откроет окно входа на этом компьютере. Не включайте части пароля.</p>
-        <label class="backup-choice">
-          <input type="checkbox" bind:checked={resetHintConfirmFinal} />
-          <span>Подтверждаю окончательный текст новой подсказки</span>
-        </label>
-        <label class="backup-choice">
-          <input type="checkbox" bind:checked={resetHintConfirmLogin} />
-          <span>Понимаю, что подсказка будет видна на экране входа этого компьютера</span>
-        </label>
-      {/if}
+      <p class="muted">Новую подсказку для экрана входа можно добавить только после повторного входа с новым мастер-паролем в разделе «Настройки» — так она пройдёт проверку совпадения с паролем.</p>
     </fieldset>
   {:else}
     <form id="recovery-key-form" on:submit|preventDefault={submit}>

@@ -12,7 +12,9 @@ export async function installBridge(page, options = {}) {
     const state = { accounts, devices:options.devices, locked:true, pending:false, calls:[], totp: options.totp ?? true,
       vault:{state:'v2-active', v2ContainerPresent:true,v2BackupPresent:true,preparationFresh:false, ...options.vault},
       storage:{ state:'ready',path:'C:\\Users\\Test\\AppData\\Local\\PasswordSaver\\vaults\\default',legacyPaths:[],format:'v2',algorithm:'AES-256-GCM',backupPresent:true,temporaryFiles:0,diagnostic:'', ...options.storage },
-      osSecurity:{ supported:true, screenCaptureProtected:true, lockOnOSLock:true, secureClipboardNative:false, trayAvailable:true, minimizeToTray:false, lockOnMinimize:false, ...options.osSecurity },
+      osSecurity:{ supported:true, screenCaptureProtected:true, lockOnOSLock:true, secureClipboardNative:true, trayAvailable:true, minimizeToTray:false, lockOnMinimize:false, ...options.osSecurity },
+      nativeClipboardText: '',
+      trackedNativeSecret: '',
     };
     window.mock = state;
     const later = key => new Promise((resolve, reject) => { state[key] = resolve; state['reject' + key.slice(7)] = reject; });
@@ -261,10 +263,18 @@ export async function installBridge(page, options = {}) {
       QuitApp:async()=>{ state.locked=true; state.pending=false; },
       CopySecretToClipboard:async(value,seconds)=>{
         state.lastNativeClipboard={value,seconds};
+        state.nativeClipboardText=value;
+        state.trackedNativeSecret=value;
       },
       Login:async()=>{state.locked=false;state.pending=state.totp;return state.totp;},
       Verify2FA:async code=>{if(code !== '123456')throw Error('неверный код 2FA');state.pending=false;},
-      Logout:async()=>{state.locked=true;state.pending=false;}, IsLocked:async()=>state.locked || state.pending,
+      Logout:async()=>{
+        state.locked=true;state.pending=false;
+        if(state.trackedNativeSecret && state.nativeClipboardText === state.trackedNativeSecret){
+          state.nativeClipboardText='';
+        }
+        state.trackedNativeSecret='';
+      }, IsLocked:async()=>state.locked || state.pending,
       ChangeMasterPassword: async () => {
         if (options.delayPasswordChange) await later('resolvePasswordChange');
         state.vault.masterPasswordHint = '';
@@ -549,7 +559,141 @@ export async function installBridge(page, options = {}) {
         return indices.length;
       },
       CancelCSVImport: async () => {},
-      GetAccounts:async()=>{if(state.locked || state.pending)throw Error('locked');if(options.delayAccounts)return later('resolveAccounts');return copy(state.accounts);},
+      GetAccounts:async()=>{
+        if(state.locked || state.pending)throw Error('locked');
+        if(options.delayAccounts)return later('resolveAccounts');
+        const counts = new Map();
+        for (const a of state.accounts) {
+          if (a.password) counts.set(a.password, (counts.get(a.password) || 0) + 1);
+        }
+        return state.accounts.map(a => {
+          const pw = String(a.password || '');
+          const weak = pw.length < 8 || pw === 'weak' || pw === '__proto__';
+          const strength = !pw ? { score: 0, label: 'Пустой', tone: 'weak', weak: true }
+            : weak ? { score: 1, label: 'Слабый', tone: 'weak', weak: true }
+            : pw.length >= 16 ? { score: 4, label: 'Надёжный', tone: 'strong', weak: false }
+            : { score: 3, label: 'Хороший', tone: 'good', weak: false };
+          const reusedCount = pw ? (counts.get(pw) || 0) : 0;
+          return {
+            id: a.id,
+            title: a.title,
+            login: a.login,
+            url: a.url || '',
+            notes: a.notes || '',
+            favorite: Boolean(a.favorite),
+            hasTOTP: Boolean(a.totpSecret),
+            passwordHistory: (a.passwordHistory || []).map((h, index) => ({ index, changedAt: h.changedAt })),
+            updatedAt: a.updatedAt,
+            syncVersion: a.syncVersion || '',
+            strength,
+            weak: strength.weak,
+            reusedCount,
+            reused: reusedCount > 1,
+          };
+        });
+      },
+      GetAccountPassword:async(id)=>{
+        if(state.locked || state.pending)throw Error('locked');
+        const acc = state.accounts.find(a=>a.id===id);
+        if(!acc) throw Error('запись не найдена');
+        return acc.password || '';
+      },
+      GetAccountHistoryPassword:async(id, index)=>{
+        if(state.locked || state.pending)throw Error('locked');
+        const acc = state.accounts.find(a=>a.id===id);
+        if(!acc || !acc.passwordHistory?.[index]) throw Error('запись истории паролей не найдена');
+        return acc.passwordHistory[index].password || '';
+      },
+      GetAccountForEdit:async(id)=>{
+        if(state.locked || state.pending)throw Error('locked');
+        const acc = state.accounts.find(a=>a.id===id);
+        if(!acc) throw Error('запись не найдена');
+        return {
+          id: acc.id,
+          title: acc.title,
+          login: acc.login,
+          password: acc.password || '',
+          url: acc.url || '',
+          notes: acc.notes || '',
+          favorite: Boolean(acc.favorite),
+          hasTOTP: Boolean(acc.totpSecret),
+          passwordHistory: (acc.passwordHistory || []).map((h, index) => ({ index, changedAt: h.changedAt })),
+          updatedAt: acc.updatedAt,
+          syncVersion: acc.syncVersion || '',
+        };
+      },
+      CopyAccountPassword:async(id, seconds)=>{
+        if(state.locked || state.pending)throw Error('locked');
+        const acc = state.accounts.find(a=>a.id===id);
+        if(!acc) throw Error('запись не найдена');
+        state.lastNativeClipboard={value:acc.password, seconds};
+        state.nativeClipboardText=acc.password;
+        state.trackedNativeSecret=acc.password;
+      },
+      CopyAccountHistoryPassword:async(id, index, seconds)=>{
+        if(state.locked || state.pending)throw Error('locked');
+        const acc = state.accounts.find(a=>a.id===id);
+        if(!acc || !acc.passwordHistory?.[index]) throw Error('запись истории паролей не найдена');
+        const val = acc.passwordHistory[index].password;
+        state.lastNativeClipboard={value:val, seconds};
+        state.nativeClipboardText=val;
+        state.trackedNativeSecret=val;
+      },
+      CopyAccountTOTPCode:async(id, seconds)=>{
+        if(state.locked || state.pending)throw Error('locked');
+        const acc = state.accounts.find(a=>a.id===id);
+        if(!acc?.totpSecret) throw Error('для этой записи не настроен TOTP');
+        state.lastNativeClipboard={value:'482913', seconds};
+        state.nativeClipboardText='482913';
+        state.trackedNativeSecret='482913';
+      },
+      CancelHIBPCheck:async()=>{
+        state.hibpAbort?.abort();
+        state.hibpAbort = null;
+      },
+      CheckAccountsHIBP:async()=>{
+        if(state.locked || state.pending)throw Error('locked');
+        state.hibpAbort?.abort();
+        const controller = new AbortController();
+        state.hibpAbort = controller;
+        const byPrefix = new Map();
+        for (const a of state.accounts) {
+          if (!a.password) continue;
+          const bytes = new TextEncoder().encode(a.password);
+          const hash = new Uint8Array(await window.crypto.subtle.digest('SHA-1', bytes));
+          const hex = Array.from(hash, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+          const pref = hex.slice(0, 5);
+          if (!byPrefix.has(pref)) byPrefix.set(pref, []);
+          byPrefix.get(pref).push({ id: a.id, suffix: hex.slice(5) });
+        }
+        const results = [];
+        let failed = false;
+        for (const [pref, entries] of byPrefix.entries()) {
+          if (controller.signal.aborted) {
+            const err = new Error('The operation was aborted');
+            err.name = 'AbortError';
+            throw err;
+          }
+          try {
+            const res = await fetch(`https://api.pwnedpasswords.com/range/${pref}`, {
+              signal: controller.signal,
+              headers: { 'Add-Padding': 'true' },
+            });
+            if (!res.ok) throw Error(`HTTP ${res.status}`);
+            const text = await res.text();
+            const breached = new Set();
+            for (const line of text.split('\n')) {
+              const [s, cnt] = line.trim().split(':');
+              if (s && (cnt === undefined || Number(cnt) > 0)) breached.add(s.toUpperCase());
+            }
+            for (const e of entries) results.push({ id: e.id, breached: breached.has(e.suffix) });
+          } catch (e) {
+            if (controller.signal.aborted || e?.name === 'AbortError') throw e;
+            failed = true;
+          }
+        }
+        return { results, failed };
+      },
       AddAccount:async(title,login,password)=>{state.accounts.push({id:String(Date.now()),title,login,password,updatedAt:Date.now()/1000});},
       AddAccountDetails:async(input)=>{
         if(state.errors?.AddAccount) throw Error(state.errors.AddAccount);
@@ -566,7 +710,8 @@ export async function installBridge(page, options = {}) {
         state.accounts=state.accounts.map(a=>{
           if(a.id!==id) return a;
           const history = a.password !== input.password ? [{password:a.password, changedAt:Math.floor(Date.now()/1000)}, ...(a.passwordHistory||[])].slice(0,5) : (a.passwordHistory||[]);
-          return {...a, title:input.title, login:input.login, password:input.password, url:input.url||'', notes:input.notes||'', favorite:Boolean(input.favorite), totpSecret:input.totpSecret||'', passwordHistory:history, updatedAt:Date.now()/1000};
+          const nextTOTP = input.keepExistingTOTP && !input.totpSecret ? (a.totpSecret || '') : (input.totpSecret || '');
+          return {...a, title:input.title, login:input.login, password:input.password, url:input.url||'', notes:input.notes||'', favorite:Boolean(input.favorite), totpSecret:nextTOTP, passwordHistory:history, updatedAt:Date.now()/1000};
         });
       },
       ToggleAccountFavorite:async(id)=>{

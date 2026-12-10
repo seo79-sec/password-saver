@@ -518,6 +518,9 @@ func (a *App) openDevicesLocked(password string) error {
 		a.devices = nil
 	}
 	dir := a.deviceDirLocked()
+	if err := reconcileV3RecoveryJournal(filepath.Dir(dir)); err != nil {
+		return err
+	}
 	if _, err := passwordChangeDirectoryInfo(dir); err != nil {
 		return err
 	}

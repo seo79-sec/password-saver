@@ -172,11 +172,18 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 			return err
 		}
 
+		var closeSession bool
+		defer func() {
+			if closeSession {
+				a.logoutLocked()
+			}
+		}()
+
 		session := a.v2Session
 		session.mu.Lock()
 		defer session.mu.Unlock()
 		if session.closed || session.crypto == nil || session.engine == nil {
-			a.logoutLocked()
+			closeSession = true
 			return errAuthRecoveryLocked
 		}
 
@@ -191,7 +198,7 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 		}
 		paths := vaultPaths(disk.directory)
 		if !sameStoragePath(session.path, paths.v2) || !disk.primary.hash.present || disk.primary.hash.digest != session.digest {
-			a.logoutLocked()
+			closeSession = true
 			return ErrVaultSessionChanged
 		}
 		plaintext, err := session.engine.Decrypt(password, disk.primary.data)
@@ -499,6 +506,7 @@ func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, from
 		prfSalt              []byte
 		primaryValidWithSlot bool
 		primarySlotProfileID string
+		attemptGeneration    uint64
 	)
 
 	// Phase 1: validate locked state, password policy, backup eligibility, and
@@ -512,6 +520,7 @@ func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, from
 		if a.pendingRecoveryKey.token != "" {
 			return errRecoveryKeySession
 		}
+		attemptGeneration = a.authLockGeneration
 		if !utf8.ValidString(password) || utf8.RuneCountInString(password) < 12 {
 			return errPasswordChangeShort
 		}
@@ -612,6 +621,9 @@ func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, from
 	// replacement behind the standard single-use confirmation challenge.
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.authLockGeneration != attemptGeneration {
+		return "", errAuthRecoveryCancelled
+	}
 	if err := a.requireRecoveryKeyResetLocked(); err != nil {
 		return "", err
 	}
@@ -705,13 +717,14 @@ func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, from
 // bypasses 2FA. Blocked when a v3 synced workspace is present on disk.
 func (a *App) LoginV2WithAuth() (bool, error) {
 	var (
-		engine      *cryptov2.Engine
-		directory   string
-		primaryPath string
-		primaryHash [sha256.Size]byte
-		slot        *cryptov2.AuthRecoverySlot
-		credID      []byte
-		prfSalt     []byte
+		engine            *cryptov2.Engine
+		directory         string
+		primaryPath       string
+		primaryHash       [sha256.Size]byte
+		slot              *cryptov2.AuthRecoverySlot
+		credID            []byte
+		prfSalt           []byte
+		attemptGeneration uint64
 	)
 
 	// Phase 1: check rate limit, resolve active v2 storage, verify no v3
@@ -723,6 +736,7 @@ func (a *App) LoginV2WithAuth() (bool, error) {
 			return err
 		}
 		a.logoutLocked()
+		attemptGeneration = a.authLockGeneration
 
 		var err error
 		directory, err = activeVaultStorageDirectory()
@@ -790,10 +804,14 @@ func (a *App) LoginV2WithAuth() (bool, error) {
 		return false, errAuthRecoveryInvalid
 	}
 
-	// Phase 3: re-acquire locks, confirm container revision unchanged, unwrap
-	// DEK into an opaque Session, verify ProfileID binding, and install session.
+	// Phase 3: re-acquire locks, confirm no lock/logout/login superseded this
+	// interactive attempt, confirm container revision unchanged, unwrap DEK into
+	// an opaque Session, verify ProfileID binding, and install session.
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.authLockGeneration != attemptGeneration {
+		return false, errAuthRecoveryCancelled
+	}
 	if err := a.checkTOTPAttemptsLocked(); err != nil {
 		return false, err
 	}

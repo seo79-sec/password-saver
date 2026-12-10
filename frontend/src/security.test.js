@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearClipboardIfUnchanged, validChoice, isSecretVisible, toggleSecretVisibility, createGenerationGuard, resolveForGeneration, resolveCapabilityForGeneration, checkHIBPPasswords, loginModeForVaultStatus, canOfferV2BackupRecovery, storageLocationMode, storageDiagnosticNotice, hasStorageBackup, friendlyBackendError } from './security.js';
+import { clearClipboardIfUnchanged, createClipboardController, validChoice, isSecretVisible, toggleSecretVisibility, createGenerationGuard, resolveForGeneration, resolveCapabilityForGeneration, checkHIBPPasswords, loginModeForVaultStatus, canOfferV2BackupRecovery, storageLocationMode, storageDiagnosticNotice, hasStorageBackup, friendlyBackendError } from './security.js';
 
 function deferred() {
   let resolve;
@@ -232,4 +232,74 @@ test('friendlyBackendError maps v3 workspace, pause, unauthorized relay and 2FA 
   assert.match(friendlyBackendError('CSV-файл превышает допустимый размер (4 МБ)'), /слишком большой/i);
   assert.match(friendlyBackendError('в CSV-файле не найдена колонка с паролем'), /колонка с паролем/i);
   assert.match(friendlyBackendError('предпросмотр CSV-импорта истёк'), /истёк/i);
+  assert.match(friendlyBackendError('Добавление подсказки в мастере восстановления запрещено'), /после входа|во время восстановления/i);
+});
+
+test('HIBP check groups unique SHA-1 prefixes, sends Add-Padding header, and ignores zero-count padded lines', async () => {
+  const calls = [];
+  const hashMap = new Map([
+    ['dup-pass', new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee])],
+    ['safe-padded', new Uint8Array([0x11, 0x22, 0x33, 0x44, 0x55, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88])],
+  ]);
+  const res = await checkHIBPPasswords(
+    [{ id: '1', password: 'dup-pass' }, { id: '2', password: 'dup-pass' }, { id: '3', password: 'safe-padded' }],
+    {
+      digest: async bytes => hashMap.get(new TextDecoder().decode(bytes)).buffer,
+      fetchImpl: async (url, opts) => {
+        calls.push({ url, headers: opts?.headers });
+        if (url.endsWith('/AABBC')) {
+          return { ok: true, text: async () => 'CDDEE11223344556677889900AABBCCDDEE:7\r\n00000000000000000000000000000000000:0\r\n' };
+        }
+        return { ok: true, text: async () => '34455AABBCCDDEEFF001122334455667788:0\r\n' };
+      },
+    }
+  );
+  assert.equal(res.failed, false);
+  assert.equal(calls.length, 2, 'duplicate prefix must only trigger one HTTP request');
+  assert.equal(calls[0].headers['Add-Padding'], 'true');
+  assert.equal(calls[1].headers['Add-Padding'], 'true');
+  const byID = new Map(res.results.map(r => [r.id, r.breached]));
+  assert.equal(byID.get('1'), true);
+  assert.equal(byID.get('2'), true);
+  assert.equal(byID.get('3'), false, 'zero-count padded HIBP entry must not be flagged as breached');
+});
+
+test('clipboard controller cancels in-flight write on lock without erasing newer user text', async () => {
+  // Case 1: cancelled while writeText is pending and clipboard still holds the old value -> cleared.
+  let currentText = '';
+  const pending1 = deferred();
+  const clip1 = {
+    readText: async () => currentText,
+    writeText: async value => {
+      if (value) { await pending1.promise; currentText = value; }
+      else { currentText = ''; }
+    },
+  };
+  const ctrl1 = createClipboardController(clip1, 30);
+  const copy1 = ctrl1.copy('stale-value');
+  ctrl1.cancel();
+  pending1.resolve();
+  assert.equal(await copy1, false);
+  assert.equal(currentText, '');
+
+  // Case 2: cancelled while writeText is pending, then user copied something newer -> newer value preserved.
+  currentText = '';
+  const pending2 = deferred();
+  const clip2 = {
+    readText: async () => currentText,
+    writeText: async value => {
+      if (value === 'stale-value') {
+        await pending2.promise;
+        currentText = 'newer-user-clipboard';
+      } else {
+        currentText = value;
+      }
+    },
+  };
+  const ctrl2 = createClipboardController(clip2, 30);
+  const copy2 = ctrl2.copy('stale-value');
+  ctrl2.cancel();
+  pending2.resolve();
+  assert.equal(await copy2, false);
+  assert.equal(currentText, 'newer-user-clipboard');
 });

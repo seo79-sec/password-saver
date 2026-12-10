@@ -46,16 +46,20 @@ export function BeginWindowsHello(arg1, arg2, arg3) {
   return window['go']['main']['App']['BeginWindowsHello'](arg1, arg2, arg3);
 }
 
-export function CancelExternalV2Import(arg1) {
-  return window['go']['main']['App']['CancelExternalV2Import'](arg1);
-}
-
 export function CancelCSVImport(arg1) {
   return window['go']['main']['App']['CancelCSVImport'](arg1);
 }
 
+export function CancelExternalV2Import(arg1) {
+  return window['go']['main']['App']['CancelExternalV2Import'](arg1);
+}
+
 export function CancelExternalV2Restore(arg1) {
   return window['go']['main']['App']['CancelExternalV2Restore'](arg1);
+}
+
+export function CancelHIBPCheck() {
+  return window['go']['main']['App']['CancelHIBPCheck']();
 }
 
 export function CancelLegacyStorageSelection(arg1) {
@@ -126,6 +130,10 @@ export function ChangeMasterPasswordWithHint(arg1, arg2, arg3, arg4, arg5, arg6)
   return window['go']['main']['App']['ChangeMasterPasswordWithHint'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
+export function CheckAccountsHIBP() {
+  return window['go']['main']['App']['CheckAccountsHIBP']();
+}
+
 export function CheckInactivity() {
   return window['go']['main']['App']['CheckInactivity']();
 }
@@ -162,12 +170,12 @@ export function ConfirmAndEnable2FAWithBackupCodes(arg1, arg2) {
   return window['go']['main']['App']['ConfirmAndEnable2FAWithBackupCodes'](arg1, arg2);
 }
 
-export function ConfirmCancelV2Preparation(arg1) {
-  return window['go']['main']['App']['ConfirmCancelV2Preparation'](arg1);
-}
-
 export function ConfirmCSVImport(arg1, arg2) {
   return window['go']['main']['App']['ConfirmCSVImport'](arg1, arg2);
+}
+
+export function ConfirmCancelV2Preparation(arg1) {
+  return window['go']['main']['App']['ConfirmCancelV2Preparation'](arg1);
 }
 
 export function ConfirmExternalV2Import(arg1, arg2) {
@@ -220,6 +228,18 @@ export function ConfirmV3RecoveryResetWithHint(arg1, arg2, arg3) {
 
 export function ConfirmVaultRecovery(arg1) {
   return window['go']['main']['App']['ConfirmVaultRecovery'](arg1);
+}
+
+export function CopyAccountHistoryPassword(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CopyAccountHistoryPassword'](arg1, arg2, arg3);
+}
+
+export function CopyAccountPassword(arg1, arg2) {
+  return window['go']['main']['App']['CopyAccountPassword'](arg1, arg2);
+}
+
+export function CopyAccountTOTPCode(arg1, arg2) {
+  return window['go']['main']['App']['CopyAccountTOTPCode'](arg1, arg2);
 }
 
 export function CopySecretToClipboard(arg1, arg2) {
@@ -338,12 +358,24 @@ export function GenerateTwoFABackupCodes(arg1, arg2) {
   return window['go']['main']['App']['GenerateTwoFABackupCodes'](arg1, arg2);
 }
 
-export function GetAccounts() {
-  return window['go']['main']['App']['GetAccounts']();
+export function GetAccountForEdit(arg1) {
+  return window['go']['main']['App']['GetAccountForEdit'](arg1);
+}
+
+export function GetAccountHistoryPassword(arg1, arg2) {
+  return window['go']['main']['App']['GetAccountHistoryPassword'](arg1, arg2);
+}
+
+export function GetAccountPassword(arg1) {
+  return window['go']['main']['App']['GetAccountPassword'](arg1);
 }
 
 export function GetAccountTOTPCode(arg1) {
   return window['go']['main']['App']['GetAccountTOTPCode'](arg1);
+}
+
+export function GetAccounts() {
+  return window['go']['main']['App']['GetAccounts']();
 }
 
 export function GetAuthRecoveryStatus() {
@@ -534,16 +566,16 @@ export function PrepareV3RecoverySharesReset(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['main']['App']['PrepareV3RecoverySharesReset'](arg1, arg2, arg3, arg4, arg5);
 }
 
-export function QuitApp() {
-  return window['go']['main']['App']['QuitApp']();
-}
-
 export function PrepareVaultRecovery(arg1) {
   return window['go']['main']['App']['PrepareVaultRecovery'](arg1);
 }
 
 export function ProbeV3RelayConnection(arg1, arg2, arg3) {
   return window['go']['main']['App']['ProbeV3RelayConnection'](arg1, arg2, arg3);
+}
+
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
 }
 
 export function ReadV3ConflictVersion(arg1, arg2, arg3) {
@@ -598,16 +630,16 @@ export function SaveV3DeviceRequest() {
   return window['go']['main']['App']['SaveV3DeviceRequest']();
 }
 
+export function SelectAndPreviewCSVImport() {
+  return window['go']['main']['App']['SelectAndPreviewCSVImport']();
+}
+
 export function SelectExternalV2Backup() {
   return window['go']['main']['App']['SelectExternalV2Backup']();
 }
 
 export function SelectExternalV2Import(arg1) {
   return window['go']['main']['App']['SelectExternalV2Import'](arg1);
-}
-
-export function SelectAndPreviewCSVImport() {
-  return window['go']['main']['App']['SelectAndPreviewCSVImport']();
 }
 
 export function SelectLegacyStorageDirectory() {
@@ -630,12 +662,12 @@ export function SetIdleTimeout(arg1) {
   return window['go']['main']['App']['SetIdleTimeout'](arg1);
 }
 
-export function SetLockOnOSLock(arg1) {
-  return window['go']['main']['App']['SetLockOnOSLock'](arg1);
-}
-
 export function SetLockOnMinimize(arg1) {
   return window['go']['main']['App']['SetLockOnMinimize'](arg1);
+}
+
+export function SetLockOnOSLock(arg1) {
+  return window['go']['main']['App']['SetLockOnOSLock'](arg1);
 }
 
 export function SetMasterPasswordHint(arg1, arg2, arg3, arg4) {

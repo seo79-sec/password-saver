@@ -29,7 +29,7 @@ func TestAccountDetailsCRUDHistoryFavoriteAndTOTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetAccounts: %v", err)
 	}
-	var created Account
+	var created AccountSummary
 	for _, a := range accounts {
 		if a.Title == "GitHub|||Работа" {
 			created = a
@@ -38,8 +38,12 @@ func TestAccountDetailsCRUDHistoryFavoriteAndTOTP(t *testing.T) {
 	if created.ID == "" {
 		t.Fatal("created account not found")
 	}
-	if created.URL != "https://github.com/settings" || created.Notes != "Линия 1\nЛиния 2" || !created.Favorite || created.TOTPSecret != sampleSecret {
+	if created.URL != "https://github.com/settings" || created.Notes != "Линия 1\nЛиния 2" || !created.Favorite || !created.HasTOTP {
 		t.Fatalf("unexpected created account fields: %+v", created)
+	}
+	pw, err := app.GetAccountPassword(created.ID)
+	if err != nil || pw != "Synthetic-Initial!1" {
+		t.Fatalf("GetAccountPassword: pw=%q err=%v", pw, err)
 	}
 
 	// Live TOTP code generation matches the stored secret.
@@ -84,7 +88,7 @@ func TestAccountDetailsCRUDHistoryFavoriteAndTOTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopened GetAccounts: %v", err)
 	}
-	var got Account
+	var got AccountSummary
 	for _, a := range reopenedAccs {
 		if a.ID == created.ID {
 			got = a
@@ -93,14 +97,41 @@ func TestAccountDetailsCRUDHistoryFavoriteAndTOTP(t *testing.T) {
 	if got.Favorite {
 		t.Fatal("Favorite toggle did not persist")
 	}
-	if got.URL != "github.com" || got.Notes != "Обновлённая заметка" || got.TOTPSecret != sampleSecret {
+	if got.URL != "github.com" || got.Notes != "Обновлённая заметка" || !got.HasTOTP {
 		t.Fatalf("unexpected reopened account: %+v", got)
 	}
 	if len(got.PasswordHistory) != maxPasswordHistoryLen {
 		t.Fatalf("expected %d password history items, got %d", maxPasswordHistoryLen, len(got.PasswordHistory))
 	}
-	if got.PasswordHistory[0].Password != "Synthetic-Rotated!5" || got.PasswordHistory[4].Password != "Synthetic-Rotated!1" {
-		t.Fatalf("unexpected password history order: %+v", got.PasswordHistory)
+	hist0, err := reopened.GetAccountHistoryPassword(got.ID, 0)
+	if err != nil {
+		t.Fatalf("GetAccountHistoryPassword(0): %v", err)
+	}
+	hist4, err := reopened.GetAccountHistoryPassword(got.ID, 4)
+	if err != nil {
+		t.Fatalf("GetAccountHistoryPassword(4): %v", err)
+	}
+	if hist0 != "Synthetic-Rotated!5" || hist4 != "Synthetic-Rotated!1" {
+		t.Fatalf("unexpected password history order: [0]=%q [4]=%q", hist0, hist4)
+	}
+	// Editing with KeepExistingTOTP preserves TOTP without exposing raw secret to WebView.
+	editData, err := reopened.GetAccountForEdit(got.ID)
+	if err != nil || !editData.HasTOTP || editData.Password != "Synthetic-Rotated!6" {
+		t.Fatalf("GetAccountForEdit: %+v err=%v", editData, err)
+	}
+	if err := reopened.UpdateAccountDetails(got.ID, AccountInput{
+		Title:            editData.Title,
+		Login:            editData.Login,
+		Password:         editData.Password,
+		URL:              editData.URL,
+		Notes:            "Заметка после KeepExistingTOTP",
+		Favorite:         false,
+		KeepExistingTOTP: true,
+	}, ""); err != nil {
+		t.Fatalf("UpdateAccountDetails KeepExistingTOTP: %v", err)
+	}
+	if codeAfter, err := reopened.GetAccountTOTPCode(got.ID); err != nil || !totp.Validate(codeAfter.Code, sampleSecret) {
+		t.Fatalf("TOTP lost after KeepExistingTOTP edit: %+v err=%v", codeAfter, err)
 	}
 }
 

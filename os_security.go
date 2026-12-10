@@ -243,6 +243,20 @@ func (a *App) lockFromTray() {
 // clipboard-history and cloud-sync exclusion markers, and schedules automatic
 // removal after clearAfterSeconds if the clipboard still contains the secret.
 func (a *App) CopySecretToClipboard(value string, clearAfterSeconds int) error {
+	a.mu.RLock()
+	if a.isLockedLocked() {
+		a.mu.RUnlock()
+		return errors.New("хранилище заблокировано")
+	}
+	lockGen := a.authLockGeneration
+	a.mu.RUnlock()
+	return a.copySecretForGeneration(value, clearAfterSeconds, lockGen)
+}
+
+// copySecretForGeneration serializes clipboard writes against clearTrackedClipboard
+// and verifies sessionLockSeq before AND after writing so a concurrent lock/logout
+// can never leave a secret in the clipboard after the vault closes.
+func (a *App) copySecretForGeneration(value string, clearAfterSeconds int, expectedLockGen uint64) error {
 	if value == "" {
 		return errClipboardEmpty
 	}
@@ -255,14 +269,24 @@ func (a *App) CopySecretToClipboard(value string, clearAfterSeconds int) error {
 	if clearAfterSeconds > maxClipboardClearSeconds {
 		clearAfterSeconds = maxClipboardClearSeconds
 	}
+
+	a.clipboardMu.Lock()
+	defer a.clipboardMu.Unlock()
+
+	if a.sessionLockSeq.Load() != expectedLockGen {
+		return errors.New("хранилище заблокировано")
+	}
 	if err := osSecCopySecretToClipboard(value); err != nil {
 		if errors.Is(err, ossec.ErrUnsupported) {
 			return errOSSecurityUnsupported
 		}
 		return err
 	}
+	if a.sessionLockSeq.Load() != expectedLockGen {
+		_, _ = osSecClearClipboardIfMatch(value)
+		return errors.New("хранилище заблокировано")
+	}
 
-	a.clipboardMu.Lock()
 	if a.clipboardClearTimer != nil {
 		a.clipboardClearTimer.Stop()
 		a.clipboardClearTimer = nil
@@ -273,12 +297,12 @@ func (a *App) CopySecretToClipboard(value string, clearAfterSeconds int) error {
 	a.clipboardClearTimer = time.AfterFunc(time.Duration(clearAfterSeconds)*time.Second, func() {
 		a.clearTrackedClipboardIfGeneration(gen)
 	})
-	a.clipboardMu.Unlock()
 	return nil
 }
 
 func (a *App) clearTrackedClipboard() {
 	a.clipboardMu.Lock()
+	defer a.clipboardMu.Unlock()
 	if a.clipboardClearTimer != nil {
 		a.clipboardClearTimer.Stop()
 		a.clipboardClearTimer = nil
@@ -286,7 +310,6 @@ func (a *App) clearTrackedClipboard() {
 	a.clipboardGeneration++
 	secret := a.lastCopiedSecret
 	a.lastCopiedSecret = ""
-	a.clipboardMu.Unlock()
 
 	if secret != "" {
 		_, _ = osSecClearClipboardIfMatch(secret)
@@ -295,14 +318,13 @@ func (a *App) clearTrackedClipboard() {
 
 func (a *App) clearTrackedClipboardIfGeneration(gen uint64) {
 	a.clipboardMu.Lock()
+	defer a.clipboardMu.Unlock()
 	if a.clipboardGeneration != gen {
-		a.clipboardMu.Unlock()
 		return
 	}
 	a.clipboardClearTimer = nil
 	secret := a.lastCopiedSecret
 	a.lastCopiedSecret = ""
-	a.clipboardMu.Unlock()
 
 	if secret != "" {
 		_, _ = osSecClearClipboardIfMatch(secret)

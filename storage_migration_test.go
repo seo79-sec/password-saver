@@ -175,7 +175,7 @@ func TestStorageMigrationCopiesAuthenticatedV2OnlyAfterExplicitConfirmation(t *t
 		t.Fatalf("v2 TOTP after copy failed: %v", err)
 	}
 	accounts, err := fixture.app.GetAccounts()
-	if err != nil || !reflect.DeepEqual(accounts, fixture.vault.Accounts) {
+	if err != nil || !reflect.DeepEqual(accounts, buildAccountSummaries(fixture.vault.Accounts)) {
 		t.Fatalf("copied v2 records = (%+v, %v)", accounts, err)
 	}
 	fixture.app.Logout()
@@ -231,7 +231,7 @@ func TestStorageMigrationCancellationAndExpiryLeaveLegacyAvailable(t *testing.T)
 		t.Fatalf("TOTP after v1 copy failed: %v", err)
 	}
 	accounts, err := fixture.app.GetAccounts()
-	if err != nil || !reflect.DeepEqual(accounts, fixture.vault.Accounts) {
+	if err != nil || !reflect.DeepEqual(accounts, buildAccountSummaries(fixture.vault.Accounts)) {
 		t.Fatalf("v1 records after copy = (%+v, %v)", accounts, err)
 	}
 	fixture.app.Logout()
@@ -407,7 +407,7 @@ func TestStorageMigrationCopiesDamagedPrimaryAndAllowsExplicitBackupRecovery(t *
 		t.Fatalf("recovered TOTP verification failed: %v", err)
 	}
 	accounts, err := app.GetAccounts()
-	if err != nil || !reflect.DeepEqual(accounts, fixture.vault.Accounts) {
+	if err != nil || !reflect.DeepEqual(accounts, buildAccountSummaries(fixture.vault.Accounts)) {
 		t.Fatalf("recovered v2 accounts = (%+v, %v)", accounts, err)
 	}
 	app.Logout()
@@ -456,7 +456,7 @@ func TestStorageMigrationUsesPreTOTPBackupOnlyThroughExplicitRecovery(t *testing
 		}
 	}
 	accounts, err := recovered.GetAccounts()
-	if err != nil || !reflect.DeepEqual(accounts, preTOTP.Accounts) {
+	if err != nil || !reflect.DeepEqual(accounts, buildAccountSummaries(preTOTP.Accounts)) {
 		t.Fatalf("pre-TOTP backup records = (%+v, %v)", accounts, err)
 	}
 	recovered.Logout()

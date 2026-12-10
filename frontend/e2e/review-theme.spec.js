@@ -42,7 +42,7 @@ for(const scenario of cases) {
     const gate=new Promise(resolve=>release=resolve);
     let requested;
     const arrived=new Promise(resolve=>requested=resolve);
-    await page.route(/\/assets\/index\.[^/]+\.js$/,async route=>{requested();await gate;await route.continue();});
+    await page.route(/\/assets\/index[.-][^/]+\.js$/,async route=>{requested();await gate;await route.continue();});
     await page.goto('/',{waitUntil:'commit'}); await arrived;
     try {
       await expect(page.locator('#app')).toBeEmpty();
@@ -90,10 +90,10 @@ test('system listener is removed on actual App destroy and re-created once on re
   await installBridge(page);
   await page.goto('http://127.0.0.1:5173/');
   await expect.poll(()=>page.evaluate(()=>window.listeners)).toBe(1);
-  await page.evaluate(async()=>{const {default:app}=await import('/src/main.js');app.$destroy();});
+  await page.evaluate(async()=>{const {unmountApp}=await import('/src/main.js');unmountApp();});
   expect(await page.evaluate(()=>window.listeners)).toBe(0);
-  await page.evaluate(async()=>{const {default:App}=await import('/src/App.svelte');window.remount=new App({target:document.getElementById('app')});});
+  await page.evaluate(async()=>{const {mountApp}=await import('/src/main.js');window.remount=mountApp();});
   await expect.poll(()=>page.evaluate(()=>window.listeners)).toBe(1);
-  await page.evaluate(()=>window.remount.$destroy());
+  await page.evaluate(async()=>{const {unmountApp}=await import('/src/main.js');unmountApp(window.remount);});
   expect(await page.evaluate(()=>window.listeners)).toBe(0);
 });

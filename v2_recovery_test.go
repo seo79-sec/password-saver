@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -84,7 +85,7 @@ func TestV2BackupRecoveryIsExplicitAndPreservesTheDamagedPrimary(t *testing.T) {
 		t.Fatal(err)
 	}
 	accounts, err := app.GetAccounts()
-	if err != nil || !reflectVaultEqual(&Vault{Accounts: accounts, TwoFAEnabled: want.TwoFAEnabled, TwoFASecret: want.TwoFASecret}, want) {
+	if err != nil || !reflect.DeepEqual(accounts, buildAccountSummaries(want.Accounts)) || !reflectVaultEqual(app.vault, want) {
 		t.Fatalf("restored vault mismatch: %v", err)
 	}
 	app.Logout()

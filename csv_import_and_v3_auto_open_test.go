@@ -153,14 +153,15 @@ func TestCSVImportFormatsDuplicatesConflictsAndSecurityBounds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopened GetAccounts: %v", err)
 	}
-	var bank Account
+	var bank AccountSummary
 	for _, a := range accs {
 		if strings.HasPrefix(a.Title, "Bank App|||") {
 			bank = a
 		}
 	}
-	if bank.ID == "" || bank.Password != "Bank-Strong!99" || !bank.Favorite || bank.TOTPSecret == "" || bank.URL != "https://bank.example.test" {
-		t.Fatalf("imported Bank App did not persist cleanly: %+v", bank)
+	bankPw, err := reopened.GetAccountPassword(bank.ID)
+	if err != nil || bank.ID == "" || bankPw != "Bank-Strong!99" || !bank.Favorite || !bank.HasTOTP || bank.URL != "https://bank.example.test" {
+		t.Fatalf("imported Bank App did not persist cleanly: %+v pw=%q err=%v", bank, bankPw, err)
 	}
 
 	// Rejects CSV placed inside active vault directory.

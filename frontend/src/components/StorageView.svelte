@@ -1,7 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import Icon from './Icon.svelte';
-  import StorageDiagnostics from './StorageDiagnostics.svelte';
   export let storage;
   export let vault;
   export let exportBusy = false;

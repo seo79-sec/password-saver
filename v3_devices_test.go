@@ -182,8 +182,10 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 	for _, app := range []*App{owner, recipient} {
 		got, e := app.GetAccounts()
 		deviceCheck(t, e)
-		clearDeviceVersions(got)
-		if !reflect.DeepEqual(got, original.Accounts) {
+		for i := range got {
+			got[i].SyncVersion = ""
+		}
+		if !reflect.DeepEqual(got, buildAccountSummaries(original.Accounts)) {
 			t.Fatalf("snapshot IDs/data changed: %+v", got)
 		}
 	}
@@ -329,8 +331,10 @@ func TestDevicesUIBoundaryLifecycle(t *testing.T) {
 	deviceCheck(t, err)
 	exported, e := readV2VaultAt(export, engine, migrationTestPassword)
 	deviceCheck(t, e)
-	clearDeviceVersions(left)
-	if !reflect.DeepEqual(exported.Accounts, left) {
+	for i := range left {
+		left[i].SyncVersion = ""
+	}
+	if !reflect.DeepEqual(buildAccountSummaries(exported.Accounts), left) {
 		t.Fatal("export differs from resolved snapshot")
 	}
 	deviceCheck(t, owner.AddAccount("local only", "synthetic", "synthetic local secret"))
@@ -376,7 +380,7 @@ func TestDevicesSetupCanBeCancelledWithoutChangingSource(t *testing.T) {
 	deviceCheck(t, app.CancelV3DeviceSetup(migrationTestPassword, ""))
 	got, err := app.GetAccounts()
 	deviceCheck(t, err)
-	if !reflect.DeepEqual(got, original.Accounts) {
+	if !reflect.DeepEqual(got, buildAccountSummaries(original.Accounts)) {
 		t.Fatal("setup cancellation changed source accounts")
 	}
 	if !bytes.Equal(primary, readPasswordChangeTestFile(t, app.v2Session.path)) {

@@ -14,6 +14,7 @@ import (
 	"password-saver/internal/qrtransfer"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pquerna/otp/totp" // НОВОЕ
@@ -75,6 +76,10 @@ type App struct {
 	lastCopiedSecret           string
 	clipboardClearTimer        *time.Timer
 	clipboardGeneration        uint64
+	authLockGeneration         uint64
+	sessionLockSeq             atomic.Uint64
+	hibpCancel                 context.CancelFunc
+	hibpRunID                  uint64
 }
 
 type totpSetupChallenge struct {
@@ -200,6 +205,12 @@ func (a *App) Logout() {
 }
 
 func (a *App) logoutLocked() {
+	a.authLockGeneration++
+	a.sessionLockSeq.Store(a.authLockGeneration)
+	if a.hibpCancel != nil {
+		a.hibpCancel()
+		a.hibpCancel = nil
+	}
 	a.clearHelloLocked()
 	if a.devices != nil {
 		a.devices.close()
@@ -328,6 +339,9 @@ func (a *App) unlockActiveV2ForBackend(password, totpCode string, engine *crypto
 	if err != nil {
 		return err
 	}
+	if err := reconcileV3RecoveryJournal(directory); err != nil {
+		return err
+	}
 	path := filepath.Join(directory, dataFileV2)
 	session, vault, err := openActiveV2VaultSession(path, engine, password)
 	if err != nil {
@@ -376,20 +390,17 @@ func (a *App) confirmV2ActivationLocked(service *v2ActivationService, token, pas
 
 // 2. УПРАВЛЕНИЕ ЗАПИСЯМИ ХРАНИЛИЩА
 
-// GetAccounts возвращает расшифрованные записи для отображения во фронтенде
-func (a *App) GetAccounts() ([]Account, error) {
+// GetAccounts возвращает только метаданные записей и предвычисленные метки
+// безопасности (стойкость, повторы O(N)) для списка в интерфейсе. Открытые
+// пароли, история паролей и секреты TOTP в массовом списке не передаются.
+func (a *App) GetAccounts() ([]AccountSummary, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.isLockedLocked() {
-		return nil, errors.New("хранилище заблокировано")
+	accounts, err := a.unlockedAccountsSnapshotLocked()
+	if err != nil {
+		return nil, err
 	}
-	if a.devices != nil {
-		return a.devices.accounts(context.Background())
-	}
-	if a.deviceWorkspaceExistsLocked() {
-		return nil, errDeviceWorkspaceClosed
-	}
-	return append([]Account(nil), a.vault.Accounts...), nil
+	return buildAccountSummaries(accounts), nil
 }
 
 func (a *App) updateVault(change func(*Vault)) error {

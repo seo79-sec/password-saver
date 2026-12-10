@@ -30,8 +30,9 @@
     PrepareStorageLocationMigration, ConfirmStorageLocationMigration, CancelStorageLocationMigration,
     SelectLegacyStorageDirectory, PrepareSelectedStorageLocationMigration, CancelLegacyStorageSelection,
     PrepareV2Migration, ConfirmV2Migration, BeginCancelV2Preparation, ConfirmCancelV2Preparation,
-    Logout, GetAccounts, AddAccount, AddAccountDetails, DeleteAccount, ResetVault, UpdateAccount, UpdateAccountDetails, ToggleAccountFavorite, GeneratePassphrase, ChangeMasterPassword, ChangeMasterPasswordWithHint,
-    UpdateV3Account, DeleteV3Account,
+    Logout, GetAccounts, GetAccountPassword, GetAccountForEdit, CopyAccountPassword, CopyAccountHistoryPassword, CopyAccountTOTPCode, CheckAccountsHIBP, CancelHIBPCheck,
+    AddAccountDetails, DeleteAccount, ResetVault, UpdateAccountDetails, ToggleAccountFavorite, GeneratePassphrase, ChangeMasterPassword, ChangeMasterPasswordWithHint,
+    DeleteV3Account,
     GetDevicesStatus,
     GetOSSecurityStatus, SetScreenCaptureProtection, SetLockOnOSLock, SetMinimizeToTray, SetLockOnMinimize, CopySecretToClipboard,
     BeginVaultReset, CancelVaultReset, PrepareVaultRecovery, ConfirmVaultRecovery, CancelVaultRecovery,
@@ -103,8 +104,10 @@
   let newNotes = '';
   let newFavorite = false;
   let newTOTPSecret = '';
+  let editingHasTOTP = false;
+  let keepExistingTOTP = false;
   let editingHistory = [];
-  let visiblePasswordIDs = new Set();
+  let revealedPasswords = new Map();
   let selectedCategory = 'Общие';
   let editingId = null;
   let editingVersion = '';
@@ -223,6 +226,9 @@
     breachGeneration.invalidate();
     breachController?.abort();
     breachController = null;
+    if (typeof CancelHIBPCheck === 'function') {
+      CancelHIBPCheck().catch(() => {});
+    }
   }
 
   async function checkBreaches() {
@@ -235,20 +241,26 @@
     breachedCount = 0; breachState = 'checking';
     accounts = accounts.map(account => ({ ...account, isBreached: undefined }));
     try {
-      const result = await checkHIBPPasswords(accounts, {
-        signal: controller.signal,
-        fetchImpl: fetch,
-        digest: bytes => window.crypto.subtle.digest('SHA-1', bytes),
-      });
+      let result;
+      if (typeof CheckAccountsHIBP === 'function') {
+        result = await CheckAccountsHIBP();
+      } else {
+        result = await checkHIBPPasswords(accounts, {
+          signal: controller.signal,
+          fetchImpl: fetch,
+          digest: bytes => window.crypto.subtle.digest('SHA-1', bytes),
+        });
+      }
       if (!breachGeneration.isCurrent(checkToken) || !sessionGeneration.isCurrent(sessionToken) || !isLoggedIn) return;
-      const byID = new Map(result.results.map(item => [item.id, item.breached]));
+      const items = Array.isArray(result?.results) ? result.results : [];
+      const byID = new Map(items.map(item => [item.id, item.breached]));
       accounts = accounts.map(account => {
         if (byID.has(account.id)) account.isBreached = byID.get(account.id);
         return account;
       });
-      breachedCount = result.results.filter(item => item.breached).length;
-      breachState = result.failed ? (result.results.length ? 'partial' : 'error') : 'complete';
-      toastMessage = result.failed ? 'Сетевая проверка утечек не завершена. SHA-1 префиксы отправляются в HIBP; открытые пароли не отправляются.' : 'Проверка выполнена через сеть HIBP (отправляется только SHA-1 префикс)';
+      breachedCount = items.filter(item => item.breached).length;
+      breachState = result?.failed ? (items.length ? 'partial' : 'error') : 'complete';
+      toastMessage = result?.failed ? 'Сетевая проверка утечек не завершена. SHA-1 префиксы отправляются в HIBP; открытые пароли не отправляются.' : 'Проверка выполнена через сеть HIBP (отправляется только SHA-1 префикс)';
       setTimeout(() => toastMessage = '', 4500);
     } catch (error) {
       if (error?.name !== 'AbortError' && breachGeneration.isCurrent(checkToken) && sessionGeneration.isCurrent(sessionToken) && isLoggedIn) {
@@ -273,11 +285,12 @@
   function clearSensitiveState(reason = '') {
     sessionGeneration.invalidate();
     cancelBreachCheck();
+    clipboardController?.cancel();
     totpEnabled = false; editorOpen = false; editorBusy = false; authBusy = false; breachState = 'idle'; activeView = 'passwords'; riskFilter = 'all';
     isLoggedIn = false; accounts = []; selectedAccountId = null; workspaceState='local-v2'; workspaceConflicts=0; masterPassword = ''; newPass = ''; twoFACode = '';
     setupCode = ''; totpSecret = ''; totpQRCode = ''; show2FASetupModal = false;
     close2FABackupCodes();
-    show2FAInput = false; visiblePasswordIDs = new Set();
+    show2FAInput = false; revealedPasswords = new Map();
     showAbout = false; showUninstall = false; dialog = { show: false, type: 'alert', title: '', message: '', onConfirm: null, onCancel: null };
     closeMigrationModal(); migrationStage = 'reauth'; migrationPassword = ''; migrationTotp = '';
     activationPassword = ''; activationTotp = ''; activationToken = ''; migrationBusy = false; migrationError = '';
@@ -614,17 +627,87 @@
   }
 
   async function copyData(text) {
+    if (!isLoggedIn) return;
+    const generation = sessionGeneration.capture();
     try {
       if (osSecurity?.secureClipboardNative && typeof CopySecretToClipboard === 'function') {
         await CopySecretToClipboard(text, clipboardSeconds);
+        if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
         toastMessage = 'Скопировано в защищённый буфер Windows!';
         setTimeout(() => toastMessage = '', 2000);
         return;
       }
       const ok = await clipboardController.copy(text);
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
       if (!ok) throw new Error('clipboard write denied');
       toastMessage = 'Скопировано!'; setTimeout(() => toastMessage = '', 2000);
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      console.error(err);
+      toastMessage = 'Не удалось выполнить защищённое копирование в буфер обмена';
+      setTimeout(() => toastMessage = '', 3500);
+    }
+  }
+
+  async function copyAccountPassword(id) {
+    if (!isLoggedIn || !id) return;
+    const generation = sessionGeneration.capture();
+    if (!osSecurity?.secureClipboardNative || typeof CopyAccountPassword !== 'function') {
+      toastMessage = 'Защищённое копирование паролей недоступно на этой системе (незащищённый буфер браузера для секретов отключён).';
+      setTimeout(() => toastMessage = '', 4000);
+      return;
+    }
+    try {
+      await CopyAccountPassword(id, clipboardSeconds);
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      toastMessage = 'Скопировано в защищённый буфер Windows!';
+      setTimeout(() => toastMessage = '', 2000);
+    } catch (err) {
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      console.error(err);
+      await reportBackendFailure(err);
+    }
+  }
+
+  async function copyAccountHistoryPassword({ id, index }) {
+    const targetId = id || editingId;
+    if (!isLoggedIn || !targetId) return;
+    const generation = sessionGeneration.capture();
+    if (!osSecurity?.secureClipboardNative || typeof CopyAccountHistoryPassword !== 'function') {
+      toastMessage = 'Защищённое копирование паролей недоступно на этой системе (незащищённый буфер браузера для секретов отключён).';
+      setTimeout(() => toastMessage = '', 4000);
+      return;
+    }
+    try {
+      await CopyAccountHistoryPassword(targetId, index, clipboardSeconds);
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      toastMessage = 'Скопировано в защищённый буфер Windows!';
+      setTimeout(() => toastMessage = '', 2000);
+    } catch (err) {
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      console.error(err);
+      await reportBackendFailure(err);
+    }
+  }
+
+  async function copyAccountTOTP({ id }) {
+    if (!isLoggedIn || !id) return;
+    const generation = sessionGeneration.capture();
+    if (!osSecurity?.secureClipboardNative || typeof CopyAccountTOTPCode !== 'function') {
+      toastMessage = 'Защищённое копирование кодов 2FA недоступно на этой системе (незащищённый буфер браузера для секретов отключён).';
+      setTimeout(() => toastMessage = '', 4000);
+      return;
+    }
+    try {
+      await CopyAccountTOTPCode(id, clipboardSeconds);
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      toastMessage = 'Код 2FA скопирован в защищённый буфер Windows!';
+      setTimeout(() => toastMessage = '', 2000);
+    } catch (err) {
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      console.error(err);
+      await reportBackendFailure(err);
+    }
   }
 
   // --- ОБНОВЛЕННЫЕ ФУНКЦИИ ВХОДА (2FA) ---
@@ -818,6 +901,7 @@
       await resolveForGeneration(GetAccounts(), sessionGeneration, token, result => {
         if (!isLoggedIn) return;
         cancelBreachCheck(); breachState = 'idle';
+        revealedPasswords = new Map();
         accounts = result || []; breachedCount = 0;
       });
       if(!sessionGeneration.isCurrent(token)||!isLoggedIn)return;
@@ -857,20 +941,13 @@
       notes: newNotes,
       favorite: Boolean(newFavorite),
       totpSecret: newTOTPSecret,
+      keepExistingTOTP: Boolean(editingId && keepExistingTOTP && !newTOTPSecret),
     };
     try {
       if (editingId) {
-        if (typeof UpdateAccountDetails === 'function') {
-          await UpdateAccountDetails(editingId, payload, editingVersion || '');
-        } else if (editingVersion) {
-          await UpdateV3Account(editingId, combinedTitle, newLogin, newPass, editingVersion);
-        } else {
-          await UpdateAccount(editingId, combinedTitle, newLogin, newPass);
-        }
-      } else if (typeof AddAccountDetails === 'function') {
-        await AddAccountDetails(payload);
+        await UpdateAccountDetails(editingId, payload, editingVersion || '');
       } else {
-        await AddAccount(combinedTitle, newLogin, newPass);
+        await AddAccountDetails(payload);
       }
       if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
       editorOpen = false; cancelEdit(); loadAccounts(); await refreshVaultStatus();
@@ -888,15 +965,25 @@
     } catch (err) { if (sessionGeneration.isCurrent(generation)) await reportBackendFailure(err); }
   }
 
-  function startEdit(acc) {
-    editingVersion = acc.syncVersion || '';
-    editingId = acc.id; const [title, category] = acc.title.split('|||');
-    newTitle = title; newLogin = acc.login; newPass = acc.password; selectedCategory = category || 'Общие';
-    newURL = acc.url || ''; newNotes = acc.notes || ''; newFavorite = Boolean(acc.favorite);
-    newTOTPSecret = acc.totpSecret || '';
-    editingHistory = Array.isArray(acc.passwordHistory) ? acc.passwordHistory : [];
-
-    editorOpen = true;
+  async function startEdit(acc) {
+    if (!isLoggedIn || !acc?.id) return;
+    const generation = sessionGeneration.capture();
+    try {
+      const full = await GetAccountForEdit(acc.id);
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn || !full) return;
+      editingVersion = full.syncVersion || acc.syncVersion || '';
+      editingId = full.id;
+      const [title, category] = String(full.title || '').split('|||');
+      newTitle = title; newLogin = full.login; newPass = full.password || ''; selectedCategory = category || 'Общие';
+      newURL = full.url || ''; newNotes = full.notes || ''; newFavorite = Boolean(full.favorite);
+      editingHasTOTP = Boolean(full.hasTOTP);
+      keepExistingTOTP = editingHasTOTP;
+      newTOTPSecret = '';
+      editingHistory = Array.isArray(full.passwordHistory) ? full.passwordHistory : [];
+      editorOpen = true;
+    } catch (err) {
+      if (sessionGeneration.isCurrent(generation)) await reportBackendFailure(err);
+    }
   }
 
   function addRecord() { cancelEdit(); editorOpen = true; }
@@ -904,12 +991,28 @@
 
   function cancelEdit() {
     editingId = null; editingVersion = ''; newTitle = ''; newLogin = ''; newPass = '';
-    newURL = ''; newNotes = ''; newFavorite = false; newTOTPSecret = ''; editingHistory = [];
+    newURL = ''; newNotes = ''; newFavorite = false; newTOTPSecret = ''; editingHasTOTP = false; keepExistingTOTP = false; editingHistory = [];
     selectedCategory = 'Общие';
   }
 
-  function togglePassword(id) {
-    visiblePasswordIDs = toggleSecretVisibility(visiblePasswordIDs, id);
+  async function togglePassword(id) {
+    if (!isLoggedIn || !id) return;
+    if (revealedPasswords.has(id)) {
+      const next = new Map(revealedPasswords);
+      next.delete(id);
+      revealedPasswords = next;
+      return;
+    }
+    const generation = sessionGeneration.capture();
+    try {
+      const pw = await GetAccountPassword(id);
+      if (!sessionGeneration.isCurrent(generation) || !isLoggedIn) return;
+      const next = new Map(revealedPasswords);
+      next.set(id, pw);
+      revealedPasswords = next;
+    } catch (err) {
+      if (sessionGeneration.isCurrent(generation)) await reportBackendFailure(err);
+    }
   }
 
   function close2FASetup() { show2FASetupModal = false; totpSecret = ''; totpQRCode = ''; setupCode = ''; }
@@ -1331,9 +1434,9 @@
         <SearchAndFilters {accounts} bind:query={searchQuery} bind:category={activeFilter} bind:risk={riskFilter}/>
         {#if riskFilter !== 'all'}<div class="risk-summary"><span>Фильтр безопасности: {{ weak:'слабые', reused:'повторяющиеся', old:'старше 180 дней', breached:'найденные в утечках' }[riskFilter]}</span><button class="text-button" on:click={() => riskFilter = 'all'}>Сбросить</button></div>{/if}
         <div class="master-detail-grid" class:has-detail={Boolean(selectedAccount)}>
-          <PasswordList accounts={filteredAccounts} allAccounts={accounts} total={accounts.length} visibleIDs={visiblePasswordIDs} selectedId={selectedAccountId} on:select={e => selectedAccountId = selectedAccountId === e.detail ? null : e.detail} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
+          <PasswordList accounts={filteredAccounts} total={accounts.length} {revealedPasswords} selectedId={selectedAccountId} on:select={e => selectedAccountId = selectedAccountId === e.detail ? null : e.detail} on:copy={e => copyData(e.detail)} on:copyPassword={e => copyAccountPassword(e.detail)} on:copyTOTP={e => copyAccountTOTP(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
           {#if selectedAccount}
-            <PasswordDetailPanel account={selectedAccount} allAccounts={accounts} visible={visiblePasswordIDs.has(selectedAccount.id)} on:close={() => selectedAccountId = null} on:copy={e => copyData(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
+            <PasswordDetailPanel account={selectedAccount} visible={revealedPasswords.has(selectedAccount.id)} revealedPassword={revealedPasswords.get(selectedAccount.id) || ''} on:close={() => selectedAccountId = null} on:copy={e => copyData(e.detail)} on:copyPassword={e => copyAccountPassword(e.detail)} on:copyHistory={e => copyAccountHistoryPassword(e.detail)} on:copyTOTP={e => copyAccountTOTP(e.detail)} on:toggle={e => togglePassword(e.detail)} on:edit={e => startEdit(e.detail)} on:delete={e => handleDelete(e.detail)} on:favorite={e => handleToggleFavorite(e.detail)}/>
           {/if}
         </div>
         <StorageStatusBar storage={displayedStorage} on:click={() => handleLogout('Хранилище заблокировано')}/>
@@ -1418,7 +1521,7 @@
     {#if externalRestoreError}<p class="error" role="alert">{externalRestoreError}</p>{/if}
   </Modal>
 {/if}
-{#if editorOpen && isLoggedIn}<PasswordEditor bind:title={newTitle} bind:login={newLogin} bind:password={newPass} bind:category={selectedCategory} bind:url={newURL} bind:notes={newNotes} bind:favorite={newFavorite} bind:totpSecret={newTOTPSecret} passwordHistory={editingHistory} editing={!!editingId} busy={editorBusy} on:save={handleSave} on:close={closeEditor} on:copy={e => copyData(e.detail)} on:generate={e => generatePassword(e.detail)} on:generatePassphrase={e => generatePassphrase(e.detail)}/>{/if}
+{#if editorOpen && isLoggedIn}<PasswordEditor bind:title={newTitle} bind:login={newLogin} bind:password={newPass} bind:category={selectedCategory} bind:url={newURL} bind:notes={newNotes} bind:favorite={newFavorite} bind:totpSecret={newTOTPSecret} hasExistingTOTP={editingHasTOTP} bind:keepExistingTOTP={keepExistingTOTP} passwordHistory={editingHistory} editing={!!editingId} busy={editorBusy} on:save={handleSave} on:close={closeEditor} on:copy={e => copyData(e.detail)} on:copyHistory={e => copyAccountHistoryPassword(e.detail)} on:generate={e => generatePassword(e.detail)} on:generatePassphrase={e => generatePassphrase(e.detail)}/>{/if}
 {#if dialog.show}
   <Modal title={dialog.title} on:close={closeDialog}><p class="dialog-message">{dialog.message}</p><div class="dialog-buttons"><button class="secondary-button" on:click={closeDialog}>{dialog.type === 'confirm' ? 'Отмена' : 'Понятно'}</button>{#if dialog.type === 'confirm'}<button class="primary-button" on:click={confirmDialog}>Подтвердить</button>{/if}</div></Modal>
 {/if}

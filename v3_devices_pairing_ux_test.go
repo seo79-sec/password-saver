@@ -235,7 +235,7 @@ func TestDeviceRoleChangePreservesSourceAndLateSaveCannotWrite(t *testing.T) {
 	}
 	accounts, err := owner.GetAccounts()
 	deviceCheck(t, err)
-	if !reflect.DeepEqual(accounts, original.Accounts) {
+	if !reflect.DeepEqual(accounts, buildAccountSummaries(original.Accounts)) {
 		t.Fatal("role change lost source accounts")
 	}
 	deviceTestPrepare(t, owner, "")

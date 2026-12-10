@@ -168,19 +168,28 @@ func TestExternalImportKeepsDestinationSettingsAndNeverReplaces(t *testing.T) {
 		t.Fatalf("confirmation = (%d, %v)", n, err)
 	}
 	accounts, err := app.GetAccounts()
-	if err != nil || len(accounts) != len(original.Accounts)+1 || !reflect.DeepEqual(accounts[:len(original.Accounts)], original.Accounts) {
+	if err != nil || len(accounts) != len(original.Accounts)+1 {
 		t.Fatal("current entries were altered")
 	}
+	for i, orig := range original.Accounts {
+		if accounts[i].ID != orig.ID || accounts[i].Title != orig.Title || accounts[i].Login != orig.Login {
+			t.Fatal("current entries were altered")
+		}
+	}
 	added := accounts[len(original.Accounts)]
-	if added.Title != "Imported entry" || added.Password != "selected-source-only-password" ||
+	addedPw, pwErr := app.GetAccountPassword(added.ID)
+	if pwErr != nil || added.Title != "Imported entry" || addedPw != "selected-source-only-password" ||
 		added.ID == original.Accounts[1].ID || added.UpdatedAt != 13 {
 		t.Fatal("selected entry lost its data or reused a destination ID")
 	}
 	assertFileBytes(t, source, sourceBytes)
 	assertFileBytes(t, vaultSelectorFile, before[vaultSelectorFile])
 	assertFileBytes(t, dataFileV2+".bak", before[dataFileV2])
+	expectedAccounts := append(append([]Account(nil), original.Accounts...), Account{
+		ID: added.ID, Title: "Imported entry", Login: added.Login, Password: "selected-source-only-password", UpdatedAt: 13,
+	})
 	assertPasswordChangeVault(t, engine, dataFileV2, migrationTestPassword, &Vault{
-		Accounts: accounts, TwoFAEnabled: original.TwoFAEnabled, TwoFASecret: original.TwoFASecret,
+		Accounts: expectedAccounts, TwoFAEnabled: original.TwoFAEnabled, TwoFASecret: original.TwoFASecret,
 	})
 	if _, err := ReadV2Vault(dataFileV2, engine, externalImportTestPassword); !errors.Is(err, ErrVaultV2Authentication) {
 		t.Fatalf("source password opened the destination: %v", err)
@@ -376,7 +385,7 @@ func TestExternalImportWriteFailuresKeepRecoverableRevision(t *testing.T) {
 			}
 			expectImportSnapshot(t, ".", before)
 			accounts, accountsErr := app.GetAccounts()
-			if accountsErr != nil || !reflect.DeepEqual(accounts, original.Accounts) {
+			if accountsErr != nil || !reflect.DeepEqual(accounts, buildAccountSummaries(original.Accounts)) {
 				t.Fatal("failed import modified current RAM")
 			}
 		})

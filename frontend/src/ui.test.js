@@ -149,3 +149,24 @@ test('serviceAvatar generates deterministic offline icons/monograms and vaultHea
   assert.equal(formatUpdatedDate(0), 'Не указано');
   assert.notEqual(formatUpdatedDate(1794600000), 'Не указано');
 });
+
+test('unified strength meter penalizes templates/repeats without fake bit counts and stays consistent with isWeak', () => {
+  for (const pw of ['Password2026!', 'P@ssw0rd!2026', 'Qwerty123!', 'Admin2025!', 'aaaaAAAA1111!!!!', 'abcabcabcabc', '1234567890123456']) {
+    const res = estimatePasswordStrength(pw);
+    assert.equal(res.tone, 'weak', `expected ${pw} to be weak`);
+    assert.equal(res.weak, true);
+    assert.equal('bits' in res, false, 'must not expose misleading bit precision');
+  }
+  const strong = estimatePasswordStrength('Amber-Falcon-Bridge-River-42');
+  assert.equal(strong.tone, 'strong');
+  assert.equal(strong.weak, false);
+  // Precomputed backend summaries work in O(1) without plaintext password fields.
+  const precomputed = [
+    { id: 'a', title: 'A|||Общие', login: 'u1', updatedAt: 1, strength: { score: 1, label: 'Слабый', tone: 'weak', weak: true }, weak: true, reusedCount: 2, reused: true },
+    { id: 'b', title: 'B|||Общие', login: 'u2', updatedAt: Math.floor(Date.now() / 1000), strength: { score: 4, label: 'Надёжный', tone: 'strong', weak: false }, weak: false, reusedCount: 2, reused: true },
+  ];
+  assert.deepEqual(auditPasswords(precomputed), { weak: 1, reused: 2, old: 1 });
+  assert.equal(accountHealthFlags(precomputed[0]).reusedCount, 2);
+  assert.equal(filterAccounts(precomputed, '', 'Все', 'reused').length, 2);
+  assert.equal(filterAccounts(precomputed, '', 'Все', 'weak').length, 1);
+});
