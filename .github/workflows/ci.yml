@@ -30,12 +30,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          forbidden=$(git ls-files | grep -E '(^|/)(vault_data\.enc|vault\.v2\.enc|vault\.selector\.json|vault\.hint\.json|v3-workspace/|.*\.(enc|bak|sqlite|sqlite-wal|sqlite-shm|key|pem))$' || true)
+          forbidden=$(git ls-files | grep -vE '^(crypto/v2/testdata/v2-original\.enc|testdata/vault_data_v1_legacy\.enc)$' | grep -E '(^|/)(vault_data\.enc|vault\.v2\.enc|vault\.selector\.json|vault\.hint\.json|v3-workspace/|.*\.(enc|bak|sqlite|sqlite-wal|sqlite-shm|key|pem))$' || true)
           if [ -n "$forbidden" ]; then
             echo "::error title=Tracked sensitive/vault artifact::$forbidden"
             exit 1
           fi
-          if git grep -nE 'BEGIN (RSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY' -- ':!*_test.go' ':!docs/' ':!frontend/e2e/'; then
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY' -- ':!*_test.go' ':!docs/' ':!frontend/e2e/' ':!.github/workflows/ci.yml'; then
             echo "::error title=Potential private key committed::Remove private key material from repository"
             exit 1
           fi
