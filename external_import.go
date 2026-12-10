@@ -86,9 +86,9 @@ func (a *App) SelectExternalV2Import(forImport bool) (ExternalImportSelection, e
 		a.mu.Unlock()
 		return ExternalImportSelection{}, err
 	}
-	if forImport && a.deviceWorkspaceExistsLocked() {
+	if forImport && a.deviceWorkspaceExistsLocked() && a.devices == nil {
 		a.mu.Unlock()
-		return ExternalImportSelection{}, errDeviceRekey
+		return ExternalImportSelection{}, errDeviceWorkspaceClosed
 	}
 	if a.backupDialogOpen || a.pendingExternalImport.token != "" {
 		a.mu.Unlock()
@@ -109,8 +109,8 @@ func (a *App) SelectExternalV2Import(forImport bool) (ExternalImportSelection, e
 	if err := a.requireExternalImportSessionLocked(); err != nil || a.v2Session != session {
 		return ExternalImportSelection{}, errExternalImportLocked
 	}
-	if forImport && a.deviceWorkspaceExistsLocked() {
-		return ExternalImportSelection{}, errDeviceRekey
+	if forImport && a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return ExternalImportSelection{}, errDeviceWorkspaceClosed
 	}
 	if dialogErr != nil || path == "" {
 		return ExternalImportSelection{}, dialogErr
@@ -145,8 +145,8 @@ func (a *App) CheckSelectedExternalV2Backup(token, password, code string) (Exter
 	if !time.Now().Before(selected.expires) {
 		return ExternalImportReview{}, errExternalImportExpired
 	}
-	if selected.forImport && a.deviceWorkspaceExistsLocked() {
-		return ExternalImportReview{}, errDeviceRekey
+	if selected.forImport && a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return ExternalImportReview{}, errDeviceWorkspaceClosed
 	}
 	if err := a.checkTOTPAttemptsLocked(); err != nil {
 		return ExternalImportReview{}, err
@@ -223,8 +223,8 @@ func (a *App) ConfirmExternalV2Import(token string, choices []ExternalImportChoi
 	if err := a.requireExternalImportSessionLocked(); err != nil {
 		return 0, err
 	}
-	if a.deviceWorkspaceExistsLocked() {
-		return 0, errDeviceRekey
+	if a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return 0, errDeviceWorkspaceClosed
 	}
 	pending := a.pendingExternalImport
 	if pending.session != a.v2Session || pending.sourceInfo == nil || !challengeMatches(pending.token, token) {
@@ -263,6 +263,8 @@ func (a *App) ConfirmExternalV2Import(token string, choices []ExternalImportChoi
 	next := cloneVault(a.vault)
 	defer func() { wipeVault(next) }()
 	keys, ids := importExistingEntries(next.Accounts)
+	added := make([]Account, 0, len(choices))
+	now := time.Now().Unix()
 	for _, choice := range choices {
 		account := pending.records[choice.Index]
 		key := importKey(account)
@@ -278,11 +280,42 @@ func (a *App) ConfirmExternalV2Import(token string, choices []ExternalImportChoi
 		}
 		ids[id], keys[key] = struct{}{}, struct{}{}
 		account.ID = id
+		if account.UpdatedAt == 0 {
+			account.UpdatedAt = now
+		}
+		added = append(added, account)
 		next.Accounts = append(next.Accounts, account)
 	}
-	imported := len(next.Accounts) - len(a.vault.Accounts)
+	imported := len(added)
 	if imported == 0 {
 		return 0, nil
+	}
+	if a.devices != nil {
+		if a.devices.config.Confirmed != nil && !a.devices.config.Local {
+			for _, acc := range added {
+				data, err := json.Marshal(acc)
+				if err != nil {
+					return 0, err
+				}
+				err = a.devices.queue(acc.ID, "", data, false, nil)
+				clear(data)
+				if err != nil {
+					return 0, err
+				}
+			}
+			if err := a.refreshDeviceAccountsLocked(); err != nil {
+				return 0, err
+			}
+		} else {
+			if err := a.updateDeviceVaultLocked(func(v *Vault) {
+				v.Accounts = append(v.Accounts, added...)
+			}); err != nil {
+				return 0, err
+			}
+		}
+		a.lastActivity = time.Now()
+		a.armIdleTimerLocked()
+		return imported, nil
 	}
 	err := pending.session.saveChecked(next, func(backupWritten bool) error {
 		if err := pending.target.check(backupWritten); err != nil {

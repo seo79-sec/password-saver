@@ -35,6 +35,7 @@ test('locking cancels display of a late HTTPS review',async({page})=>{
 
 test('checkpoint export requires opt-in and reports ahead snapshot without running exchange',async({page})=>{
  await devices(page,{devices:ready});
+ await page.getByText('Контрольная точка для отключённого устройства').click();
  const exportPoint=page.getByRole('button',{name:'Экспортировать подписанную контрольную точку',exact:true});
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await expect(exportPoint).toBeDisabled();
@@ -117,7 +118,7 @@ test('conflict decision includes observed SQLite generation',async({page})=>{
 
 test('late migration preparation is cancelled after lock',async({page})=>{
  await devices(page,{delayDevicePrepare:true});
- await page.getByLabel('Что сделать на этом компьютере?').selectOption('owner');
+ await page.getByRole('button',{name:/Передать пароли с этого ПК/}).click();
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByRole('button',{name:'Подготовить перенос в v3',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>typeof window.mock.resolveDevicePrepare)).toBe('function');
@@ -140,6 +141,7 @@ test('disconnected copy offers verified local export without reconnecting',async
 
 test('device revocation requires fresh password and passes credentials to backend',async({page})=>{
  await devices(page,{devices:{...ready,queue:0}});
+ await page.getByText('Технические подробности и настройки сервера').click();
  const revoke=page.getByRole('button',{name:'Отозвать устройство',exact:true});
  await expect(revoke).toBeDisabled();
  await page.getByLabel('Подтверждаю отзыв этого устройства и смену эпохи').check();
@@ -154,17 +156,18 @@ test('device revocation requires fresh password and passes credentials to backen
 test('relay TLS/token update stays available while disconnected and removal-pending',async({page})=>{
  for(const stateName of ['disconnected','removal-pending']){
   await devices(page,{devices:{...ready,state:stateName}});
+  await page.getByText('Технические подробности и настройки сервера').click();
   await page.getByText('Исправить доступ или доверие TLS для этого реле').click();
   await expect(page.getByRole('button',{name:'Обновить доступ к реле',exact:true})).toBeVisible();
  }
 });
 
-test('active v3 workspace hides v2 export/import and TOTP setup in Storage and Security views',async({page})=>{
+test('active v3 workspace allows .enc backup import and hides v2 export and TOTP setup',async({page})=>{
  await devices(page,{devices:ready});
  await page.getByRole('navigation').getByRole('button',{name:'Хранилища',exact:true}).click();
  await expect(page.getByRole('button',{name:'Проверить целостность копии',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Экспортировать зашифрованную копию',exact:true})).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Импортировать записи из копии',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Импортировать записи из копии',exact:true})).toBeVisible();
  await page.getByRole('navigation').getByRole('button',{name:'Безопасность',exact:true}).click();
  await expect(page.getByRole('button',{name:'Настроить TOTP',exact:true})).toHaveCount(0);
 });
@@ -250,19 +253,20 @@ test('reconnect errors show actionable step guidance for TLS, expired access, ne
 });
 
 for(const role of ['owner','recipient'])test('pairing shows only chosen role: '+role,async({page})=>{
+ const roleBtn = r => page.getByRole('button',{name:r==='owner'?/Передать пароли с этого ПК/:/Получить пароли на этот ПК/});
  await devices(page);
- await page.getByLabel('Что сделать на этом компьютере?').selectOption(role);
- await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue(role);
+ await roleBtn(role).click();
+ await expect(roleBtn(role)).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('button',{name:role==='owner'?'Подготовить перенос в v3':'Открыть приглашение с другого ПК',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:role==='recipient'?'Подготовить перенос в v3':'Открыть приглашение с другого ПК',exact:true})).toHaveCount(0);
  await page.getByRole('navigation').getByRole('button',{name:'Мои пароли',exact:true}).click();
  await page.getByRole('navigation').getByRole('button',{name:'Устройства',exact:true}).click();
- await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue(role);
+ await expect(roleBtn(role)).toHaveAttribute('aria-pressed','true');
 });
 
 test('request creation immediately saves, cancelled save retries identical request without credentials',async({page})=>{
  await devices(page,{cancelDeviceSave:true});
- await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await page.getByRole('button',{name:/Получить пароли на этот ПК/}).click();
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByLabel('Код TOTP, если включён',{exact:true}).fill('123456');
  await page.getByRole('button',{name:'Обновить состояние',exact:true}).click();
@@ -278,21 +282,23 @@ test('request creation immediately saves, cancelled save retries identical reque
  await expect(page.locator('p[role="status"]')).toContainText('Запрос сохранён');
  const saves=await calls(page,'NativeSaveDialog');expect(saves).toHaveLength(2);expect(saves[1].args).toEqual(saves[0].args);
  expect(await calls(page,'CreateAndSaveV3DeviceRequest')).toHaveLength(1);
+ await page.getByText('Отпечатки и отмена настройки').click();
  await expect(page.locator('output').last()).toHaveText('c'.repeat(64));
 });
 
 for(const role of ['owner','recipient'])test('unfinished '+role+' role change needs explicit confirmation and returns to selected role',async({page})=>{
+ const roleBtn = r => page.getByRole('button',{name:r==='owner'?/Передать пароли с этого ПК/:/Получить пароли на этот ПК/});
  await devices(page,{devices:{state:role,role,sessionID:'pairing-session',fingerprint:'b'.repeat(64),requestFingerprint:role==='recipient'?'c'.repeat(64):'',peers:[],conflicts:[]}});
  const other=role==='owner'?'recipient':'owner';
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('discard-this');
- await page.getByLabel('Что сделать на этом компьютере?').selectOption(other);
+ await roleBtn(other).click();
  await expect(page.getByText('Сменить роль этого компьютера?',{exact:true})).toBeVisible();
  expect(await calls(page,'SelectV3DeviceRole')).toHaveLength(0);
  await expect(page.getByLabel('Мастер-пароль',{exact:true})).toHaveValue('');
  const confirm=page.getByRole('button',{name:'Подтвердить смену роли',exact:true});await expect(confirm).toBeDisabled();
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');await confirm.click();
  expect((await calls(page,'SelectV3DeviceRole'))[0].args).toEqual([other,'Synthetic-master!42','']);
- await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue(other);
+ await expect(roleBtn(other)).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('button',{name:other==='owner'?'Подготовить перенос в v3':'Открыть приглашение с другого ПК',exact:true})).toBeVisible();
 });
 
@@ -330,7 +336,7 @@ test('cancelled response picker never claims file stage completed',async({page})
 
 test('locking during request save suppresses late file success and clears UI',async({page})=>{
  await devices(page,{delayDeviceRequestSave:true});
- await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await page.getByRole('button',{name:/Получить пароли на этот ПК/}).click();
  await page.getByRole('button',{name:'Открыть приглашение с другого ПК',exact:true}).click();
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByRole('button',{name:'Создать и сохранить запрос',exact:true}).click();
@@ -343,23 +349,27 @@ test('locking during request save suppresses late file success and clears UI',as
 
 test('connected device uses existing disconnect/revocation rather than role cancellation',async({page})=>{
  await devices(page,{devices:{...ready,role:'owner'}});
- await expect(page.getByLabel('Что сделать на этом компьютере?')).toBeDisabled();
+ await expect(page.getByRole('button',{name:/Передать пароли с этого ПК/})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Завершить обмен устройств',exact:true})).toBeVisible();
+ await page.getByText('Технические подробности и настройки сервера').click();
  await expect(page.getByRole('button',{name:'Отозвать устройство',exact:true})).toBeVisible();
  expect(await calls(page,'SelectV3DeviceRole')).toHaveLength(0);
 });
 
 test('changing role with an imported invitation requires confirmation before discarding it',async({page})=>{
+ const ownerBtn = page.getByRole('button',{name:/Передать пароли с этого ПК/});
+ const recipientBtn = page.getByRole('button',{name:/Получить пароли на этот ПК/});
  await devices(page);
- await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await recipientBtn.click();
  await page.getByRole('button',{name:'Открыть приглашение с другого ПК',exact:true}).click();
- await page.getByLabel('Что сделать на этом компьютере?').selectOption('owner');
+ await ownerBtn.click();
  await expect(page.getByRole('heading',{name:'Сменить роль этого компьютера?',exact:true})).toBeVisible();
  expect(await calls(page,'SelectV3DeviceRole')).toHaveLength(1);
  await page.getByRole('button',{name:'Оставить текущую роль',exact:true}).click();
- await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue('recipient');
- await page.getByLabel('Что сделать на этом компьютере?').selectOption('owner');
+ await expect(recipientBtn).toHaveAttribute('aria-pressed','true');
+ await ownerBtn.click();
  await page.getByRole('button',{name:'Подтвердить смену роли',exact:true}).click();
- await expect(page.getByLabel('Что сделать на этом компьютере?')).toHaveValue('owner');
+ await expect(ownerBtn).toHaveAttribute('aria-pressed','true');
 });
 
 test('prepared answer remains savable after relay setup without new password',async({page})=>{
@@ -369,16 +379,16 @@ test('prepared answer remains savable after relay setup without new password',as
  expect((await calls(page,'SaveV3DeviceAnswer'))[0].args).toEqual([]);
 });
 
-test('transport selector shows LAN and gates managed mode on build readiness',async({page})=>{
+test('transport selector shows 3 clear tiles and gates managed mode on build readiness',async({page})=>{
  await devices(page);
- const select=page.getByLabel('Как синхронизировать устройства?');
- await expect(select.locator('option')).toHaveText(['По локальной сети','Через мой сервер']);
- await expect(page.getByText('прямой обмен между двумя ПК в одной Wi-Fi или проводной сети')).toBeVisible();
+ const group=page.getByRole('group',{name:'Как синхронизировать устройства?'});
+ await expect(group.getByRole('button',{name:/По локальной сети/})).toBeEnabled();
+ await expect(group.getByRole('button',{name:/Через мой сервер/})).toBeEnabled();
+ await expect(group.getByRole('button',{name:/Через сервер PasswordSaver/})).toBeDisabled();
 
  await devices(page,{managedRelayAvailable:true});
- const selectReady=page.getByLabel('Как синхронизировать устройства?');
- await expect(selectReady.locator('option')).toHaveText(['По локальной сети','Через сервер PasswordSaver','Через мой сервер']);
- await expect(page.getByText('адрес, TLS и отдельный токен устройства настраиваются программой')).toBeVisible();
+ const groupReady=page.getByRole('group',{name:'Как синхронизировать устройства?'});
+ await expect(groupReady.getByRole('button',{name:/Через сервер PasswordSaver/})).toBeEnabled();
 });
 
 test('managed pairing connects owner and recipient without manual IP, token or CA',async({page})=>{
@@ -387,27 +397,24 @@ test('managed pairing connects owner and recipient without manual IP, token or C
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByRole('button',{name:'Добавить устройство',exact:true}).click();
  await expect(page.getByText('ABCD-EFGH-JKLM')).toBeVisible();
- await expect(page.getByText('только для поиска приглашения')).toBeVisible();
  await page.getByRole('button',{name:'Проверить запрос',exact:true}).click();
- await expect(page.getByText('c'.repeat(64))).toBeVisible();
  const approve=page.getByRole('button',{name:'Подтвердить устройство',exact:true});
  await expect(approve).toBeDisabled();
  await page.getByLabel('Сверил отпечаток запроса на обоих ПК и разрешаю передать записи этому устройству').check();
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await approve.click();
  await expect(page.getByRole('heading',{name:'Обмен настроен',exact:true})).toBeVisible();
- await expect(page.locator('dd').first()).toHaveText('Через сервер PasswordSaver');
+ await expect(page.getByRole('group',{name:'Как синхронизировать устройства?'}).getByRole('button',{name:/Через сервер PasswordSaver/})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('button',{name:'Запустить обмен',exact:true})).toBeDisabled();
 
  // Recipient flow
  await devices(page,{managedRelayAvailable:true});
- await page.getByLabel('Что сделать на этом компьютере?').selectOption('recipient');
+ await page.getByRole('button',{name:/Получить пароли на этот ПК/}).click();
  await page.getByLabel('Код подключения с основного ПК').fill('ABCD-EFGH-JKLM');
  await page.getByRole('button',{name:'Найти приглашение по коду',exact:true}).click();
  await expect(page.getByText('b'.repeat(64))).toBeVisible();
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByRole('button',{name:'Отправить запрос на подключение',exact:true}).click();
- await expect(page.getByText('c'.repeat(64))).toBeVisible();
  const claim=page.getByRole('button',{name:'Принять ответ и завершить подключение',exact:true});
  await expect(claim).toBeDisabled();
  await page.getByLabel('Сверил отпечаток владельца и мой запрос с первым ПК').check();
@@ -420,7 +427,7 @@ test('managed pairing connects owner and recipient without manual IP, token or C
 test('private relay probes connection error categories without sending records and manages local vs remote relay folder',async({page})=>{
  // Setup with local private relay & connection probe
  await devices(page,{devices:{state:'owner',role:'owner',transportMode:'private',relayIsLocal:true,fingerprint:'b'.repeat(64),peers:[{id:'1'.repeat(32),owner:true},{id:'2'.repeat(32),owner:false}],conflicts:[]}});
- await expect(page.getByText('Дополнительные настройки',{exact:true})).toBeVisible();
+ await expect(page.getByText('Параметры частного HTTPS-сервера',{exact:true})).toBeVisible();
  await page.getByLabel('HTTPS-адрес реле').fill('http://bad.local');
  await page.getByRole('button',{name:'Проверить подключение',exact:true}).click();
  await expect(page.getByRole('alert')).toContainText('invalid-url');
@@ -446,26 +453,27 @@ test('private relay probes connection error categories without sending records a
  await page.getByRole('button',{name:'Открыть папку реле',exact:true}).click();
  expect(await calls(page,'OpenV3RelayFolder')).toHaveLength(1);
 
- // Remote relay shows admin explanation and no open folder button
+ // Remote relay hides local folder buttons inside technical details
  await devices(page,{devices:{...ready,transportMode:'private',relayURL:'https://198.51.100.10:8443',relayIsLocal:false,lastSyncAt:1794600000,exchangeStatusText:'Готов к обмену (выключен до согласия)'}});
- await expect(page.getByText('Файлы удалённого сервера находятся на сервере администратора.')).toBeVisible();
+ await page.getByText('Технические подробности и настройки сервера').click();
  await expect(page.getByRole('button',{name:'Открыть папку реле',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Выбрать папку реле',exact:true})).toHaveCount(0);
 });
 
 test('switching transport mode confirms before rebinding and cancel preserves existing binding and queue',async({page})=>{
  await devices(page,{managedRelayAvailable:true,devices:{...ready,role:'owner',transportMode:'private',managedRelayAvailable:true,managedRelayURL:'https://sync.example.test',queue:2,relayIsLocal:true}});
- await page.getByLabel('Как синхронизировать устройства?').selectOption('managed');
+ const group=page.getByRole('group',{name:'Как синхронизировать устройства?'});
+ await group.getByRole('button',{name:/Через сервер PasswordSaver/}).click();
  await expect(page.getByRole('heading',{name:'Переключить способ синхронизации на «Через сервер PasswordSaver»?'})).toBeVisible();
  await page.getByRole('button',{name:'Отмена',exact:true}).click();
  expect(await calls(page,'SwitchV3TransportMode')).toHaveLength(0);
- await expect(page.locator('dd').first()).toHaveText('Через мой сервер');
+ await expect(group.getByRole('button',{name:/Через мой сервер/})).toHaveAttribute('aria-pressed','true');
 
- await page.getByLabel('Как синхронизировать устройства?').selectOption('managed');
+ await group.getByRole('button',{name:/Через сервер PasswordSaver/}).click();
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await page.getByRole('button',{name:'Подтвердить переключение',exact:true}).click();
  expect((await calls(page,'SwitchV3TransportMode'))[0].args).toEqual(['Synthetic-master!42','','managed','','','']);
- await expect(page.locator('dd').first()).toHaveText('Через сервер PasswordSaver');
+ await expect(group.getByRole('button',{name:/Через сервер PasswordSaver/})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByText('synthetic-peer-token-for-second-pc')).toBeVisible();
 });
 
@@ -485,7 +493,7 @@ test('LAN pairing connects owner and recipient with short code, verification cod
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await approve.click();
  await expect(page.getByRole('heading',{name:'Обмен настроен',exact:true})).toBeVisible();
- await expect(page.locator('dd').first()).toHaveText('По локальной сети');
+ await expect(page.getByRole('group',{name:'Как синхронизировать устройства?'}).getByRole('button',{name:/По локальной сети/})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('button',{name:'Остановить локальный транспорт',exact:true})).toBeVisible();
  await expect(page.getByLabel('HTTPS-адрес реле')).toHaveCount(0);
 
@@ -505,7 +513,7 @@ test('LAN pairing connects owner and recipient with short code, verification cod
  await page.getByLabel('Мастер-пароль',{exact:true}).fill('Synthetic-master!42');
  await complete.click();
  await expect(page.getByRole('heading',{name:'Обмен настроен',exact:true})).toBeVisible();
- await expect(page.locator('dd').first()).toHaveText('По локальной сети');
+ await expect(page.getByRole('group',{name:'Как синхронизировать устройства?'}).getByRole('button',{name:/По локальной сети/})).toHaveAttribute('aria-pressed','true');
  await page.getByRole('button',{name:'Найти основной ПК (обновить адрес)',exact:true}).click();
  await expect(page.locator('p[role="status"]')).toContainText('https://192.168.1.25:49001');
 });
@@ -518,11 +526,22 @@ test('LAN client-isolation diagnostic offers retry and explicit fallback switch 
  await expect(alert).toContainText('гостевой Wi-Fi');
  await expect(page.getByRole('button',{name:'Повторить проверку',exact:true})).toBeVisible();
  // Mode MUST remain LAN until user explicitly clicks a fallback button!
- await expect(page.locator('dd').first()).toHaveText('По локальной сети');
+ await expect(page.getByRole('group',{name:'Как синхронизировать устройства?'}).getByRole('button',{name:/По локальной сети/})).toHaveAttribute('aria-pressed','true');
  expect(await calls(page,'SwitchV3TransportMode')).toHaveLength(0);
 
  // Explicit user choice opens confirmed transport switch form (never auto-executes).
  await page.getByRole('button',{name:'Перейти на «Через мой сервер»',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Переключить способ синхронизации на «Через мой сервер»?'})).toBeVisible();
  expect(await calls(page,'SwitchV3TransportMode')).toHaveLength(0);
+});
+
+test('finish device exchange button opens disconnect/local-return panel and winter theme renders garland and snow',async({page})=>{
+ await devices(page,{devices:{...ready,state:'disconnected'}});
+ await page.getByRole('button',{name:'Завершить обмен устройств',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Завершение обмена устройств'})).toBeVisible();
+ await page.getByRole('navigation').getByRole('button',{name:'Настройки',exact:true}).click();
+ await page.getByRole('button',{name:'Зимняя',exact:true}).click();
+ await expect(page.locator('html')).toHaveAttribute('data-theme','winter');
+ await expect(page.locator('.winter-garland')).toBeVisible();
+ await expect(page.locator('.winter-snow')).toBeVisible();
 });

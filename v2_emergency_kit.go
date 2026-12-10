@@ -134,9 +134,11 @@ func (a *App) GetRecoveryReadiness() (RecoveryReadiness, error) {
 
 	authStatus := a.GetAuthRecoveryStatus()
 	readiness.AuthRecoveryAvailable = authStatus.Available && authStatus.PRFApiReady
+	readiness.AuthRecoveryConfigured = authStatus.Configured
 	if authStatus.Configured {
-		readiness.AuthRecoveryConfigured = true
 		readiness.AuthRecoveryLabel = authStatus.Label
+	} else {
+		readiness.AuthRecoveryLabel = ""
 	}
 
 	readiness.Score, readiness.Level, readiness.Recommendations = evaluateRecoveryReadiness(readiness)
@@ -151,15 +153,24 @@ func evaluateRecoveryReadiness(r RecoveryReadiness) (int, string, []string) {
 	}
 	if r.V3Blocked {
 		score := 0
-		if r.V3RecoveryConfigured {
+		switch {
+		case r.V3RecoveryConfigured && r.AuthRecoveryConfigured:
+			score += 70
+		case r.V3RecoveryConfigured:
 			score += 60
-		} else {
-			recs = append(recs, "Настройте бумажный ключ (Paper Key + QR) или три доли (2 из 3) для рабочей копии v3, чтобы не потерять доступ к синхронизированному хранилищу при утрате мастер-пароля.")
+			if r.AuthRecoveryAvailable {
+				recs = append(recs, "Подключите дополнительный аутентификатор (Windows Hello / FIDO2), чтобы иметь резервный способ входа и восстановления без ввода бумажного ключа.")
+			}
+		case r.AuthRecoveryConfigured:
+			score += 45
+			recs = append(recs, "Выпустите бумажный ключ v3 (Paper Key + QR) или три доли (2 из 3) на случай потери или переустановки этого компьютера.")
+		default:
+			recs = append(recs, "Настройте бумажный ключ v3 (Paper Key + QR), три доли (2 из 3) или аутентификатор Windows Hello / FIDO2, чтобы не потерять доступ к синхронизированному хранилищу.")
 		}
 		if r.TwoFAEnabled {
 			switch {
 			case r.TwoFABackupRemaining >= 2:
-				score += 25
+				score += 20
 			case r.TwoFABackupRemaining == 1:
 				score += 10
 				recs = append(recs, "Остался только 1 резервный код 2FA.")
@@ -174,9 +185,12 @@ func evaluateRecoveryReadiness(r RecoveryReadiness) (int, string, []string) {
 		} else {
 			recs = append(recs, "Создайте внешнюю зашифрованную резервную копию в разделе «Устройства» на случай поломки диска.")
 		}
+		if score > 100 {
+			score = 100
+		}
 		level := "low"
 		switch {
-		case !r.V3RecoveryConfigured:
+		case !r.V3RecoveryConfigured && !r.AuthRecoveryConfigured:
 			level = "low"
 		case r.TwoFAEnabled && r.TwoFABackupRemaining == 0:
 			level = "medium"

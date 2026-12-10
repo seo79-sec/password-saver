@@ -7,7 +7,9 @@ test('new installations use light while existing theme values remain compatible'
   assert.equal(normalizeTheme(null), 'light');
   assert.equal(normalizeTheme('light'), 'light');
   assert.equal(normalizeTheme('dark'), 'dark');
+  assert.equal(normalizeTheme('winter'), 'winter');
   assert.equal(normalizeTheme('unexpected'), 'light');
+  assert.equal(resolvedTheme('winter', false), 'winter');
   assert.equal(resolvedTheme('system', true), 'dark');
   assert.equal(resolvedTheme('system', false), 'light');
 });

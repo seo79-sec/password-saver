@@ -144,6 +144,24 @@ func (a *App) DisableV3Recovery(password, code string) error {
 	return err
 }
 
+func (a *App) v3ExchangeBusyLocked() bool {
+	if a.devices == nil {
+		return false
+	}
+	if a.devices.adminCancel != nil {
+		return true
+	}
+	if !a.devices.closing {
+		return false
+	}
+	if a.devices.store != nil && a.devices.config.Confirmed != nil {
+		if view, err := a.devices.store.ReadExchange(context.Background(), *a.devices.config.Confirmed); err == nil && view.State != nil && view.State.Disconnected {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) manageV3Recovery(password, code, key string, op v3RecoveryOp) (string, []string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -163,7 +181,7 @@ func (a *App) manageV3Recovery(password, code, key string, op v3RecoveryOp) (str
 	if err := a.checkTOTPAttemptsLocked(); err != nil {
 		return "", nil, err
 	}
-	if a.devices != nil && (a.devices.closing || a.devices.adminCancel != nil) {
+	if a.v3ExchangeBusyLocked() {
 		return "", nil, errV3RecoveryBusy
 	}
 

@@ -92,18 +92,16 @@ func (a *App) GetAuthRecoveryStatus() AuthRecoveryStatus {
 	if err != nil || validateVaultSelectorRecord(selector) != nil || selector.Mode != selectorActiveV2 {
 		return status
 	}
-	if primary, err := readV2File(paths.v2); err == nil {
-		if slot, slotErr := engine.InspectAuthRecoverySlot(primary); slotErr == nil {
-			status.Configured = true
-			status.Label = slot.Label
-			status.Method = slot.Method
-			status.AuthenticatorID = slot.AuthenticatorID
-		}
+	if slot, ok := inspectV3AuthRecoverySlot(location.Path, engine); ok && slot != nil {
+		status.Configured = true
+		status.Label = slot.Label
+		status.Method = slot.Method
+		status.AuthenticatorID = slot.AuthenticatorID
 	}
 	if backup, err := readV2File(paths.v2 + ".bak"); err == nil {
 		if slot, slotErr := engine.InspectAuthRecoverySlot(backup); slotErr == nil {
 			status.BackupConfigured = true
-			if !status.Configured {
+			if !status.Configured && !status.V3Blocked {
 				status.Label = slot.Label
 				status.Method = slot.Method
 				status.AuthenticatorID = slot.AuthenticatorID
@@ -121,14 +119,14 @@ func inspectActiveV2AuthRecoverySummary(directory string) (bool, string) {
 	paths := vaultPaths(directory)
 	v2VaultFileMu.Lock()
 	defer v2VaultFileMu.Unlock()
-	if primary, err := readV2File(paths.v2); err == nil {
-		if slot, slotErr := engine.InspectAuthRecoverySlot(primary); slotErr == nil {
-			return true, slot.Label
-		}
+	if slot, ok := inspectV3AuthRecoverySlot(directory, engine); ok && slot != nil {
+		return true, slot.Label
 	}
-	if backup, err := readV2File(paths.v2 + ".bak"); err == nil {
-		if slot, slotErr := engine.InspectAuthRecoverySlot(backup); slotErr == nil {
-			return true, slot.Label
+	if !deviceWorkspaceOnDisk(directory) {
+		if backup, err := readV2File(paths.v2 + ".bak"); err == nil {
+			if slot, slotErr := engine.InspectAuthRecoverySlot(backup); slotErr == nil {
+				return true, slot.Label
+			}
 		}
 	}
 	return false, ""
@@ -141,6 +139,13 @@ func (a *App) RegisterAuthRecovery(password, code, label string) (AuthRecoverySt
 	cleanLabel, err := sanitizeAuthRecoveryLabel(label)
 	if err != nil {
 		return AuthRecoveryStatus{}, err
+	}
+
+	a.mu.Lock()
+	isV3 := a.deviceWorkspaceExistsLocked()
+	a.mu.Unlock()
+	if isV3 {
+		return a.registerV3AuthRecovery(password, code, cleanLabel)
 	}
 
 	// Phase 1: authenticate unlocked session, master password, and TOTP under
@@ -402,7 +407,7 @@ func (a *App) DisableAuthRecovery(password, code string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.deviceWorkspaceExistsLocked() {
-		return errDeviceRekey
+		return a.disableV3AuthRecoveryLocked(password, code)
 	}
 	if a.v2Session == nil || a.vault == nil || a.isLockedLocked() {
 		return errAuthRecoveryLocked
@@ -497,6 +502,11 @@ func (a *App) DisableAuthRecovery(password, code string) error {
 // behind the standard single-use confirmation token. No files are written until
 // ConfirmRecoveryKeyReset / ConfirmRecoveryKeyResetWithHint is called.
 func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, fromBackup bool) (string, error) {
+	if !fromBackup {
+		if dir, err := activeVaultStorageDirectory(); err == nil && deviceWorkspaceOnDisk(dir) {
+			return a.prepareV3AuthRecoveryReset(code, password, confirmation)
+		}
+	}
 	var (
 		engine               *cryptov2.Engine
 		disk                 recoveryKeyDisk
@@ -716,6 +726,9 @@ func (a *App) PrepareAuthRecoveryReset(code, password, confirmation string, from
 // and keeps the session locked until Verify2FA succeeds — Windows Hello never
 // bypasses 2FA. Blocked when a v3 synced workspace is present on disk.
 func (a *App) LoginV2WithAuth() (bool, error) {
+	if dir, err := activeVaultStorageDirectory(); err == nil && deviceWorkspaceOnDisk(dir) {
+		return a.loginV3WithAuth(dir)
+	}
 	var (
 		engine            *cryptov2.Engine
 		directory         string

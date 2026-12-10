@@ -102,10 +102,12 @@ func TestWorkspaceGuardsBlockImportPhoneTransferAnd2FA(t *testing.T) {
 	app.idleTimeout = 0
 	deviceTestPrepare(t, app, "")
 
-	checkBlocked := func(label string) {
+	checkBlocked := func(label string, closedWorkspace bool) {
 		t.Helper()
-		if _, err := app.SelectExternalV2Import(true); !errors.Is(err, errDeviceRekey) {
-			t.Fatalf("%s: SelectExternalV2Import(true) = %v, want errDeviceRekey", label, err)
+		if closedWorkspace {
+			if _, err := app.SelectExternalV2Import(true); !errors.Is(err, errDeviceWorkspaceClosed) {
+				t.Fatalf("%s: SelectExternalV2Import(true) = %v, want errDeviceWorkspaceClosed", label, err)
+			}
 		}
 		if _, err := app.BeginPhoneTransfer("127.0.0.1"); !errors.Is(err, errDeviceRekey) {
 			t.Fatalf("%s: BeginPhoneTransfer = %v, want errDeviceRekey", label, err)
@@ -114,7 +116,7 @@ func TestWorkspaceGuardsBlockImportPhoneTransferAnd2FA(t *testing.T) {
 			t.Fatalf("%s: ConfirmAndEnable2FA = %v, want errDeviceRekey", label, err)
 		}
 	}
-	checkBlocked("open v3 workspace")
+	checkBlocked("open v3 workspace", false)
 
 	// Also blocked when v3 workspace exists on disk but is closed after re-login.
 	dir := filepath.Dir(app.v2Session.path)
@@ -122,7 +124,7 @@ func TestWorkspaceGuardsBlockImportPhoneTransferAnd2FA(t *testing.T) {
 	restore := setStorageDirectoryOverrideForTest(dir)
 	defer restore()
 	deviceCheck(t, app.unlockActiveV2ForBackend(migrationTestPassword, "", engine))
-	checkBlocked("closed v3 workspace")
+	checkBlocked("closed v3 workspace", true)
 }
 
 func TestV3ReconnectPauseAccessTLSAndPathHardening(t *testing.T) {

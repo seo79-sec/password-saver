@@ -612,18 +612,21 @@ func (a *App) openDevicesLocked(password string) error {
 		if e == nil {
 			state, _, readErr := profile.read(password)
 			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-				return readErr
-			}
-			if state.OwnerAccepted != nil {
 				if d.config.Confirmed == nil {
-					d.config.Membership = bytes.Clone(state.OwnerAccepted.Membership)
+					return readErr
 				}
-				if bytes.Equal(d.config.Membership, state.OwnerAccepted.Membership) {
-					d.answer = bytes.Clone(state.IssuedAnswer)
+			} else if readErr == nil {
+				if state.OwnerAccepted != nil {
+					if d.config.Confirmed == nil {
+						d.config.Membership = bytes.Clone(state.OwnerAccepted.Membership)
+					}
+					if bytes.Equal(d.config.Membership, state.OwnerAccepted.Membership) {
+						d.answer = bytes.Clone(state.IssuedAnswer)
+					}
 				}
+				state.wipe()
 			}
-			state.wipe()
-		} else if !errors.Is(e, os.ErrNotExist) {
+		} else if !errors.Is(e, os.ErrNotExist) && d.config.Confirmed == nil {
 			return e
 		}
 	}
