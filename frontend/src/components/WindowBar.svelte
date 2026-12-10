@@ -18,7 +18,12 @@
 
 <svelte:window on:resize={refresh}/>
 <header class="window-bar" aria-label="Управление окном">
-  <div class="caption" on:dblclick={WindowToggleMaximise}>PasswordSaver</div>
+  <div class="caption" on:dblclick={WindowToggleMaximise}>
+    <span class="caption-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M6 10h12v10H6zM12 14v3"/></svg>
+    </span>
+    <span>PasswordSaver</span>
+  </div>
   <button type="button" aria-label="Свернуть" title="Свернуть" on:click={handleMinimise}>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8.5h12"/></svg>
   </button>
@@ -35,7 +40,9 @@
 
 <style>
   .window-bar { position:sticky; top:0; z-index:210; height:var(--caption-height); display:flex; background:var(--sidebar); color:var(--text); border-bottom:1px solid var(--border); user-select:none; }
-  .caption { flex:1; display:flex; align-items:center; padding-left:16px; font-size:12px; font-weight:600; --wails-draggable:drag; }
+  .caption { flex:1; display:flex; align-items:center; gap:8px; padding-left:12px; font-size:12.5px; font-weight:600; --wails-draggable:drag; }
+  .caption-badge { display:inline-flex; align-items:center; justify-content:center; width:19px; height:19px; border-radius:5px; background:linear-gradient(135deg,#1d7ce8,#17a69c); color:#fff; flex-shrink:0; }
+  .caption-badge svg { width:12px; height:12px; stroke:#fff; stroke-width:2.1; fill:none; stroke-linecap:round; stroke-linejoin:round; }
   button { width:44px; border:0; background:transparent; display:grid; place-items:center; --wails-draggable:no-drag; }
   button:hover { background:var(--active); }
   button.close:hover { background:var(--danger-bg); color:var(--danger); }

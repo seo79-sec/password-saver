@@ -3,7 +3,7 @@
 // it reads only the nonsecret theme preference and never uses eval/inline scripts.
 export function installThemeRuntime(environment) {
   if (environment.passwordSaverTheme) return environment.passwordSaverTheme;
-  const normalizeTheme = value => ['light', 'dark', 'system'].includes(value) ? value : 'light';
+  const normalizeTheme = value => ['light', 'dark', 'winter', 'system'].includes(value) ? value : 'light';
   const resolvedTheme = (value, prefersDark) => normalizeTheme(value) === 'system'
     ? (prefersDark ? 'dark' : 'light') : normalizeTheme(value);
   function createThemeController({ storage, media, root, onDestroy = () => {} }) {

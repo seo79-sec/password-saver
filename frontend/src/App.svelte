@@ -21,6 +21,7 @@
   import MasterHintDialog from './components/MasterHintDialog.svelte';
   import ExternalBackupDialog from './components/ExternalBackupDialog.svelte';
   import CSVImportDialog from './components/CSVImportDialog.svelte';
+  import WinterDecor from './components/WinterDecor.svelte';
   import RecoveryKeyDialog from './components/RecoveryKeyDialog.svelte';
   import PhoneTransfer from './components/PhoneTransfer.svelte';
   import DevicesView from './components/DevicesView.svelte';
@@ -790,7 +791,7 @@
   }
 
   async function handleLoginWithAuth() {
-    if (authBusy || vaultStatus.state !== 'v2-active' || !vaultStatus.authRecoveryConfigured || vaultStatus.v3WorkspacePresent) return;
+    if (authBusy || vaultStatus.state !== 'v2-active' || !vaultStatus.authRecoveryConfigured) return;
     const generation = sessionGeneration.capture();
     masterPassword = '';
     authBusy = true;
@@ -1307,6 +1308,7 @@
 </script>
 
 <svelte:window on:mousemove={handleActivity} on:keydown={handleWindowKeydown} on:click={handleActivity} on:touchstart={handleActivity} on:wheel={handleActivity}/>
+{#if theme === 'winter'}<WinterDecor/>{/if}
 {#if toastMessage}<div class="toast" role="status">{toastMessage}</div>{/if}
 {#if !isLoggedIn}
   <LoginView {theme} on:change={e => setTheme(e.detail)}>
@@ -1381,7 +1383,7 @@
         <div class="input-group">
           <input type="password" bind:value={masterPassword} aria-label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="current-password" on:keydown={(e) => e.key === 'Enter' && handleLogin()}/>
           <button class="btn-primary" disabled={authBusy || vaultStatus.state === 'loading' || (vaultStatus.state === 'v2-active' && !vaultStatus.v2ContainerPresent)} on:click={handleLogin}>Разблокировать</button>
-          {#if vaultStatus.state === 'v2-active' && vaultStatus.v2ContainerPresent && vaultStatus.authRecoveryConfigured && !vaultStatus.v3WorkspacePresent}
+          {#if vaultStatus.state === 'v2-active' && vaultStatus.v2ContainerPresent && vaultStatus.authRecoveryConfigured}
             <button class="btn-secondary" type="button" disabled={authBusy || vaultStatus.state === 'loading'} on:click={handleLoginWithAuth}>
               {authBusy ? 'Подтверждение аутентификатора…' : `Войти через ${vaultStatus.authRecoveryLabel || 'Windows Hello / FIDO2'}`}
             </button>

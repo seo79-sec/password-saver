@@ -36,6 +36,13 @@
     link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
     note: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5',
     github: 'M9 19c-4 1-4-2-6-2m12 5v-4c0-1-1-2-1-2 4 0 7-2 7-6 0-2-1-3-2-4 0-1 0-2-1-3-2 0-4 2-4 2h-4s-2-2-4-2c-1 1-1 2-1 3-1 1-2 2-2 4 0 4 3 6 7 6 0 0-1 1-1 2v4',
+    wifi: 'M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01',
+    server: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01',
+    cloud: 'M17.5 19H7a5 5 0 0 1-.8-9.94A7 7 0 0 1 19.7 11a4 4 0 0 1-2.2 8z',
+    snowflake: 'M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07M10 4l2 2 2-2M10 20l2-2 2 2M4 10l2 2-2 2M20 10l-2 2 2 2',
+    upload: 'M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2',
+    download: 'M12 4v12m0 0-4-4m4 4 4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2',
+    power: 'M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0',
   };
 </script>
 <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={paths[name] || paths.lock}/></svg>

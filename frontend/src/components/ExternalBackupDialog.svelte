@@ -19,6 +19,27 @@
   let chosen = {};
   let separate = {};
   $: hasChoices = review?.records?.some(row => chosen[row.index]);
+  $: stepIndex = review ? 3 : selection ? 2 : 1;
+
+  function selectAllRecords() {
+    if (!review?.records) return;
+    const next = {};
+    for (const row of review.records) next[row.index] = true;
+    chosen = next;
+  }
+
+  function selectOnlyNewRecords() {
+    if (!review?.records) return;
+    const next = {};
+    for (const row of review.records) {
+      if (!row.conflict) next[row.index] = true;
+    }
+    chosen = next;
+  }
+
+  function clearSelectedRecords() {
+    chosen = {};
+  }
 
   function cancelToken(token) {
     if (token) CancelExternalV2Import(token).catch(() => {});
@@ -121,11 +142,23 @@
 </script>
 
 <Modal title={forImport ? 'Импорт записей из копии v2' : 'Проверка целостности копии v2'} {busy} on:close>
+  {#if forImport}
+    <ol class="import-stepper" aria-label="Шаги импорта">
+      <li class:active={stepIndex === 1} class:done={stepIndex > 1}>1. Выбор файла</li>
+      <li class:active={stepIndex === 2} class:done={stepIndex > 2}>2. Пароль копии</li>
+      <li class:active={stepIndex === 3}>3. Выбор записей</li>
+    </ol>
+  {/if}
   {#if review}
     <p class="dialog-message">Проверенная копия <strong>{review.fileName}</strong>. Записей: {review.accountCount}. TOTP: {review.totpEnabled ? 'включён' : 'выключен'}.</p>
     {#if forImport}
       {#if review.accountCount > 0}
         <p class="dialog-message">Выберите записи. Совпадения ищутся по названию и логину. Существующие записи и настройки хранилища сохраняются.</p>
+        <div class="button-row import-quick-actions">
+          <button type="button" class="secondary-button mini-btn" disabled={busy} on:click={selectOnlyNewRecords}>Только новые</button>
+          <button type="button" class="secondary-button mini-btn" disabled={busy} on:click={selectAllRecords}>Выбрать все</button>
+          <button type="button" class="secondary-button mini-btn" disabled={busy} on:click={clearSelectedRecords}>Снять выбор</button>
+        </div>
         <ul class="import-records">
           {#each review.records as row (row.index)}
             {@const label = accountLabel(row)}
@@ -177,6 +210,12 @@
 </Modal>
 
 <style>
+  .import-stepper { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 16px; flex-wrap: wrap; }
+  .import-stepper li { font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--border); color: var(--muted); }
+  .import-stepper li.active { background: var(--active); border-color: var(--blue); color: var(--blue); }
+  .import-stepper li.done { color: var(--success); border-color: var(--success); }
+  .import-quick-actions { margin-bottom: 12px; }
+  .mini-btn { min-height: 32px; padding: 6px 11px; font-size: 12px; }
   .import-records { list-style: none; padding: 0; margin: 0; }
   .import-records li { border-top: 1px solid var(--border); padding: 12px 0; overflow-wrap: anywhere; }
   .choice { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; margin: 0; }
