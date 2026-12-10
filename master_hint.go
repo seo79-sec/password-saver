@@ -34,7 +34,8 @@ var (
 	errMasterHintRevealsPassword = errors.New("Подсказка для экрана входа не должна содержать слова, начало, окончание, последовательности цифр или фрагменты мастер-пароля")
 	errMasterHintUnknownTheme    = errors.New("Неизвестная тема подсказки")
 	errMasterHintInvalidAction   = errors.New("Неизвестное действие для подсказки")
-	errMasterHintLocked          = errors.New("Разблокируйте хранилище для управления подсказкой к мастер-паролю")
+	errMasterHintLocked            = errors.New("Разблокируйте хранилище для управления подсказкой к мастер-паролю")
+	errMasterHintSetDuringRecovery = errors.New("Добавление подсказки в мастере восстановления запрещено; настройте её после повторного входа с новым мастер-паролем")
 )
 
 type MasterPasswordHintTheme struct {
@@ -520,14 +521,34 @@ func validateHintActionAndText(hintAction, hintText string, passwordsToGuard ...
 		if err != nil {
 			return "", "", err
 		}
+		hasGuard := false
 		for _, pw := range passwordsToGuard {
-			if pw != "" && hintRevealsPassword(cleaned, pw) {
+			if pw == "" {
+				continue
+			}
+			hasGuard = true
+			if hintRevealsPassword(cleaned, pw) {
 				return "", "", errMasterHintRevealsPassword
 			}
+		}
+		if !hasGuard {
+			return "", "", errMasterHintSetDuringRecovery
 		}
 		return "set", cleaned, nil
 	default:
 		return "", "", errMasterHintInvalidAction
+	}
+}
+
+func validateRecoveryHintAction(hintAction string) (string, error) {
+	action := strings.ToLower(strings.TrimSpace(hintAction))
+	switch action {
+	case "", "none", "delete", "separate":
+		return action, nil
+	case "set":
+		return "", errMasterHintSetDuringRecovery
+	default:
+		return "", errMasterHintInvalidAction
 	}
 }
 
@@ -589,10 +610,12 @@ func (a *App) ChangeMasterPasswordWithHint(currentPassword, newPassword, confirm
 }
 
 // ConfirmRecoveryKeyResetWithHint completes a confirmed recovery-key password reset
-// and, only after the new container is committed to disk, updates or deletes the
-// profile's login-screen hint as chosen by the user.
-func (a *App) ConfirmRecoveryKeyResetWithHint(token, hintAction, hintText string) error {
-	action, cleaned, err := validateHintActionAndText(hintAction, hintText)
+// and, only after the new container is committed to disk, removes the stale
+// login-screen hint when requested ("delete" or "separate"). Setting a new hint
+// during recovery is disallowed so a reset password can never bypass plaintext
+// hint checks; users may add a new hint after signing in with the new password.
+func (a *App) ConfirmRecoveryKeyResetWithHint(token, hintAction, _ string) error {
+	action, err := validateRecoveryHintAction(hintAction)
 	if err != nil {
 		return err
 	}
@@ -606,7 +629,7 @@ func (a *App) ConfirmRecoveryKeyResetWithHint(token, hintAction, hintText string
 		dir, _ = activeVaultStorageDirectory()
 	}
 	if dir != "" && action != "" && action != "none" {
-		_ = applyMasterHintAction(dir, action, cleaned)
+		_ = applyMasterHintAction(dir, action, "")
 	}
 	return nil
 }

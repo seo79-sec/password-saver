@@ -7,14 +7,16 @@
 
   export let account;
   export let visible = false;
+  export let revealedPassword = '';
   export let selected = false;
   export let health = null;
   const dispatch = createEventDispatcher();
   $: label = accountLabel(account);
   $: domain = displayDomain(account.url);
-  $: strength = health?.strength || estimatePasswordStrength(account.password);
+  $: hasTOTP = Boolean(account?.hasTOTP || account?.totpSecret);
+  $: strength = health?.strength || account?.strength || estimatePasswordStrength(account?.password || '');
   $: strengthHint = [
-    `Стойкость: ${strength.label} (~${strength.bits} бит)`,
+    `Стойкость: ${strength.label}`,
     health?.reused ? `повторяется (${health.reusedCount})` : '',
     health?.old ? 'старше 180 дней' : '',
   ].filter(Boolean).join(' · ');
@@ -41,7 +43,7 @@
   }
 
   async function fetchTOTP() {
-    if (!alive || !account?.totpSecret) return;
+    if (!alive || !hasTOTP) return;
     try {
       const res = await GetAccountTOTPCode(account.id);
       if (!alive || !totpOpen) return;
@@ -70,7 +72,7 @@
     }, 1000);
   }
 
-  $: if (!account?.totpSecret && totpOpen) stopTOTP();
+  $: if (!hasTOTP && totpOpen) stopTOTP();
 
   onDestroy(() => {
     alive = false;
@@ -109,12 +111,12 @@
   <td>
     <div class="password-cell">
       <span class="strength-dot tone-{strength.tone}" class:flagged={health?.reused || health?.old} title={strengthHint} aria-hidden="true"></span>
-      <span class:exposed={visible} class="password-value">{visible ? account.password : '•••••••••••'}</span>
+      <span class:exposed={visible} class="password-value">{visible ? (revealedPassword || '•••••••••••') : '•••••••••••'}</span>
       <button class="icon-button" aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'} aria-pressed={visible} on:click={() => dispatch('toggle', account.id)}><Icon name={visible ? 'eyeOff' : 'eye'} size={19}/></button>
-      <button class="icon-button" aria-label="Скопировать пароль" on:click={() => dispatch('copy', account.password)}><Icon name="copy" size={19}/></button>
-      {#if account.totpSecret}
+      <button class="icon-button" aria-label="Скопировать пароль" on:click={() => dispatch('copyPassword', account.id)}><Icon name="copy" size={19}/></button>
+      {#if hasTOTP}
         {#if totpOpen && totpCode}
-          <button type="button" class="totp-pill" title="Нажмите, чтобы скопировать 2FA-код" on:click={() => dispatch('copy', totpCode)}>
+          <button type="button" class="totp-pill" title="Нажмите, чтобы скопировать 2FA-код" on:click={() => dispatch('copyTOTP', { id: account.id, code: totpCode })}>
             <code>{totpCode.slice(0, 3)} {totpCode.slice(3)}</code>
             <span>{totpRemaining}с</span>
           </button>

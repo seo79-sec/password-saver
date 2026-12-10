@@ -232,6 +232,7 @@
 </section>
 <section class="panel security-section">
   <div class="section-heading"><span class="item-icon"><Icon name="qr"/></span><div><h2>Двухфакторная аутентификация</h2><p class="muted">{totpEnabled ? 'TOTP включён для открытого хранилища.' : 'TOTP пока не включён.'}</p></div><span class="state-chip" class:positive={totpEnabled}>{totpEnabled ? 'Включена' : 'Не включена'}</span></div>
+  <p class="muted">TOTP защищает вход в приложение на этом устройстве, но не является отдельным фактором шифрования украденного файла хранилища.</p>
   {#if !totpEnabled && !workspaceActive}
     <button class="secondary-button" on:click={() => dispatch('totp')}>Настроить TOTP</button>
   {:else if !totpEnabled && workspaceActive}

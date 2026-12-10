@@ -175,6 +175,234 @@ func TestLoginV2WithAuthRejectsWrongPRFAndCancelledAndV3(t *testing.T) {
 	}
 }
 
+func TestRegisterAuthRecoveryDoesNotDeadlockOnStaleOrClosedSession(t *testing.T) {
+	app, _, _ := passwordChangeFixture(t, false)
+	app.idleTimeout = 0
+
+	// Corrupt the in-memory session digest to trigger the Phase 1 mismatch branch
+	// that previously called a.logoutLocked() while holding session.mu.Lock().
+	app.mu.Lock()
+	app.v2Session.digest[0] ^= 0xff
+	app.mu.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := app.RegisterAuthRecovery(migrationTestPassword, "", "Windows Hello")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrVaultSessionChanged) {
+			t.Fatalf("expected ErrVaultSessionChanged, got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("RegisterAuthRecovery deadlocked on stale session digest")
+	}
+	if !app.IsLocked() {
+		t.Fatal("vault must be locked after stale session logout")
+	}
+}
+
+func TestLoginV2WithAuthCancelledByLockDuringInteractivePrompt(t *testing.T) {
+	app, _, _ := passwordChangeFixture(t, false)
+	app.idleTimeout = 0
+	ownerAuth := newFakeWebAuthnAuthenticator("owner-hello", 0x55)
+	active := ownerAuth
+	installFakeWebAuthn(t, &active)
+
+	if _, err := app.RegisterAuthRecovery(migrationTestPassword, "", "Windows Hello"); err != nil {
+		t.Fatalf("RegisterAuthRecovery: %v", err)
+	}
+	app.Logout()
+
+	enteredPrompt := make(chan struct{})
+	releasePrompt := make(chan struct{})
+	origAssert := authRecoveryAssert
+	authRecoveryAssert = func(hwnd uintptr, rpID string, credID, prfSalt []byte) ([]byte, error) {
+		close(enteredPrompt)
+		<-releasePrompt
+		return origAssert(hwnd, rpID, credID, prfSalt)
+	}
+
+	type loginResult struct {
+		needs bool
+		err   error
+	}
+	resCh := make(chan loginResult, 1)
+	go func() {
+		needs, err := app.LoginV2WithAuth()
+		resCh <- loginResult{needs: needs, err: err}
+	}()
+
+	<-enteredPrompt
+	// User or OS issues a Lock/Logout command while Windows Hello prompt is still open.
+	app.Logout()
+	close(releasePrompt)
+
+	res := <-resCh
+	if !errors.Is(res.err, errAuthRecoveryCancelled) {
+		t.Fatalf("expected errAuthRecoveryCancelled when locked during Hello prompt, got needs=%v err=%v", res.needs, res.err)
+	}
+	if !app.IsLocked() {
+		t.Fatal("stale in-flight LoginV2WithAuth must NOT unlock vault after Lock/Logout")
+	}
+}
+
+func TestCopyAccountPasswordCancelledAndClearedOnConcurrentLogout(t *testing.T) {
+	origCopy := osSecCopySecretToClipboard
+	origClear := osSecClearClipboardIfMatch
+	t.Cleanup(func() {
+		osSecCopySecretToClipboard = origCopy
+		osSecClearClipboardIfMatch = origClear
+	})
+
+	app, _, _ := passwordChangeFixture(t, false)
+	app.idleTimeout = 0
+	if err := app.AddAccount("RaceEntry|||Работа", "u@example.test", "Must-Never-Survive-Lock!99"); err != nil {
+		t.Fatalf("AddAccount: %v", err)
+	}
+	accs, err := app.GetAccounts()
+	if err != nil {
+		t.Fatalf("GetAccounts: %v", err)
+	}
+	var targetID string
+	for _, a := range accs {
+		if a.Title == "RaceEntry|||Работа" {
+			targetID = a.ID
+		}
+	}
+	if targetID == "" {
+		t.Fatal("target account not found")
+	}
+
+	var (
+		clipMu        sync.Mutex
+		clipboardText string
+	)
+	enteredCopy := make(chan struct{})
+	releaseCopy := make(chan struct{})
+	osSecCopySecretToClipboard = func(text string) error {
+		close(enteredCopy)
+		<-releaseCopy
+		clipMu.Lock()
+		clipboardText = text
+		clipMu.Unlock()
+		return nil
+	}
+	osSecClearClipboardIfMatch = func(expected string) (bool, error) {
+		clipMu.Lock()
+		defer clipMu.Unlock()
+		if clipboardText == expected {
+			clipboardText = ""
+			return true, nil
+		}
+		return false, nil
+	}
+
+	copyDone := make(chan error, 1)
+	go func() {
+		copyDone <- app.CopyAccountPassword(targetID, 30)
+	}()
+
+	<-enteredCopy
+	logoutDone := make(chan struct{})
+	go func() {
+		app.Logout()
+		close(logoutDone)
+	}()
+
+	// Wait briefly so logoutLocked has incremented sessionLockSeq and is waiting on clipboardMu.
+	time.Sleep(30 * time.Millisecond)
+	close(releaseCopy)
+
+	copyErr := <-copyDone
+	<-logoutDone
+	if copyErr == nil {
+		t.Fatal("expected CopyAccountPassword to fail when vault locks during copy")
+	}
+	clipMu.Lock()
+	leaked := clipboardText
+	clipMu.Unlock()
+	if leaked != "" {
+		t.Fatalf("password remained in clipboard after concurrent Logout: %q", leaked)
+	}
+}
+
+func TestLogoutClearsUnchangedCopiedSecretButPreservesNewerUserClipboard(t *testing.T) {
+	origCopy := osSecCopySecretToClipboard
+	origClear := osSecClearClipboardIfMatch
+	t.Cleanup(func() {
+		osSecCopySecretToClipboard = origCopy
+		osSecClearClipboardIfMatch = origClear
+	})
+
+	app, _, _ := passwordChangeFixture(t, false)
+	app.idleTimeout = 0
+	if err := app.AddAccount("ClipEntry|||Общие", "u@example.test", "Secret-For-Clip!99"); err != nil {
+		t.Fatalf("AddAccount: %v", err)
+	}
+	accs, err := app.GetAccounts()
+	if err != nil {
+		t.Fatalf("GetAccounts: %v", err)
+	}
+	var targetID string
+	for _, a := range accs {
+		if a.Title == "ClipEntry|||Общие" {
+			targetID = a.ID
+		}
+	}
+
+	var (
+		clipMu        sync.Mutex
+		clipboardText string
+	)
+	osSecCopySecretToClipboard = func(text string) error {
+		clipMu.Lock()
+		clipboardText = text
+		clipMu.Unlock()
+		return nil
+	}
+	osSecClearClipboardIfMatch = func(expected string) (bool, error) {
+		clipMu.Lock()
+		defer clipMu.Unlock()
+		if clipboardText == expected {
+			clipboardText = ""
+			return true, nil
+		}
+		return false, nil
+	}
+
+	// 1. Copy password, then Logout while clipboard still holds the password -> cleared.
+	if err := app.CopyAccountPassword(targetID, 30); err != nil {
+		t.Fatalf("CopyAccountPassword 1: %v", err)
+	}
+	app.Logout()
+	clipMu.Lock()
+	afterUnchangedLogout := clipboardText
+	clipMu.Unlock()
+	if afterUnchangedLogout != "" {
+		t.Fatalf("expected clipboard cleared on Logout, got %q", afterUnchangedLogout)
+	}
+
+	// 2. Re-login, copy password, user overwrites clipboard with newer text, then Logout -> newer text preserved!
+	if _, err := app.LoginV2(migrationTestPassword); err != nil {
+		t.Fatalf("LoginV2: %v", err)
+	}
+	if err := app.CopyAccountPassword(targetID, 30); err != nil {
+		t.Fatalf("CopyAccountPassword 2: %v", err)
+	}
+	clipMu.Lock()
+	clipboardText = "user-copied-newer-text"
+	clipMu.Unlock()
+	app.Logout()
+	clipMu.Lock()
+	afterOverwrittenLogout := clipboardText
+	clipMu.Unlock()
+	if afterOverwrittenLogout != "user-copied-newer-text" {
+		t.Fatalf("Logout erased newer user clipboard value: got %q", afterOverwrittenLogout)
+	}
+}
+
 func TestOSSecurityControlsClipboardAndSessionLock(t *testing.T) {
 	origSupported := osSecSupported
 	origSetScreen := osSecSetScreenCapture

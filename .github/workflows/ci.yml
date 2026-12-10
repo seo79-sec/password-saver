@@ -7,25 +7,46 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   go-quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Check repository for tracked vault files or private keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          forbidden=$(git ls-files | grep -vE '^(crypto/v2/testdata/v2-original\.enc|testdata/vault_data_v1_legacy\.enc)$' | grep -E '(^|/)(vault_data\.enc|vault\.v2\.enc|vault\.selector\.json|vault\.hint\.json|v3-workspace/|.*\.(enc|bak|sqlite|sqlite-wal|sqlite-shm|key|pem))$' || true)
+          if [ -n "$forbidden" ]; then
+            echo "::error title=Tracked sensitive/vault artifact::$forbidden"
+            exit 1
+          fi
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY' -- ':!*_test.go' ':!docs/' ':!frontend/e2e/' ':!.github/workflows/ci.yml'; then
+            echo "::error title=Potential private key committed::Remove private key material from repository"
+            exit 1
+          fi
+
       - name: Install frontend dependencies for embedded assets
         working-directory: frontend
         run: npm ci
+
+      - name: Audit frontend dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=high
 
       - name: Build frontend assets before Go checks
         working-directory: frontend
@@ -52,11 +73,20 @@ jobs:
       - name: Vet Go packages
         run: go vet ./...
 
+      - name: Check Go vulnerabilities on Linux relay and core packages (govulncheck)
+        run: |
+          node .github/scripts/check_govulncheck.mjs ./cmd/managed-relay ./cmd/private-relay
+          node .github/scripts/check_govulncheck.mjs ./...
+
       - name: Build Go packages
         run: go build ./...
 
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       artifact-name: ${{ steps.package-candidate.outputs.artifact-name }}
       product-version: ${{ steps.package-candidate.outputs.product-version }}
@@ -64,14 +94,14 @@ jobs:
       exe-sha256: ${{ steps.package-candidate.outputs.exe-sha256 }}
       installer-sha256: ${{ steps.package-candidate.outputs.installer-sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -103,8 +133,11 @@ jobs:
           }
           exit $testExit
 
+      - name: Check Go vulnerabilities on Windows build target (govulncheck)
+        run: node .github/scripts/check_govulncheck.mjs ./...
+
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
 
       - name: Install pinned NSIS
         run: choco install nsis --version=3.11 --yes --no-progress --allow-downgrade
@@ -269,8 +302,16 @@ jobs:
           Commit: $env:GITHUB_SHA · Source: $env:GITHUB_REF · Attempt: $env:GITHUB_RUN_ATTEMPT
           "@ >> $env:GITHUB_STEP_SUMMARY
 
+      - name: Attest Windows release candidate provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.package-candidate.outputs.zip-path }}
+            ${{ steps.package-candidate.outputs.installer-path }}
+
       - name: Upload Windows candidate artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package-candidate.outputs.artifact-name }}
           path: |
@@ -281,7 +322,7 @@ jobs:
           compression-level: 0
 
       - name: Upload Windows installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package-candidate.outputs.artifact-name }}-Setup
           path: |
@@ -295,10 +336,10 @@ jobs:
     needs: windows
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download the uploaded Windows candidate
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.windows.outputs.artifact-name }}
           path: downloaded-candidate
@@ -313,7 +354,7 @@ jobs:
         run: python3 .github/scripts/verify_windows_candidate.py
 
       - name: Download the uploaded installer
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.windows.outputs.artifact-name }}-Setup
           path: downloaded-setup

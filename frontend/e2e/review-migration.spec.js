@@ -80,7 +80,7 @@ test('old status snapshot cannot overwrite reconciliation after logout and a new
 
 test('unmounted App cannot commit or request metadata from a completed preparation',async({page})=>{
   await startPreparation(page);
-  await page.evaluate(async()=>{const {default:app}=await import('/src/main.js');app.$destroy();});
+  await page.evaluate(async()=>{const {unmountApp}=await import('/src/main.js');unmountApp();});
   const reads=await page.evaluate(()=>window.mock.calls.filter(c=>c.name==='GetVaultStatus').length);
   await page.evaluate(()=>window.mock.resolveMigration('unmounted-token'));
   await expect.poll(()=>page.evaluate(()=>window.mock.vault.state)).toBe('v1-prepared');
@@ -88,8 +88,8 @@ test('unmounted App cannot commit or request metadata from a completed preparati
   await expect(page.locator('#app')).toBeEmpty();
   await page.evaluate(async()=>{
     window.mock.locked=true;
-    const {default:App}=await import('/src/App.svelte');
-    new App({target:document.getElementById('app')});
+    const {mountApp}=await import('/src/main.js');
+    mountApp();
   });
   await expect(page.getByText('Активное хранилище: v1 (v2 подготовлен)',{exact:true})).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);

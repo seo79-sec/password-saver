@@ -1,7 +1,12 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +70,12 @@ func TestV3RecoveryPaperKeyFullLifecycleAndSQLiteSurvival(t *testing.T) {
 		t.Fatalf("GetAccounts after v3 recovery enroll: count=%d err=%v", len(liveAccs), err)
 	}
 
+	// Set a hint before logout so we can verify recovery removes stale hints
+	// and refuses setting a new hint during the recovery wizard.
+	if _, err := owner.SetMasterPasswordHint(migrationTestPassword, totpCode(), "Старая подсказка", true); err != nil {
+		t.Fatalf("SetMasterPasswordHint before v3 reset: %v", err)
+	}
+
 	// Log out and confirm VaultPublicStatus reports V3WorkspacePresent=true.
 	owner.Logout()
 	pub := owner.GetVaultStatus()
@@ -94,21 +105,27 @@ func TestV3RecoveryPaperKeyFullLifecycleAndSQLiteSurvival(t *testing.T) {
 		t.Fatalf("expected errV3RecoveryExpired, got %v", err)
 	}
 
-	// Real locked v3 password reset using Paper Key + 2FA backup code + new hint!
+	// Real locked v3 password reset using Paper Key + 2FA backup code.
 	token, err := owner.PrepareV3RecoveryKeyReset(kit.Key, backupCodes[0], rotatedTestPassword, rotatedTestPassword)
 	if err != nil || token == "" {
 		t.Fatalf("PrepareV3RecoveryKeyReset with backup code: %v", err)
 	}
-	if err := owner.ConfirmV3RecoveryResetWithHint(token, "set", "Тихий осенний причал"); err != nil {
-		t.Fatalf("ConfirmV3RecoveryResetWithHint: %v", err)
+	if err := owner.ConfirmV3RecoveryResetWithHint(token, "set", rotatedTestPassword); !errors.Is(err, errMasterHintSetDuringRecovery) {
+		t.Fatalf("expected errMasterHintSetDuringRecovery for plaintext password hint in v3 reset, got %v", err)
+	}
+	if err := owner.ConfirmV3RecoveryResetWithHint(token, "set", "Тихий осенний причал"); !errors.Is(err, errMasterHintSetDuringRecovery) {
+		t.Fatalf("expected errMasterHintSetDuringRecovery for neutral hint in v3 reset, got %v", err)
+	}
+	if err := owner.ConfirmV3RecoveryResetWithHint(token, "delete", ""); err != nil {
+		t.Fatalf("ConfirmV3RecoveryResetWithHint delete: %v", err)
 	}
 
 	// Open a brand new App instance, log in with NEW password, confirm backupCodes[0] was burned,
 	// open v3 SQLite workspace with NEW password, and verify ALL v3 records survived!
 	reopened := passwordChangeApp(t, engine)
 	reopened.idleTimeout = 0
-	if reopened.GetVaultStatus().MasterPasswordHint != "Тихий осенний причал" {
-		t.Fatalf("expected updated hint after v3 reset, got %q", reopened.GetVaultStatus().MasterPasswordHint)
+	if reopened.GetVaultStatus().MasterPasswordHint != "" {
+		t.Fatalf("expected stale hint removed after v3 reset, got %q", reopened.GetVaultStatus().MasterPasswordHint)
 	}
 	if _, err := reopened.LoginV2(migrationTestPassword); !errors.Is(err, ErrVaultV2Authentication) {
 		t.Fatalf("old password still accepted after v3 reset: %v", err)
@@ -197,5 +214,303 @@ func TestV3RecoveryRejectsPlainV2Vault(t *testing.T) {
 	app.Logout()
 	if _, err := app.PrepareV3RecoveryKeyReset("PSRK1-synthetic", "", rotatedTestPassword, rotatedTestPassword); !errors.Is(err, errV3RecoveryNotActive) {
 		t.Fatalf("expected errV3RecoveryNotActive on locked plain v2 vault, got %v", err)
+	}
+}
+
+func TestV3RecoveryJournalReconcilesInterruptedCommitAndSurfacesRollbackError(t *testing.T) {
+	owner, engine, original := passwordChangeFixture(t, true)
+	owner.idleTimeout = 0
+	totpCode := func() string { return currentCode(t, original.TwoFASecret) }
+	if err := owner.AddAccount("v3-journal-sentinel|||Work", "bob@example.test", "SynthPass!2"); err != nil {
+		t.Fatalf("AddAccount: %v", err)
+	}
+	deviceTestPrepare(t, owner, totpCode())
+
+	kit, err := owner.CreateV3RecoveryPaperKeyKit(migrationTestPassword, totpCode())
+	if err != nil {
+		t.Fatalf("CreateV3RecoveryPaperKeyKit: %v", err)
+	}
+	dir, err := activeVaultStorageDirectory()
+	if err != nil {
+		t.Fatalf("activeVaultStorageDirectory: %v", err)
+	}
+	owner.Logout()
+
+	// Stage a real v3 reset so we have valid replacement vault + workspace bytes.
+	token, err := owner.PrepareV3RecoveryKeyReset(kit.Key, totpCode(), rotatedTestPassword, rotatedTestPassword)
+	if err != nil {
+		t.Fatalf("PrepareV3RecoveryKeyReset: %v", err)
+	}
+	owner.mu.Lock()
+	pending := owner.pendingV3Recovery
+	owner.mu.Unlock()
+
+	wsDir := pending.wsDir
+	wsPath := filepath.Join(wsDir, "workspace.v2.enc")
+	vaultPath := filepath.Join(dir, dataFileV2)
+
+	// Case 1: vault commit fails AND rollback fails -> rollback error MUST be surfaced
+	// AND durable committed journal MUST remain on disk so next login converges cleanly.
+	origWrite := v3WorkspaceWriteFile
+	t.Cleanup(func() { v3WorkspaceWriteFile = origWrite })
+	wsWrites := 0
+	injectedVaultErr := errors.New("injected vault commit failure")
+	injectedRollbackErr := errors.New("injected workspace rollback failure")
+	v3WorkspaceWriteFile = func(path string, data []byte, beforeReplace func() error) error {
+		if path == wsPath {
+			wsWrites++
+			if wsWrites == 2 {
+				return injectedRollbackErr
+			}
+		}
+		return origWrite(path, data, beforeReplace)
+	}
+
+	err = commitV3WorkspaceFiles(
+		vaultPath, pending.disk.primary.hash.digest, pending.replacementVault, pending.disk.backup,
+		wsPath, pending.wsOrig, pending.wsDigest, pending.replacementWS,
+		pending.hasLocal, filepath.Join(wsDir, "local.v2.enc"), pending.localOrig, pending.localDigest, pending.replacementLocal,
+		func() error { return injectedVaultErr },
+	)
+	v3WorkspaceWriteFile = origWrite
+	if !errors.Is(err, injectedVaultErr) || !errors.Is(err, injectedRollbackErr) {
+		t.Fatalf("expected both vault commit and rollback errors surfaced, got: %v", err)
+	}
+	owner.CancelV3RecoveryReset(token)
+
+	// Right now workspace.v2.enc has the NEW password while vault.v2.enc still has the OLD password,
+	// simulating an interrupted commit / power loss mid-switch. The committed journal must be on disk.
+	jBytes, err := os.ReadFile(filepath.Join(wsDir, v3RecoveryJournalFile))
+	if err != nil {
+		t.Fatalf("expected committed recovery journal on disk, got: %v", err)
+	}
+	var j v3RecoveryJournal
+	if err := json.Unmarshal(jBytes, &j); err != nil || j.Phase != "committed" {
+		t.Fatalf("unexpected journal content: %+v err=%v", j, err)
+	}
+	curVault, _ := os.ReadFile(vaultPath)
+	curWS, _ := os.ReadFile(wsPath)
+	if hex.EncodeToString(sha256.New().Sum(nil)) == "" && len(curVault) == 0 {
+		t.Fatal("unreachable")
+	}
+	if sha256.Sum256(curVault) != pending.disk.primary.hash.digest {
+		t.Fatal("expected vault.v2.enc to still hold old bytes before reconciliation")
+	}
+	if sha256.Sum256(curWS) != sha256.Sum256(pending.replacementWS) {
+		t.Fatal("expected workspace.v2.enc to hold new bytes before reconciliation")
+	}
+
+	// Next LoginV2 with the NEW password must automatically reconcile the journal,
+	// roll vault.v2.enc forward, remove journal/stage files, and open both vault and v3 workspace!
+	reopened := passwordChangeApp(t, engine)
+	reopened.idleTimeout = 0
+	needs2FA, err := reopened.LoginV2(rotatedTestPassword)
+	if err != nil || !needs2FA {
+		t.Fatalf("LoginV2 after interrupted commit failed: needs=%v err=%v", needs2FA, err)
+	}
+	if err := reopened.Verify2FA(totpCode()); err != nil {
+		t.Fatalf("Verify2FA after journal reconciliation: %v", err)
+	}
+	if err := reopened.OpenV3Devices(rotatedTestPassword, totpCode()); err != nil {
+		t.Fatalf("OpenV3Devices after journal reconciliation: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(wsDir, v3RecoveryJournalFile)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected recovery journal cleaned up after reconciliation, statErr=%v", statErr)
+	}
+	accounts, err := reopened.GetAccounts()
+	if err != nil || len(accounts) == 0 {
+		t.Fatalf("GetAccounts after journal reconciliation: count=%d err=%v", len(accounts), err)
+	}
+	found := false
+	for _, acc := range accounts {
+		if acc.Title == "v3-journal-sentinel|||Work" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("v3 sentinel record missing after journal reconciliation")
+	}
+}
+
+func TestV3RecoveryBackupWrittenBeforePrimaryFailureRollsBackBackupOrKeepsJournal(t *testing.T) {
+	owner, engine, original := passwordChangeFixture(t, true)
+	owner.idleTimeout = 0
+	totpCode := func() string { return currentCode(t, original.TwoFASecret) }
+	deviceTestPrepare(t, owner, totpCode())
+
+	kit, err := owner.CreateV3RecoveryPaperKeyKit(migrationTestPassword, totpCode())
+	if err != nil {
+		t.Fatalf("CreateV3RecoveryPaperKeyKit: %v", err)
+	}
+	dir, err := activeVaultStorageDirectory()
+	if err != nil {
+		t.Fatalf("activeVaultStorageDirectory: %v", err)
+	}
+	owner.Logout()
+
+	token, err := owner.PrepareV3RecoveryKeyReset(kit.Key, totpCode(), rotatedTestPassword, rotatedTestPassword)
+	if err != nil {
+		t.Fatalf("PrepareV3RecoveryKeyReset: %v", err)
+	}
+	owner.mu.Lock()
+	pending := owner.pendingV3Recovery
+	owner.mu.Unlock()
+	wsDir := pending.wsDir
+	wsPath := filepath.Join(wsDir, "workspace.v2.enc")
+	vaultPath := filepath.Join(dir, dataFileV2)
+	backupPath := vaultPath + ".bak"
+	origBackupBytes, err := os.ReadFile(backupPath)
+	if err != nil {
+		t.Fatalf("read initial backup: %v", err)
+	}
+	origBackupDigest := sha256.Sum256(origBackupBytes)
+
+	// Subcase 1: backup (.bak) is overwritten with NEW vault bytes, then primary vault write fails.
+	// Rollback MUST restore vault.v2.enc.bak back to OLD bytes too (no mixed backup!).
+	injectedPrimaryErr := errors.New("injected primary write failure after backup replaced")
+	err = commitV3WorkspaceFiles(
+		vaultPath, pending.disk.primary.hash.digest, pending.replacementVault, pending.disk.backup,
+		wsPath, pending.wsOrig, pending.wsDigest, pending.replacementWS,
+		false, "", nil, [32]byte{}, nil,
+		func() error {
+			if wErr := writeFileAtomicChecked(backupPath, pending.replacementVault, func() error { return nil }); wErr != nil {
+				return wErr
+			}
+			return injectedPrimaryErr
+		},
+	)
+	if !errors.Is(err, injectedPrimaryErr) {
+		t.Fatalf("expected injected primary error, got %v", err)
+	}
+	gotBackup, _ := os.ReadFile(backupPath)
+	gotVault, _ := os.ReadFile(vaultPath)
+	gotWS, _ := os.ReadFile(wsPath)
+	if sha256.Sum256(gotBackup) != origBackupDigest {
+		t.Fatal("vault.v2.enc.bak was left with NEW password after primary write failed and workspace rolled back")
+	}
+	if sha256.Sum256(gotVault) != pending.disk.primary.hash.digest {
+		t.Fatal("vault.v2.enc changed unexpectedly")
+	}
+	if sha256.Sum256(gotWS) != pending.wsDigest {
+		t.Fatal("workspace.v2.enc was not rolled back")
+	}
+	if _, statErr := os.Stat(filepath.Join(wsDir, v3RecoveryJournalFile)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("journal should be removed only after ALL files verified back at OLD, statErr=%v", statErr)
+	}
+
+	// Subcase 2: backup (.bak) was replaced with NEW, primary fails, AND rolling back .bak fails ->
+	// journal MUST remain on disk so next LoginV2(NEW) reconciles ALL files (vault, backup, workspace) to NEW!
+	origWrite := v3WorkspaceWriteFile
+	t.Cleanup(func() { v3WorkspaceWriteFile = origWrite })
+	injectedBackupRollbackErr := errors.New("injected backup rollback failure")
+	v3WorkspaceWriteFile = func(path string, data []byte, beforeReplace func() error) error {
+		if path == backupPath {
+			return injectedBackupRollbackErr
+		}
+		return origWrite(path, data, beforeReplace)
+	}
+	err = commitV3WorkspaceFiles(
+		vaultPath, pending.disk.primary.hash.digest, pending.replacementVault, pending.disk.backup,
+		wsPath, pending.wsOrig, pending.wsDigest, pending.replacementWS,
+		false, "", nil, [32]byte{}, nil,
+		func() error {
+			if wErr := origWrite(backupPath, pending.replacementVault, func() error { return nil }); wErr != nil {
+				return wErr
+			}
+			return injectedPrimaryErr
+		},
+	)
+	v3WorkspaceWriteFile = origWrite
+	if !errors.Is(err, injectedPrimaryErr) || !errors.Is(err, injectedBackupRollbackErr) {
+		t.Fatalf("expected both primary and backup rollback errors surfaced, got %v", err)
+	}
+	owner.CancelV3RecoveryReset(token)
+	if _, statErr := os.Stat(filepath.Join(wsDir, v3RecoveryJournalFile)); statErr != nil {
+		t.Fatalf("expected committed journal retained when backup rollback failed, got %v", statErr)
+	}
+
+	reopened := passwordChangeApp(t, engine)
+	reopened.idleTimeout = 0
+	if needs2FA, err := reopened.LoginV2(rotatedTestPassword); err != nil || !needs2FA {
+		t.Fatalf("LoginV2 after retained journal failed: needs=%v err=%v", needs2FA, err)
+	}
+	if err := reopened.Verify2FA(totpCode()); err != nil {
+		t.Fatalf("Verify2FA: %v", err)
+	}
+	if err := reopened.OpenV3Devices(rotatedTestPassword, totpCode()); err != nil {
+		t.Fatalf("OpenV3Devices: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(wsDir, v3RecoveryJournalFile)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected journal cleaned up after reconciliation, statErr=%v", statErr)
+	}
+}
+
+func TestV3RecoveryLocalDirSyncUncertainRollsBackLocalOrKeepsJournal(t *testing.T) {
+	wsDir := filepath.Join(t.TempDir(), "v3-workspace")
+	if err := os.MkdirAll(wsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rootDir := filepath.Dir(wsDir)
+	vaultPath := filepath.Join(rootDir, dataFileV2)
+	backupPath := vaultPath + ".bak"
+	wsPath := filepath.Join(wsDir, "workspace.v2.enc")
+	localPath := filepath.Join(wsDir, "local.v2.enc")
+
+	vaultOld := []byte("vault-old-ciphertext")
+	vaultNew := []byte("vault-new-ciphertext")
+	wsOld := []byte("ws-old-ciphertext")
+	wsNew := []byte("ws-new-ciphertext")
+	localOld := []byte("local-old-ciphertext")
+	localNew := []byte("local-new-ciphertext")
+
+	for p, b := range map[string][]byte{
+		vaultPath: vaultOld, backupPath: vaultOld, wsPath: wsOld, localPath: localOld,
+	} {
+		if err := os.WriteFile(p, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backupRev := recoveryKeyRevision{data: vaultOld, hash: revisionOf(vaultOld)}
+
+	// Simulate local.v2.enc being replaced on disk followed by errVaultCommitUncertain
+	// (directory sync failure right after replaceVaultFile).
+	origWrite := v3WorkspaceWriteFile
+	t.Cleanup(func() { v3WorkspaceWriteFile = origWrite })
+	localWriteCount := 0
+	v3WorkspaceWriteFile = func(path string, data []byte, beforeReplace func() error) error {
+		if path == localPath {
+			localWriteCount++
+			if localWriteCount == 1 {
+				if err := origWrite(path, data, beforeReplace); err != nil {
+					return err
+				}
+				return errVaultCommitUncertain
+			}
+		}
+		return origWrite(path, data, beforeReplace)
+	}
+
+	err := commitV3WorkspaceFiles(
+		vaultPath, sha256.Sum256(vaultOld), vaultNew, backupRev,
+		wsPath, wsOld, sha256.Sum256(wsOld), wsNew,
+		true, localPath, localOld, sha256.Sum256(localOld), localNew,
+		func() error { return nil },
+	)
+	v3WorkspaceWriteFile = origWrite
+	if !errors.Is(err, errVaultCommitUncertain) {
+		t.Fatalf("expected errVaultCommitUncertain, got %v", err)
+	}
+	// local.v2.enc MUST have been rolled back to localOld (NOT left at localNew!).
+	gotLocal, _ := os.ReadFile(localPath)
+	gotWS, _ := os.ReadFile(wsPath)
+	gotVault, _ := os.ReadFile(vaultPath)
+	if sha256.Sum256(gotLocal) != sha256.Sum256(localOld) {
+		t.Fatal("local.v2.enc was left with NEW bytes after dir-sync error")
+	}
+	if sha256.Sum256(gotWS) != sha256.Sum256(wsOld) || sha256.Sum256(gotVault) != sha256.Sum256(vaultOld) {
+		t.Fatal("workspace or vault inconsistent after local.v2.enc rollback")
+	}
+	if _, statErr := os.Stat(filepath.Join(wsDir, v3RecoveryJournalFile)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected journal cleaned up after full verified rollback, statErr=%v", statErr)
 	}
 }

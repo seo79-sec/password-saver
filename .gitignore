@@ -1,18 +1,38 @@
 # Скомпилированные программы (нам нужен только исходный код)
 build/bin/
-build/windows/installer/wails_tools.nsh
-build/windows/installer/tmp/
 *.exe
 *.app
 
-# Файлы фронтенда (они скачаются сами через npm install)
+# Файлы фронтенда (они скачиваются сами через npm install)
 frontend/node_modules/
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
 
-# ТВОИ ЛИЧНЫЕ ДАННЫЕ (Критически важно не пушить это на сервер!)
+# ЛИЧНЫЕ ДАННЫЕ ХРАНИЛИЩА V1 / V2 / V3, РЕЗЕРВНЫЕ КОПИИ И РЕЛЕ (Критически важно не пушить!)
 vault_data.enc
+vault_data.enc.bak
+vault.v2.enc
+vault.v2.enc.bak
+vault.v2.enc.*
+vault.selector.json
+vault.hint.json
+storage-migration.receipt.json
+.vault-write-*
+.vault-v2-stage-*
+*.enc
+*.enc.bak
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+v3-workspace/
+lan-relay/
+tls-ca.key
+tls-ca.crt
+*.pem
+*.key
 
 # Системные файлы
 .DS_Store
+Thumbs.db

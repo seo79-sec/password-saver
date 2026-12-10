@@ -245,6 +245,9 @@ func (a *App) LoginV2(password string) (bool, error) {
 	if !selection.ActiveV2 {
 		return false, ErrVaultV2NotActive
 	}
+	if err := reconcileV3RecoveryJournal(directory); err != nil {
+		return false, err
+	}
 	primaryPath := filepath.Join(directory, dataFileV2)
 	present, statErr := pathExists(primaryPath)
 	if statErr != nil || !present {

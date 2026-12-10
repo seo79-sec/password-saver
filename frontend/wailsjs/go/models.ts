@@ -1,5 +1,4 @@
 export namespace lansync {
-	
 	export class DiscoveredPeer {
 	    deviceName: string;
 	    host: string;
@@ -7,11 +6,9 @@ export namespace lansync {
 	    origin: string;
 	    mode: string;
 	    spaceHint?: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new DiscoveredPeer(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.deviceName = source["deviceName"];
@@ -27,11 +24,9 @@ export namespace lansync {
 	    deviceID: string;
 	    fingerprint: string;
 	    verificationCode: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new PairingCandidate(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.deviceName = source["deviceName"];
@@ -44,15 +39,12 @@ export namespace lansync {
 }
 
 export namespace main {
-	
 	export class PasswordHistoryItem {
 	    password: string;
 	    changedAt: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new PasswordHistoryItem(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.password = source["password"];
@@ -71,11 +63,9 @@ export namespace main {
 	    passwordHistory?: PasswordHistoryItem[];
 	    updatedAt: number;
 	    syncVersion?: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new Account(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -90,24 +80,82 @@ export namespace main {
 	        this.updatedAt = source["updatedAt"];
 	        this.syncVersion = source["syncVersion"];
 	    }
-	
-	    convertValues(a: any, classs: any, asMap: boolean = false): any {
-	        if (!a) {
-	            return a;
-	        }
-	        if (a.slice && a.map) {
-	            return (a as any[]).map(elem => this.convertValues(elem, classs));
-	        } else if ("object" === typeof a) {
-	            if (asMap) {
-	                for (const key of Object.keys(a)) {
-	                    a[key] = new classs(a[key]);
-	                }
-	                return a;
-	            }
-	            return new classs(a);
-	        }
-	        return a;
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PasswordHistoryMeta {
+	    index: number;
+	    changedAt: number;
+	    static createFrom(source: any = {}) {
+	        return new PasswordHistoryMeta(source);
 	    }
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.changedAt = source["changedAt"];
+	    }
+	}
+	export class AccountEditData {
+	    id: string;
+	    title: string;
+	    login: string;
+	    password: string;
+	    url?: string;
+	    notes?: string;
+	    favorite?: boolean;
+	    hasTOTP?: boolean;
+	    passwordHistory?: PasswordHistoryMeta[];
+	    updatedAt: number;
+	    syncVersion?: string;
+	    static createFrom(source: any = {}) {
+	        return new AccountEditData(source);
+	    }
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.login = source["login"];
+	        this.password = source["password"];
+	        this.url = source["url"];
+	        this.notes = source["notes"];
+	        this.favorite = source["favorite"];
+	        this.hasTOTP = source["hasTOTP"];
+	        this.passwordHistory = this.convertValues(source["passwordHistory"], PasswordHistoryMeta);
+	        this.updatedAt = source["updatedAt"];
+	        this.syncVersion = source["syncVersion"];
+	    }
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class AccountInput {
 	    title: string;
@@ -117,11 +165,10 @@ export namespace main {
 	    notes: string;
 	    favorite: boolean;
 	    totpSecret: string;
-	
+	    keepExistingTOTP?: boolean;
 	    static createFrom(source: any = {}) {
 	        return new AccountInput(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.title = source["title"];
@@ -131,17 +178,85 @@ export namespace main {
 	        this.notes = source["notes"];
 	        this.favorite = source["favorite"];
 	        this.totpSecret = source["totpSecret"];
+	        this.keepExistingTOTP = source["keepExistingTOTP"];
 	    }
+	}
+	export class PasswordStrengthInfo {
+	    score: number;
+	    label: string;
+	    tone: string;
+	    weak: boolean;
+	    static createFrom(source: any = {}) {
+	        return new PasswordStrengthInfo(source);
+	    }
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.score = source["score"];
+	        this.label = source["label"];
+	        this.tone = source["tone"];
+	        this.weak = source["weak"];
+	    }
+	}
+	export class AccountSummary {
+	    id: string;
+	    title: string;
+	    login: string;
+	    url?: string;
+	    notes?: string;
+	    favorite?: boolean;
+	    hasTOTP?: boolean;
+	    passwordHistory?: PasswordHistoryMeta[];
+	    updatedAt: number;
+	    syncVersion?: string;
+	    strength: PasswordStrengthInfo;
+	    weak: boolean;
+	    reusedCount: number;
+	    reused: boolean;
+	    static createFrom(source: any = {}) {
+	        return new AccountSummary(source);
+	    }
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.login = source["login"];
+	        this.url = source["url"];
+	        this.notes = source["notes"];
+	        this.favorite = source["favorite"];
+	        this.hasTOTP = source["hasTOTP"];
+	        this.passwordHistory = this.convertValues(source["passwordHistory"], PasswordHistoryMeta);
+	        this.updatedAt = source["updatedAt"];
+	        this.syncVersion = source["syncVersion"];
+	        this.strength = this.convertValues(source["strength"], PasswordStrengthInfo);
+	        this.weak = source["weak"];
+	        this.reusedCount = source["reusedCount"];
+	        this.reused = source["reused"];
+	    }
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class AccountTOTPCode {
 	    code: string;
 	    remaining: number;
 	    period: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new AccountTOTPCode(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -160,11 +275,9 @@ export namespace main {
 	    method?: string;
 	    authenticatorID?: string;
 	    v3Blocked?: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new AuthRecoveryStatus(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
@@ -189,11 +302,9 @@ export namespace main {
 	    hasNotes?: boolean;
 	    duplicate?: boolean;
 	    conflict?: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new CSVImportRowPreview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
@@ -216,11 +327,9 @@ export namespace main {
 	    duplicateCount: number;
 	    conflictCount: number;
 	    records: CSVImportRowPreview[];
-	
 	    static createFrom(source: any = {}) {
 	        return new CSVImportPreview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -232,35 +341,32 @@ export namespace main {
 	        this.conflictCount = source["conflictCount"];
 	        this.records = this.convertValues(source["records"], CSVImportRowPreview);
 	    }
-	
-	    convertValues(a: any, classs: any, asMap: boolean = false): any {
-	        if (!a) {
-	            return a;
-	        }
-	        if (a.slice && a.map) {
-	            return (a as any[]).map(elem => this.convertValues(elem, classs));
-	        } else if ("object" === typeof a) {
-	            if (asMap) {
-	                for (const key of Object.keys(a)) {
-	                    a[key] = new classs(a[key]);
-	                }
-	                return a;
-	            }
-	            return new classs(a);
-	        }
-	        return a;
-	    }
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class DeviceVersion {
 	    id: string;
 	    deleted: boolean;
 	    title: string;
 	    login: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new DeviceVersion(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -272,17 +378,14 @@ export namespace main {
 	export class DeviceConflict {
 	    recordID: string;
 	    versions: DeviceVersion[];
-	
 	    static createFrom(source: any = {}) {
 	        return new DeviceConflict(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.recordID = source["recordID"];
 	        this.versions = this.convertValues(source["versions"], DeviceVersion);
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -312,11 +415,9 @@ export namespace main {
 	    summary: string;
 	    errorReason?: string;
 	    completedAt?: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new DeviceExchangeResult(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.status = source["status"];
@@ -335,11 +436,9 @@ export namespace main {
 	    token: string;
 	    count: number;
 	    sourceSHA256: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new DeviceMigrationPreview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -350,11 +449,9 @@ export namespace main {
 	export class DevicePeer {
 	    id: string;
 	    owner: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new DevicePeer(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -371,11 +468,9 @@ export namespace main {
 	    conflict: boolean;
 	    editDeleteConflict: boolean;
 	    variants: DeviceVersion[];
-	
 	    static createFrom(source: any = {}) {
 	        return new DeviceReconnectRecordDiff(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.recordID = source["recordID"];
@@ -388,7 +483,6 @@ export namespace main {
 	        this.editDeleteConflict = source["editDeleteConflict"];
 	        this.variants = this.convertValues(source["variants"], DeviceVersion);
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -415,11 +509,9 @@ export namespace main {
 	    unsent: number;
 	    pending: number;
 	    diffs: DeviceReconnectRecordDiff[];
-	
 	    static createFrom(source: any = {}) {
 	        return new DeviceReconnectPreview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.generation = source["generation"];
@@ -430,7 +522,6 @@ export namespace main {
 	        this.pending = source["pending"];
 	        this.diffs = this.convertValues(source["diffs"], DeviceReconnectRecordDiff);
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -449,7 +540,6 @@ export namespace main {
 		    return a;
 		}
 	}
-	
 	export class DeviceReconnectReview {
 	    generation: number;
 	    token: string;
@@ -459,11 +549,9 @@ export namespace main {
 	    records: number;
 	    shortPath: boolean;
 	    diffs: DeviceReconnectRecordDiff[];
-	
 	    static createFrom(source: any = {}) {
 	        return new DeviceReconnectReview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.generation = source["generation"];
@@ -475,7 +563,6 @@ export namespace main {
 	        this.shortPath = source["shortPath"];
 	        this.diffs = this.convertValues(source["diffs"], DeviceReconnectRecordDiff);
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -494,7 +581,6 @@ export namespace main {
 		    return a;
 		}
 	}
-	
 	export class LANInvitationView {
 	    id: string;
 	    code: string;
@@ -507,11 +593,9 @@ export namespace main {
 	    approved?: string;
 	    claimed: boolean;
 	    candidates: lansync.PairingCandidate[];
-	
 	    static createFrom(source: any = {}) {
 	        return new LANInvitationView(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -526,7 +610,6 @@ export namespace main {
 	        this.claimed = source["claimed"];
 	        this.candidates = this.convertValues(source["candidates"], lansync.PairingCandidate);
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -558,11 +641,9 @@ export namespace main {
 	    joinVerificationCode?: string;
 	    joinRequestFingerprint?: string;
 	    joinSubmitted?: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new LANTransportStatus(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.isHost = source["isHost"];
@@ -578,7 +659,6 @@ export namespace main {
 	        this.joinRequestFingerprint = source["joinRequestFingerprint"];
 	        this.joinSubmitted = source["joinSubmitted"];
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -602,11 +682,9 @@ export namespace main {
 	    state: string;
 	    expiresAt: number;
 	    requestFingerprint?: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new ManagedPairingView(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -643,11 +721,9 @@ export namespace main {
 	    canRevoke: boolean;
 	    relayURL: string;
 	    lastRun?: DeviceExchangeResult;
-	
 	    static createFrom(source: any = {}) {
 	        return new DevicesStatus(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.role = source["role"];
@@ -678,7 +754,6 @@ export namespace main {
 	        this.relayURL = source["relayURL"];
 	        this.lastRun = this.convertValues(source["lastRun"], DeviceExchangeResult);
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -700,11 +775,9 @@ export namespace main {
 	export class ExternalImportChoice {
 	    index: number;
 	    separate: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportChoice(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
@@ -716,11 +789,9 @@ export namespace main {
 	    title: string;
 	    login: string;
 	    conflict: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportRow(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
@@ -735,11 +806,9 @@ export namespace main {
 	    accountCount: number;
 	    totpEnabled: boolean;
 	    records: ExternalImportRow[];
-	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportReview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -748,7 +817,6 @@ export namespace main {
 	        this.totpEnabled = source["totpEnabled"];
 	        this.records = this.convertValues(source["records"], ExternalImportRow);
 	    }
-	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -767,15 +835,12 @@ export namespace main {
 		    return a;
 		}
 	}
-	
 	export class ExternalImportSelection {
 	    token: string;
 	    fileName: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new ExternalImportSelection(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -789,11 +854,9 @@ export namespace main {
 	    totpEnabled: boolean;
 	    primaryPresent: boolean;
 	    backupPresent: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new ExternalRestorePreview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -804,6 +867,47 @@ export namespace main {
 	        this.backupPresent = source["backupPresent"];
 	    }
 	}
+	export class HIBPAccountResult {
+	    id: string;
+	    breached: boolean;
+	    static createFrom(source: any = {}) {
+	        return new HIBPAccountResult(source);
+	    }
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.breached = source["breached"];
+	    }
+	}
+	export class HIBPCheckResult {
+	    results: HIBPAccountResult[];
+	    failed: boolean;
+	    static createFrom(source: any = {}) {
+	        return new HIBPCheckResult(source);
+	    }
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.results = this.convertValues(source["results"], HIBPAccountResult);
+	        this.failed = source["failed"];
+	    }
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class LANDiagnosticResult {
 	    ok: boolean;
 	    category: string;
@@ -812,11 +916,9 @@ export namespace main {
 	    canRetry: boolean;
 	    fallbackModes: string[];
 	    discoveredCount: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new LANDiagnosticResult(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ok = source["ok"];
@@ -833,11 +935,9 @@ export namespace main {
 	    origin: string;
 	    hostIP: string;
 	    deviceName: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new LANHostView(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.running = source["running"];
@@ -846,18 +946,15 @@ export namespace main {
 	        this.deviceName = source["deviceName"];
 	    }
 	}
-	
 	export class LANJoinPreview {
 	    invitationID: string;
 	    hostOrigin: string;
 	    hostDeviceName: string;
 	    ownerFingerprint: string;
 	    expiresAt: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new LANJoinPreview(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.invitationID = source["invitationID"];
@@ -872,11 +969,9 @@ export namespace main {
 	    verificationCode: string;
 	    hostOrigin: string;
 	    hostDeviceName: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new LANJoinRequestView(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.requestFingerprint = source["requestFingerprint"];
@@ -885,16 +980,13 @@ export namespace main {
 	        this.hostDeviceName = source["hostDeviceName"];
 	    }
 	}
-	
 	export class LegacyStorageSelection {
 	    token: string;
 	    path: string;
 	    targetPath: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new LegacyStorageSelection(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.token = source["token"];
@@ -902,17 +994,14 @@ export namespace main {
 	        this.targetPath = source["targetPath"];
 	    }
 	}
-	
 	export class MasterPasswordHintStatus {
 	    configured: boolean;
 	    mode: string;
 	    text?: string;
 	    updatedAt?: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new MasterPasswordHintStatus(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.configured = source["configured"];
@@ -924,15 +1013,35 @@ export namespace main {
 	export class MasterPasswordHintTheme {
 	    id: string;
 	    label: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new MasterPasswordHintTheme(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.label = source["label"];
+	    }
+	}
+	export class OSSecurityStatus {
+	    supported: boolean;
+	    screenCaptureProtected: boolean;
+	    lockOnOSLock: boolean;
+	    secureClipboardNative: boolean;
+	    trayAvailable: boolean;
+	    minimizeToTray: boolean;
+	    lockOnMinimize: boolean;
+	    static createFrom(source: any = {}) {
+	        return new OSSecurityStatus(source);
+	    }
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.supported = source["supported"];
+	        this.screenCaptureProtected = source["screenCaptureProtected"];
+	        this.lockOnOSLock = source["lockOnOSLock"];
+	        this.secureClipboardNative = source["secureClipboardNative"];
+	        this.trayAvailable = source["trayAvailable"];
+	        this.minimizeToTray = source["minimizeToTray"];
+	        this.lockOnMinimize = source["lockOnMinimize"];
 	    }
 	}
 	export class PaperKeyKit {
@@ -941,11 +1050,9 @@ export namespace main {
 	    qrCode: string;
 	    createdAt: string;
 	    vaultFormat: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new PaperKeyKit(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.key = source["key"];
@@ -961,11 +1068,9 @@ export namespace main {
 	    invitation: string;
 	    expires: number;
 	    count: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new PhoneTransferInvitation(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -991,11 +1096,9 @@ export namespace main {
 	    level: string;
 	    score: number;
 	    recommendations: string[];
-	
 	    static createFrom(source: any = {}) {
 	        return new RecoveryReadiness(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.v2Active = source["v2Active"];
@@ -1004,7 +1107,6 @@ export namespace main {
 	        this.recoveryKeyConfigured = source["recoveryKeyConfigured"];
 	        this.authRecoveryConfigured = source["authRecoveryConfigured"];
 	        this.authRecoveryLabel = source["authRecoveryLabel"];
-	        this.v3WorkspacePresent = source["v3WorkspacePresent"];
 	        this.authRecoveryAvailable = source["authRecoveryAvailable"];
 	        this.twoFAEnabled = source["twoFAEnabled"];
 	        this.twoFABackupTotal = source["twoFABackupTotal"];
@@ -1021,11 +1123,9 @@ export namespace main {
 	    total: number;
 	    share: string;
 	    qrCode: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new RecoveryShareCard(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
@@ -1039,11 +1139,9 @@ export namespace main {
 	    kitID: string;
 	    createdAt: string;
 	    vaultFormat: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new RecoverySharesKit(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.shares = this.convertValues(source["shares"], RecoveryShareCard);
@@ -1051,34 +1149,31 @@ export namespace main {
 	        this.createdAt = source["createdAt"];
 	        this.vaultFormat = source["vaultFormat"];
 	    }
-	
-	    convertValues(a: any, classs: any, asMap: boolean = false): any {
-	        if (!a) {
-	            return a;
-	        }
-	        if (a.slice && a.map) {
-	            return (a as any[]).map(elem => this.convertValues(elem, classs));
-	        } else if ("object" === typeof a) {
-	            if (asMap) {
-	                for (const key of Object.keys(a)) {
-	                    a[key] = new classs(a[key]);
-	                }
-	                return a;
-	            }
-	            return new classs(a);
-	        }
-	        return a;
-	    }
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class RelayProbeResult {
 	    ok: boolean;
 	    category: string;
 	    message: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new RelayProbeResult(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ok = source["ok"];
@@ -1091,11 +1186,9 @@ export namespace main {
 	    relayURL: string;
 	    queue: number;
 	    peerToken?: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new RelaySwitchResult(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.transportMode = source["transportMode"];
@@ -1114,11 +1207,9 @@ export namespace main {
 	    migrationPending: boolean;
 	    temporaryFiles: number;
 	    diagnostic: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new StorageLocationStatus(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.state = source["state"];
@@ -1135,11 +1226,9 @@ export namespace main {
 	export class TOTPSetup {
 	    secret: string;
 	    qrCode: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new TOTPSetup(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.secret = source["secret"];
@@ -1150,11 +1239,9 @@ export namespace main {
 	    enabled: boolean;
 	    total: number;
 	    remaining: number;
-	
 	    static createFrom(source: any = {}) {
 	        return new TwoFABackupStatus(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.enabled = source["enabled"];
@@ -1171,11 +1258,9 @@ export namespace main {
 	    authRecoveryConfigured?: boolean;
 	    authRecoveryLabel?: string;
 	    v3WorkspacePresent?: boolean;
-	
 	    static createFrom(source: any = {}) {
 	        return new VaultPublicStatus(source);
 	    }
-	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.state = source["state"];
@@ -1192,11 +1277,9 @@ export namespace main {
 	    available: boolean;
 	    enabled: boolean;
 	    message: string;
-
 	    static createFrom(source: any = {}) {
 	        return new WindowsHelloStatus(source);
 	    }
-
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
@@ -1204,38 +1287,12 @@ export namespace main {
 	        this.message = source["message"];
 	    }
 	}
-	export class OSSecurityStatus {
-	    supported: boolean;
-	    screenCaptureProtected: boolean;
-	    lockOnOSLock: boolean;
-	    secureClipboardNative: boolean;
-	    trayAvailable: boolean;
-	    minimizeToTray: boolean;
-	    lockOnMinimize: boolean;
-
-	    static createFrom(source: any = {}) {
-	        return new OSSecurityStatus(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.supported = source["supported"];
-	        this.screenCaptureProtected = source["screenCaptureProtected"];
-	        this.lockOnOSLock = source["lockOnOSLock"];
-	        this.secureClipboardNative = source["secureClipboardNative"];
-	        this.trayAvailable = source["trayAvailable"];
-	        this.minimizeToTray = source["minimizeToTray"];
-	        this.lockOnMinimize = source["lockOnMinimize"];
-	    }
-	}
 	export class WindowsInstallInfo {
 	    directory: string;
 	    installed: boolean;
-
 	    static createFrom(source: any = {}) {
 	        return new WindowsInstallInfo(source);
 	    }
-
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.directory = source["directory"];
@@ -1246,15 +1303,12 @@ export namespace main {
 }
 
 export namespace qrtransfer {
-
 	export class Candidate {
 	    fingerprint: string;
 	    deviceID: string;
-
 	    static createFrom(source: any = {}) {
 	        return new Candidate(source);
 	    }
-
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.fingerprint = source["fingerprint"];
@@ -1267,11 +1321,9 @@ export namespace qrtransfer {
 	    approved: string;
 	    expires: number;
 	    count: number;
-
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
 	    }
-
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.closed = source["closed"];
@@ -1280,7 +1332,6 @@ export namespace qrtransfer {
 	        this.expires = source["expires"];
 	        this.count = source["count"];
 	    }
-
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

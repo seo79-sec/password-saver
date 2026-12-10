@@ -32,6 +32,8 @@ export function CancelExternalV2Import(arg1:string):Promise<void>;
 
 export function CancelExternalV2Restore(arg1:string):Promise<void>;
 
+export function CancelHIBPCheck():Promise<void>;
+
 export function CancelLegacyStorageSelection(arg1:string):Promise<void>;
 
 export function CancelManagedV3Pairing():Promise<void>;
@@ -65,6 +67,8 @@ export function CancelWindowsHello(arg1:string):Promise<void>;
 export function ChangeMasterPassword(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function ChangeMasterPasswordWithHint(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string):Promise<void>;
+
+export function CheckAccountsHIBP():Promise<main.HIBPCheckResult>;
 
 export function CheckInactivity():Promise<boolean>;
 
@@ -113,6 +117,12 @@ export function ConfirmV3RecoveryReset(arg1:string):Promise<void>;
 export function ConfirmV3RecoveryResetWithHint(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ConfirmVaultRecovery(arg1:string):Promise<boolean>;
+
+export function CopyAccountHistoryPassword(arg1:string,arg2:number,arg3:number):Promise<void>;
+
+export function CopyAccountPassword(arg1:string,arg2:number):Promise<void>;
+
+export function CopyAccountTOTPCode(arg1:string,arg2:number):Promise<void>;
 
 export function CopySecretToClipboard(arg1:string,arg2:number):Promise<void>;
 
@@ -172,9 +182,15 @@ export function GeneratePassphrase(arg1:number,arg2:string,arg3:boolean):Promise
 
 export function GenerateTwoFABackupCodes(arg1:string,arg2:string):Promise<Array<string>>;
 
-export function GetAccounts():Promise<Array<main.Account>>;
+export function GetAccountForEdit(arg1:string):Promise<main.AccountEditData>;
+
+export function GetAccountHistoryPassword(arg1:string,arg2:number):Promise<string>;
+
+export function GetAccountPassword(arg1:string):Promise<string>;
 
 export function GetAccountTOTPCode(arg1:string):Promise<main.AccountTOTPCode>;
+
+export function GetAccounts():Promise<Array<main.AccountSummary>>;
 
 export function GetAuthRecoveryStatus():Promise<main.AuthRecoveryStatus>;
 
@@ -270,11 +286,11 @@ export function PrepareV3RecoveryKeyReset(arg1:string,arg2:string,arg3:string,ar
 
 export function PrepareV3RecoverySharesReset(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
 
-export function QuitApp():Promise<void>;
-
 export function PrepareVaultRecovery(arg1:string):Promise<string>;
 
 export function ProbeV3RelayConnection(arg1:string,arg2:string,arg3:string):Promise<main.RelayProbeResult>;
+
+export function QuitApp():Promise<void>;
 
 export function ReadV3ConflictVersion(arg1:string,arg2:string,arg3:number):Promise<main.Account>;
 
@@ -302,9 +318,9 @@ export function SaveV3DeviceInvitation():Promise<string>;
 
 export function SaveV3DeviceRequest():Promise<string>;
 
-export function SelectExternalV2Backup():Promise<string>;
-
 export function SelectAndPreviewCSVImport():Promise<main.CSVImportPreview>;
+
+export function SelectExternalV2Backup():Promise<string>;
 
 export function SelectExternalV2Import(arg1:boolean):Promise<main.ExternalImportSelection>;
 
@@ -318,9 +334,9 @@ export function SelectV3TransportMode(arg1:string):Promise<void>;
 
 export function SetIdleTimeout(arg1:number):Promise<void>;
 
-export function SetLockOnOSLock(arg1:boolean):Promise<main.OSSecurityStatus>;
-
 export function SetLockOnMinimize(arg1:boolean):Promise<main.OSSecurityStatus>;
+
+export function SetLockOnOSLock(arg1:boolean):Promise<main.OSSecurityStatus>;
 
 export function SetMasterPasswordHint(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<main.MasterPasswordHintStatus>;
 

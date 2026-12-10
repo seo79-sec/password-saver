@@ -154,8 +154,8 @@ test('unmount clears the dialog even when the password change reply is outstandi
   await sendButton(dialog).click();
   await expect.poll(() => page.evaluate(() => typeof window.mock.resolvePasswordChange)).toBe('function');
   await page.evaluate(async () => {
-    const { default: app } = await import('/src/main.js');
-    app.$destroy();
+    const { unmountApp } = await import('/src/main.js');
+    unmountApp();
     window.mock.resolvePasswordChange();
   });
   await expect(page.locator('#app')).toBeEmpty();

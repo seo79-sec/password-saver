@@ -4,8 +4,11 @@ package ossec
 
 import (
 	"errors"
+	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -25,6 +28,7 @@ var (
 	procEmptyClipboard          = user32.NewProc("EmptyClipboard")
 	procSetClipboardData        = user32.NewProc("SetClipboardData")
 	procGetClipboardData        = user32.NewProc("GetClipboardData")
+	procGetClipboardOwner       = user32.NewProc("GetClipboardOwner")
 	procRegisterClipboardFormat = user32.NewProc("RegisterClipboardFormatW")
 	procGlobalAlloc             = kernel32.NewProc("GlobalAlloc")
 	procGlobalFree              = kernel32.NewProc("GlobalFree")
@@ -34,31 +38,132 @@ var (
 	procRtlMoveMemory           = kernel32.NewProc("RtlMoveMemory")
 
 	clipboardMu           sync.Mutex
-	clipboardFormatsOnce  sync.Once
 	fmtExcludeFromMonitor uint32
 	fmtCanIncludeHistory  uint32
 	fmtCanUploadToCloud   uint32
+
+	clipboardOwnerOnce sync.Once
+	clipboardOwnerHWND uintptr
+	clipboardOwnerSeq  atomic.Uint64
+
+	// Test hooks; production code uses the real Win32 calls.
+	registerClipboardFormatFn = defaultRegisterClipboardFormat
+	setClipboardDataFn        = defaultSetClipboardData
 )
 
-func registerPrivacyClipboardFormats() {
-	clipboardFormatsOnce.Do(func() {
-		reg := func(name string) uint32 {
-			ptr, err := windows.UTF16PtrFromString(name)
+var clipboardOwnerWndProc = syscall.NewCallback(func(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+	r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
+	return r
+})
+
+func ensureClipboardOwnerHWND() (uintptr, error) {
+	clipboardOwnerOnce.Do(func() {
+		ready := make(chan uintptr, 1)
+		go func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+
+			hInst, _, _ := procGetModuleHandleW.Call(0)
+			classNameStr := fmt.Sprintf("PasswordSaverClipboardOwner_%d", clipboardOwnerSeq.Add(1))
+			className, err := windows.UTF16PtrFromString(classNameStr)
 			if err != nil {
-				return 0
+				ready <- 0
+				return
 			}
-			r, _, _ := procRegisterClipboardFormat.Call(uintptr(unsafe.Pointer(ptr)))
-			return uint32(r)
-		}
-		fmtExcludeFromMonitor = reg("ExcludeClipboardContentFromMonitorProcessing")
-		fmtCanIncludeHistory = reg("CanIncludeInClipboardHistory")
-		fmtCanUploadToCloud = reg("CanUploadToCloudClipboard")
+			wc := wndClassExW{
+				cbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
+				lpfnWndProc:   clipboardOwnerWndProc,
+				hInstance:     hInst,
+				lpszClassName: className,
+			}
+			atom, _, _ := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+			if atom == 0 {
+				ready <- 0
+				return
+			}
+			hwnd, _, _ := procCreateWindowExW.Call(
+				0,
+				uintptr(unsafe.Pointer(className)),
+				0,
+				0,
+				0, 0, 0, 0,
+				hwndMessage,
+				0,
+				hInst,
+				0,
+			)
+			ready <- hwnd
+			if hwnd == 0 {
+				return
+			}
+			var m winMsg
+			for {
+				r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+				if int32(r) <= 0 {
+					break
+				}
+				procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+			}
+		}()
+		clipboardOwnerHWND = <-ready
 	})
+	if clipboardOwnerHWND == 0 {
+		return 0, errors.New("не удалось создать служебное окно-владельца буфера обмена Windows")
+	}
+	return clipboardOwnerHWND, nil
 }
 
-func openClipboardWithRetry() error {
+func defaultRegisterClipboardFormat(name string) (uint32, error) {
+	ptr, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return 0, err
+	}
+	r, _, callErr := procRegisterClipboardFormat.Call(uintptr(unsafe.Pointer(ptr)))
+	if r == 0 {
+		if callErr != nil && callErr != windows.ERROR_SUCCESS {
+			return 0, fmt.Errorf("RegisterClipboardFormatW(%s): %w", name, callErr)
+		}
+		return 0, fmt.Errorf("RegisterClipboardFormatW(%s) returned 0", name)
+	}
+	return uint32(r), nil
+}
+
+func defaultSetClipboardData(format uint32, hMem uintptr) error {
+	res, _, setErr := procSetClipboardData.Call(uintptr(format), hMem)
+	if res == 0 {
+		if setErr != nil && setErr != windows.ERROR_SUCCESS {
+			return fmt.Errorf("SetClipboardData(0x%x): %w", format, setErr)
+		}
+		return fmt.Errorf("SetClipboardData(0x%x) failed", format)
+	}
+	return nil
+}
+
+func ensurePrivacyClipboardFormatsLocked() (excludeFmt, historyFmt, cloudFmt uint32, err error) {
+	if fmtExcludeFromMonitor == 0 {
+		fmtExcludeFromMonitor, err = registerClipboardFormatFn("ExcludeClipboardContentFromMonitorProcessing")
+		if err != nil {
+			return 0, 0, 0, fmt.Errorf("не удалось зарегистрировать защиту буфера обмена: %w", err)
+		}
+	}
+	if fmtCanIncludeHistory == 0 {
+		fmtCanIncludeHistory, err = registerClipboardFormatFn("CanIncludeInClipboardHistory")
+		if err != nil {
+			return 0, 0, 0, fmt.Errorf("не удалось зарегистрировать запрет истории буфера (Win+V): %w", err)
+		}
+	}
+	if fmtCanUploadToCloud == 0 {
+		fmtCanUploadToCloud, err = registerClipboardFormatFn("CanUploadToCloudClipboard")
+		if err != nil {
+			return 0, 0, 0, fmt.Errorf("не удалось зарегистрировать запрет облачной синхронизации буфера: %w", err)
+		}
+	}
+	return fmtExcludeFromMonitor, fmtCanIncludeHistory, fmtCanUploadToCloud, nil
+}
+
+func openClipboardWithRetry(ownerHWND uintptr) error {
 	for i := 0; i < 6; i++ {
-		r, _, _ := procOpenClipboard.Call(0)
+		r, _, _ := procOpenClipboard.Call(ownerHWND)
 		if r != 0 {
 			return nil
 		}
@@ -68,8 +173,11 @@ func openClipboardWithRetry() error {
 }
 
 func setGlobalBytes(format uint32, data []byte) error {
-	if format == 0 || len(data) == 0 {
-		return nil
+	if format == 0 {
+		return errors.New("недопустимый формат буфера обмена Windows (0)")
+	}
+	if len(data) == 0 {
+		return errors.New("нельзя записать пустой блок данных в буфер обмена Windows")
 	}
 	hMem, _, callErr := procGlobalAlloc.Call(gmemMoveable, uintptr(len(data)))
 	if hMem == 0 {
@@ -84,26 +192,35 @@ func setGlobalBytes(format uint32, data []byte) error {
 	runtime.KeepAlive(data)
 	procGlobalUnlock.Call(hMem)
 
-	res, _, setErr := procSetClipboardData.Call(uintptr(format), hMem)
-	if res == 0 {
+	if err := setClipboardDataFn(format, hMem); err != nil {
 		procGlobalFree.Call(hMem)
-		return setErr
+		return err
 	}
 	return nil
 }
 
-// CopySecretToClipboard writes text to the Windows clipboard and attaches the
-// official Windows privacy formats so Clipboard History (Win+V), clipboard
-// monitors, and Windows Cloud Clipboard do not persist the secret.
+// CopySecretToClipboard writes text to the Windows clipboard using an explicit
+// message-only owner HWND and strictly verifies all Windows privacy formats so
+// Clipboard History (Win+V), clipboard monitors, and Windows Cloud Clipboard do
+// not persist the secret. If any privacy marker fails, the clipboard is emptied
+// before closing and an error is returned.
 func CopySecretToClipboard(text string) error {
 	clipboardMu.Lock()
 	defer clipboardMu.Unlock()
 
+	ownerHWND, err := ensureClipboardOwnerHWND()
+	if err != nil {
+		return err
+	}
+	excludeFmt, historyFmt, cloudFmt, err := ensurePrivacyClipboardFormatsLocked()
+	if err != nil {
+		return err
+	}
+
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	registerPrivacyClipboardFormats()
-	if err := openClipboardWithRetry(); err != nil {
+	if err := openClipboardWithRetry(ownerHWND); err != nil {
 		return err
 	}
 	defer procCloseClipboard.Call()
@@ -124,14 +241,27 @@ func CopySecretToClipboard(text string) error {
 	defer clear(encoded)
 
 	if err := setGlobalBytes(cfUnicodeText, raw); err != nil {
+		procEmptyClipboard.Call()
 		return err
 	}
-	// Best-effort privacy markers (standard DWORD values per Microsoft docs).
+	// Require all official Windows privacy markers (standard DWORD values per
+	// Microsoft Clipboard History / Cloud Clipboard documentation). If any
+	// marker fails, empty the clipboard immediately so the secret is never left
+	// exposed without protection.
 	zeroDWORD := []byte{0, 0, 0, 0}
 	oneDWORD := []byte{1, 0, 0, 0}
-	_ = setGlobalBytes(fmtExcludeFromMonitor, oneDWORD)
-	_ = setGlobalBytes(fmtCanIncludeHistory, zeroDWORD)
-	_ = setGlobalBytes(fmtCanUploadToCloud, zeroDWORD)
+	if err := setGlobalBytes(excludeFmt, oneDWORD); err != nil {
+		procEmptyClipboard.Call()
+		return fmt.Errorf("не удалось установить защиту буфера от мониторов: %w", err)
+	}
+	if err := setGlobalBytes(historyFmt, zeroDWORD); err != nil {
+		procEmptyClipboard.Call()
+		return fmt.Errorf("не удалось запретить сохранение в историю буфера (Win+V): %w", err)
+	}
+	if err := setGlobalBytes(cloudFmt, zeroDWORD); err != nil {
+		procEmptyClipboard.Call()
+		return fmt.Errorf("не удалось запретить облачную синхронизацию буфера: %w", err)
+	}
 	return nil
 }
 
@@ -141,10 +271,15 @@ func ClearSecretFromClipboardIfUnchanged(expected string) (bool, error) {
 	clipboardMu.Lock()
 	defer clipboardMu.Unlock()
 
+	ownerHWND, err := ensureClipboardOwnerHWND()
+	if err != nil {
+		return false, err
+	}
+
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	if err := openClipboardWithRetry(); err != nil {
+	if err := openClipboardWithRetry(ownerHWND); err != nil {
 		return false, err
 	}
 	defer procCloseClipboard.Call()

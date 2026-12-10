@@ -51,7 +51,8 @@ test('CRUD, hidden passwords, copy, focus trap, confirmation and lock cleanup',a
   const first=page.locator('tbody tr').first();
   await expect(first).not.toContainText(demoAccounts[0].password);
   await first.getByRole('button',{name:'Скопировать пароль',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe(demoAccounts[0].password);
+  await expect.poll(()=>page.evaluate(()=>window.mock.nativeClipboardText)).toBe(demoAccounts[0].password);
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).not.toBe(demoAccounts[0].password);
   await first.getByRole('button',{name:'Показать пароль',exact:true}).click();
   await expect(first).toContainText(demoAccounts[0].password);
   await page.getByRole('button',{name:'Добавить',exact:true}).click();
@@ -88,6 +89,34 @@ test('CRUD, hidden passwords, copy, focus trap, confirmation and lock cleanup',a
   await unlock(page);
   await expect(page.locator('tbody tr').first()).not.toContainText(demoAccounts[0].password);
   await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage))).toEqual([]);
+});
+
+test('secret copy never falls back to navigator.clipboard and lock clears only unchanged secret',async({page})=>{
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  await installBridge(page,{totp:false,osSecurity:{secureClipboardNative:false}});
+  await page.goto('/'); await unlock(page,{totp:false});
+  await page.evaluate(()=>navigator.clipboard.writeText('user-existing-clipboard'));
+  const first=page.locator('tbody tr').first();
+  await first.getByRole('button',{name:'Скопировать пароль',exact:true}).click();
+  await expect(page.getByText('Защищённое копирование паролей недоступно',{exact:false})).toBeVisible();
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('user-existing-clipboard');
+  expect(await page.evaluate(()=>window.mock.calls.some(c=>c.name==='GetAccountPassword'))).toBe(false);
+
+  // With native secure clipboard enabled: lock clears unchanged secret, but preserves newer user text.
+  await installBridge(page,{totp:false,osSecurity:{secureClipboardNative:true}});
+  await page.goto('/'); await unlock(page,{totp:false});
+  await page.locator('tbody tr').first().getByRole('button',{name:'Скопировать пароль',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.mock.nativeClipboardText)).toBe(demoAccounts[0].password);
+  await page.getByRole('button',{name:'Заблокировать',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.mock.nativeClipboardText)).toBe('');
+
+  await unlock(page,{totp:false});
+  await page.locator('tbody tr').first().getByRole('button',{name:'Скопировать пароль',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.mock.nativeClipboardText)).toBe(demoAccounts[0].password);
+  await page.evaluate(()=>{window.mock.nativeClipboardText='newer-user-note';});
+  await page.getByRole('button',{name:'Заблокировать',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Мастер-пароль',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>window.mock.nativeClipboardText)).toBe('newer-user-note');
 });
 
 test('late accounts and TOTP setup never return after lock',async({page})=>{

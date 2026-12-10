@@ -29,21 +29,51 @@ function throwIfAborted(signal) {
 export async function checkHIBPPasswords(accounts, { signal, fetchImpl, digest }) {
   const results = [];
   let failed = false;
+  const byPrefix = new Map();
+
   for (const account of accounts) {
     throwIfAborted(signal);
+    if (!account?.password) continue;
     try {
       const bytes = new TextEncoder().encode(account.password);
       const hash = new Uint8Array(await digest(bytes));
       throwIfAborted(signal);
       const hashHex = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
-      const response = await fetchImpl(`https://api.pwnedpasswords.com/range/${hashHex.slice(0, 5)}`, { signal });
+      const prefix = hashHex.slice(0, 5);
+      const suffix = hashHex.slice(5);
+      if (!byPrefix.has(prefix)) byPrefix.set(prefix, []);
+      byPrefix.get(prefix).push({ id: account.id, suffix });
+    } catch (error) {
+      if (signal?.aborted) throwIfAborted(signal);
+      if (error?.name === 'AbortError') throw error;
+      failed = true;
+    }
+  }
+
+  for (const [prefix, entries] of byPrefix.entries()) {
+    throwIfAborted(signal);
+    try {
+      const response = await fetchImpl(`https://api.pwnedpasswords.com/range/${prefix}`, {
+        signal,
+        headers: { 'Add-Padding': 'true' },
+      });
       throwIfAborted(signal);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       throwIfAborted(signal);
-      const suffix = hashHex.slice(5);
-      const breached = text.split('\n').some(line => line.split(':')[0] === suffix);
-      results.push({ id: account.id, breached });
+      const breachedSuffixes = new Set();
+      for (const rawLine of text.split('\n')) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const [entrySuffix, countStr] = line.split(':');
+        if (!entrySuffix) continue;
+        // Ignore HIBP padded dummy entries with count 0.
+        if (countStr !== undefined && Number(countStr.trim()) <= 0) continue;
+        breachedSuffixes.add(entrySuffix.trim().toUpperCase());
+      }
+      for (const entry of entries) {
+        results.push({ id: entry.id, breached: breachedSuffixes.has(entry.suffix) });
+      }
     } catch (error) {
       if (signal?.aborted) throwIfAborted(signal);
       if (error?.name === 'AbortError') throw error;
@@ -126,6 +156,7 @@ export function friendlyBackendError(error) {
   if (/не должна превышать 160 символов/.test(message)) return 'Подсказка к мастер-паролю не должна превышать 160 символов.';
   if (/недопустимые управляющие символы/.test(message)) return 'Подсказка содержит недопустимые управляющие символы. Используйте обычный текст.';
   if (/не должна содержать слова, начало, окончание/.test(message)) return 'Подсказка для экрана входа не должна содержать слова, первые/последние символы, последовательности цифр или фрагменты мастер-пароля. Выберите нейтральный образ.';
+  if (/добавление подсказки в мастере восстановления запрещено/.test(message)) return 'Добавлять подсказку во время восстановления нельзя. Сначала войдите с новым мастер-паролем и настройте подсказку в разделе «Настройки».';
   if (/разблокируйте хранилище для управления подсказкой/.test(message)) return 'Разблокируйте хранилище, чтобы изменить или удалить подсказку.';
   if (/подтверждение аутентификатора отменено/.test(message)) return 'Подтверждение аутентификатора отменено. Файлы хранилища не изменены.';
   if (/не поддерживает webauthn prf/.test(message)) return 'Выбранный аутентификатор не поддерживает WebAuthn PRF. Используйте Windows Hello (Windows 11) или совместимый FIDO2-ключ.';
@@ -245,6 +276,12 @@ export function createClipboardController(clipboard, seconds, onError = () => {}
       clearTimeout(timer);
       try {
         await clipboard.writeText(value);
+        if (current !== generation) {
+          // Cancelled while writeText was in flight (e.g. session locked):
+          // remove only if still unchanged so newer user clipboard text survives.
+          try { await clearClipboardIfUnchanged(clipboard, value); } catch { /* ignore */ }
+          return false;
+        }
         timer = setTimeout(async () => {
           if (current !== generation) return;
           try {

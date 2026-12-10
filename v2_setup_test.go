@@ -52,8 +52,12 @@ func TestFirstRunCreatesV2OnlyAndSupportsRestart(t *testing.T) {
     again := NewApp()
     if needsTOTP, err := again.LoginV2(migrationTestPassword); err != nil || needsTOTP { t.Fatalf("login after save = (%v, %v)", needsTOTP, err) }
     records, err := again.GetAccounts()
-    if err != nil || len(records) != 1 || records[0].Password != "synthetic-only" {
+    if err != nil || len(records) != 1 {
         t.Fatalf("reopened accounts = (%+v, %v)", records, err)
+    }
+    pw, pwErr := again.GetAccountPassword(records[0].ID)
+    if pwErr != nil || pw != "synthetic-only" {
+        t.Fatalf("reopened password = (%q, %v)", pw, pwErr)
     }
     again.Logout()
     if err := app.CreateV2Vault(migrationTestPassword); !errors.Is(err, ErrVaultAlreadyInitialized) {

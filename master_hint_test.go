@@ -289,21 +289,41 @@ func TestMasterPasswordHintPasswordChangeAndRecoveryReset(t *testing.T) {
 		t.Fatalf("cancelled recovery reset altered hint: %+v", st)
 	}
 
-	// 5. Confirm recovery reset with new confirmed hint -> updates to hint3.
+	// 5. Setting a hint during recovery reset must be rejected so a reset password
+	// can never be written in plaintext without password-vs-hint verification.
 	tokenSet, err := app.PrepareRecoverySharesReset(shares[0], shares[2], "", pass3, pass3, false)
 	if err != nil {
 		t.Fatalf("PrepareRecoverySharesReset set: %v", err)
 	}
-	if err := app.ConfirmRecoveryKeyResetWithHint(tokenSet, "set", hint3); err != nil {
-		t.Fatalf("ConfirmRecoveryKeyResetWithHint set: %v", err)
+	if err := app.ConfirmRecoveryKeyResetWithHint(tokenSet, "set", pass3); !errors.Is(err, errMasterHintSetDuringRecovery) {
+		t.Fatalf("expected errMasterHintSetDuringRecovery for plaintext password hint during recovery, got %v", err)
 	}
-	if st := app.GetVaultStatus(); st.MasterPasswordHint != hint3 {
-		t.Fatalf("expected hint3 after recovery reset, got %+v", st)
+	if err := app.ConfirmRecoveryKeyResetWithHint(tokenSet, "set", hint3); !errors.Is(err, errMasterHintSetDuringRecovery) {
+		t.Fatalf("expected errMasterHintSetDuringRecovery for neutral hint during recovery, got %v", err)
+	}
+	if st := app.GetVaultStatus(); st.MasterPasswordHint != hint2 {
+		t.Fatalf("rejected recovery hint altered hint: %+v", st)
+	}
+	// Confirming recovery reset with "delete" removes the stale hint cleanly.
+	if err := app.ConfirmRecoveryKeyResetWithHint(tokenSet, "delete", ""); err != nil {
+		t.Fatalf("ConfirmRecoveryKeyResetWithHint delete: %v", err)
+	}
+	if st := app.GetVaultStatus(); st.MasterPasswordHint != "" {
+		t.Fatalf("expected stale hint removed after recovery reset, got %+v", st)
 	}
 
-	// 6. Password change with "delete" removes hint3 cleanly.
+	// 6. After signing in with the new password, setting a hint validates against pass3.
 	if _, err := app.LoginV2(pass3); err != nil {
 		t.Fatalf("LoginV2 pass3: %v", err)
+	}
+	if _, err := app.SetMasterPasswordHint(pass3, "", pass3, true); !errors.Is(err, errMasterHintRevealsPassword) {
+		t.Fatalf("expected errMasterHintRevealsPassword after re-login, got %v", err)
+	}
+	if _, err := app.SetMasterPasswordHint(pass3, "", hint3, true); err != nil {
+		t.Fatalf("SetMasterPasswordHint after re-login: %v", err)
+	}
+	if st := app.GetVaultStatus(); st.MasterPasswordHint != hint3 {
+		t.Fatalf("expected hint3 after re-login set, got %+v", st)
 	}
 	if err := app.ChangeMasterPasswordWithHint(pass3, pass1, pass1, "", "delete", ""); err != nil {
 		t.Fatalf("ChangeMasterPasswordWithHint delete: %v", err)

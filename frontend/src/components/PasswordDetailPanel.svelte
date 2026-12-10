@@ -6,14 +6,15 @@
   import { GetAccountTOTPCode } from '../../wailsjs/go/main/App.js';
 
   export let account;
-  export let allAccounts = [];
   export let visible = false;
+  export let revealedPassword = '';
 
   const dispatch = createEventDispatcher();
   $: label = accountLabel(account);
   $: domain = displayDomain(account?.url);
   $: safeUrl = safeExternalURL(account?.url);
-  $: health = accountHealthFlags(account, allAccounts);
+  $: hasTOTP = Boolean(account?.hasTOTP || account?.totpSecret);
+  $: health = accountHealthFlags(account);
   $: updatedText = formatUpdatedDate(account?.updatedAt);
   $: history = Array.isArray(account?.passwordHistory) ? account.passwordHistory : [];
 
@@ -59,7 +60,7 @@
     }, 1000);
   }
 
-  $: if (account?.id && account?.totpSecret) {
+  $: if (account?.id && hasTOTP) {
     if (totpAccountId !== account.id) startTOTP(account.id);
   } else if (totpAccountId) {
     stopTOTP();
@@ -120,15 +121,15 @@
       <div class="detail-label-row">
         <span class="detail-label">Пароль</span>
         <span class="strength-badge tone-{health.strength.tone}">
-          {health.strength.label} · {health.strength.bits} бит
+          {health.strength.label}
         </span>
       </div>
       <div class="detail-value-row">
-        <span class="detail-value mono" class:exposed={visible}>{visible ? account.password : '••••••••••••'}</span>
+        <span class="detail-value mono" class:exposed={visible}>{visible ? (revealedPassword || '••••••••••••') : '••••••••••••'}</span>
         <button type="button" class="icon-button" aria-label={visible ? 'Скрыть пароль в карточке' : 'Показать пароль в карточке'} aria-pressed={visible} on:click={() => dispatch('toggle', account.id)}>
           <Icon name={visible ? 'eyeOff' : 'eye'} size={17}/>
         </button>
-        <button type="button" class="icon-button" aria-label="Скопировать пароль из карточки" title="Скопировать пароль" on:click={() => dispatch('copy', account.password)}>
+        <button type="button" class="icon-button" aria-label="Скопировать пароль из карточки" title="Скопировать пароль" on:click={() => dispatch('copyPassword', account.id)}>
           <Icon name="copy" size={17}/>
         </button>
       </div>
@@ -149,7 +150,7 @@
       {/if}
     </div>
 
-    {#if account.totpSecret}
+    {#if hasTOTP}
       <div class="detail-field totp-card">
         <div class="detail-label-row">
           <span class="detail-label">Одноразовый код 2FA (TOTP)</span>
@@ -158,7 +159,7 @@
         <div class="detail-value-row">
           <code class="totp-big-code">{totpCode ? `${totpCode.slice(0, 3)} ${totpCode.slice(3)}` : '··· ···'}</code>
           {#if totpCode}
-            <button type="button" class="icon-button" aria-label="Скопировать 2FA-код из карточки" title="Скопировать код 2FA" on:click={() => dispatch('copy', totpCode)}>
+            <button type="button" class="icon-button" aria-label="Скопировать 2FA-код из карточки" title="Скопировать код 2FA" on:click={() => dispatch('copyTOTP', { id: account.id, code: totpCode })}>
               <Icon name="copy" size={17}/>
             </button>
           {/if}
@@ -197,13 +198,13 @@
       <details class="detail-history">
         <summary>История паролей ({history.length})</summary>
         <ul>
-          {#each history as item}
+          {#each history as item, idx}
             <li>
               <div>
                 <code class="history-mask">••••••••</code>
                 <small>{formatUpdatedDate(item.changedAt)}</small>
               </div>
-              <button type="button" class="icon-button" aria-label="Скопировать предыдущий пароль" title="Скопировать старый пароль" on:click={() => dispatch('copy', item.password)}>
+              <button type="button" class="icon-button" aria-label="Скопировать предыдущий пароль" title="Скопировать старый пароль" on:click={() => dispatch('copyHistory', { id: account.id, index: item.index ?? idx })}>
                 <Icon name="copy" size={15}/>
               </button>
             </li>

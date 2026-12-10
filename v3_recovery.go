@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 	"unicode/utf8"
@@ -14,6 +17,26 @@ import (
 	"password-saver/internal/replicastore"
 )
 
+const (
+	v3RecoveryJournalFile   = "v3-recovery-journal.json"
+	v3StageVaultFile        = "v3-stage-vault.v2.enc"
+	v3StageWorkspaceFile    = "v3-stage-workspace.v2.enc"
+	v3StageLocalFile        = "v3-stage-local.v2.enc"
+	v3RecoveryJournalMaxLen = 8192
+)
+
+type v3RecoveryJournal struct {
+	Version            int    `json:"version"`
+	Phase              string `json:"phase"` // "staged" | "committed"
+	VaultOldSHA256     string `json:"vaultOldSHA256"`
+	VaultNewSHA256     string `json:"vaultNewSHA256"`
+	WorkspaceOldSHA256 string `json:"workspaceOldSHA256"`
+	WorkspaceNewSHA256 string `json:"workspaceNewSHA256"`
+	HasLocal           bool   `json:"hasLocal,omitempty"`
+	LocalOldSHA256     string `json:"localOldSHA256,omitempty"`
+	LocalNewSHA256     string `json:"localNewSHA256,omitempty"`
+}
+
 var (
 	errV3RecoveryNotActive = errors.New("рабочая копия v3 не обнаружена; используйте обычное восстановление v2")
 	errV3RecoveryBusy      = errors.New("завершите или отмените активную операцию обмена устройств перед изменением ключа восстановления v3")
@@ -21,20 +44,19 @@ var (
 )
 
 type v3RecoveryResetChallenge struct {
-	token             string
-	expires           time.Time
-	timer             *time.Timer
-	disk              recoveryKeyDisk
-	replacementVault  []byte
-	wsDir             string
-	wsOrig            []byte
-	wsDigest          [32]byte
-	replacementWS     []byte
-	hasLocal          bool
-	localOrig         []byte
-	localDigest       [32]byte
-	replacementLocal  []byte
-	newPasswordDigest [32]byte
+	token            string
+	expires          time.Time
+	timer            *time.Timer
+	disk             recoveryKeyDisk
+	replacementVault []byte
+	wsDir            string
+	wsOrig           []byte
+	wsDigest         [32]byte
+	replacementWS    []byte
+	hasLocal         bool
+	localOrig        []byte
+	localDigest      [32]byte
+	replacementLocal []byte
 }
 
 type v3RecoveryOp uint8
@@ -164,6 +186,12 @@ func (a *App) manageV3Recovery(password, code, key string, op v3RecoveryOp) (str
 	defer vaultActivationMu.Unlock()
 	v2VaultFileMu.Lock()
 	defer v2VaultFileMu.Unlock()
+
+	if dir, dirErr := activeVaultStorageDirectory(); dirErr == nil {
+		if recErr := reconcileV3RecoveryJournalLocked(dir); recErr != nil {
+			return "", nil, recErr
+		}
+	}
 
 	disk, err := captureRecoveryKeyDisk()
 	if err != nil {
@@ -389,15 +417,21 @@ func (a *App) manageV3Recovery(password, code, key string, op v3RecoveryOp) (str
 		}
 	}
 
-	// Commit workspace files atomically with rollback if vault commit fails.
-	if err := commitV3WorkspaceFiles(wsPath, wsOrig, wsDigest, newWSBytes, cfg.Local, localPath, localOrig, localDigest, newLocalBytes, func() error {
-		return disk.commit(newVaultBytes, func() error {
-			if expired() {
-				return errRecoveryKeyLocked
-			}
-			return nil
-		})
-	}); err != nil {
+	// Commit workspace and vault files via a durable recovery journal so an
+	// interrupted write or failed rollback can never leave mixed credentials.
+	if err := commitV3WorkspaceFiles(
+		paths.v2, disk.primary.hash.digest, newVaultBytes, disk.backup,
+		wsPath, wsOrig, wsDigest, newWSBytes,
+		cfg.Local, localPath, localOrig, localDigest, newLocalBytes,
+		func() error {
+			return disk.commit(newVaultBytes, func() error {
+				if expired() {
+					return errRecoveryKeyLocked
+				}
+				return nil
+			})
+		},
+	); err != nil {
 		clear(shares)
 		closeSession = true
 		return "", nil, err
@@ -431,11 +465,278 @@ func (a *App) manageV3Recovery(password, code, key string, op v3RecoveryOp) (str
 	return generated, nil, nil
 }
 
+func parseSHA256Hex(raw string) ([32]byte, bool) {
+	var out [32]byte
+	b, err := hex.DecodeString(raw)
+	if err != nil || len(b) != 32 {
+		return out, false
+	}
+	copy(out[:], b)
+	return out, true
+}
+
+func cleanupV3RecoveryArtifacts(wsDir string) {
+	for _, name := range []string{v3RecoveryJournalFile, v3StageVaultFile, v3StageWorkspaceFile, v3StageLocalFile} {
+		_ = os.Remove(filepath.Join(wsDir, name))
+	}
+	_ = syncVaultDirectory(wsDir)
+}
+
+func v3FileMatchesDigest(path string, expected [32]byte) (bool, error) {
+	cur, err := readOptionalV2Revision(path)
+	if err != nil {
+		return false, err
+	}
+	rev := revisionOf(cur)
+	return rev.present && rev.digest == expected, nil
+}
+
+// reconcileV3RecoveryJournal recovers any interrupted v3 recovery commit before
+// opening vault.v2.enc or v3-workspace containers. Callers must NOT hold
+// vaultActivationMu or v2VaultFileMu.
+func reconcileV3RecoveryJournal(directory string) error {
+	vaultActivationMu.Lock()
+	defer vaultActivationMu.Unlock()
+	v2VaultFileMu.Lock()
+	defer v2VaultFileMu.Unlock()
+	return reconcileV3RecoveryJournalLocked(directory)
+}
+
+// reconcileV3RecoveryJournalLocked finishes or cleans up a pending v3 recovery
+// transaction. Caller must hold vaultActivationMu and v2VaultFileMu.
+func reconcileV3RecoveryJournalLocked(directory string) error {
+	if !deviceWorkspaceOnDisk(directory) {
+		return nil
+	}
+	wsDir := filepath.Join(directory, "v3-workspace")
+	if err := validateDeviceDirectory(wsDir, false); err != nil {
+		return err
+	}
+	journalPath := filepath.Join(wsDir, v3RecoveryJournalFile)
+	raw, err := readStorageFile(journalPath, v3RecoveryJournalMaxLen)
+	if errors.Is(err, os.ErrNotExist) {
+		// No journal exists; clean up any orphan staged files from an aborted staging step.
+		for _, name := range []string{v3StageVaultFile, v3StageWorkspaceFile, v3StageLocalFile} {
+			p := filepath.Join(wsDir, name)
+			if _, stErr := os.Lstat(p); stErr == nil {
+				_ = os.Remove(p)
+			}
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	var j v3RecoveryJournal
+	if err := json.Unmarshal(raw, &j); err != nil || j.Version != 1 {
+		return ErrVaultV2Corrupt
+	}
+	vaultOld, ok1 := parseSHA256Hex(j.VaultOldSHA256)
+	vaultNew, ok2 := parseSHA256Hex(j.VaultNewSHA256)
+	wsOld, ok3 := parseSHA256Hex(j.WorkspaceOldSHA256)
+	wsNew, ok4 := parseSHA256Hex(j.WorkspaceNewSHA256)
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		return ErrVaultV2Corrupt
+	}
+	var localOld, localNew [32]byte
+	if j.HasLocal {
+		var ok5, ok6 bool
+		localOld, ok5 = parseSHA256Hex(j.LocalOldSHA256)
+		localNew, ok6 = parseSHA256Hex(j.LocalNewSHA256)
+		if !ok5 || !ok6 {
+			return ErrVaultV2Corrupt
+		}
+	}
+
+	paths := vaultPaths(directory)
+	wsPath := filepath.Join(wsDir, "workspace.v2.enc")
+	localPath := filepath.Join(wsDir, "local.v2.enc")
+
+	switch j.Phase {
+	case "staged":
+		// Nothing live should have been promoted yet; verify before cleaning up.
+		vIsNew, err := v3FileMatchesDigest(paths.v2, vaultNew)
+		if err != nil {
+			return err
+		}
+		wsIsNew, err := v3FileMatchesDigest(wsPath, wsNew)
+		if err != nil {
+			return err
+		}
+		localIsNew := false
+		if j.HasLocal {
+			localIsNew, err = v3FileMatchesDigest(localPath, localNew)
+			if err != nil {
+				return err
+			}
+		}
+		if vIsNew || wsIsNew || localIsNew {
+			return ErrVaultV2Corrupt
+		}
+		_ = vaultOld
+		_ = wsOld
+		_ = localOld
+		cleanupV3RecoveryArtifacts(wsDir)
+		return nil
+
+	case "committed":
+		// Roll forward idempotently so vault.v2.enc, vault.v2.enc.bak,
+		// workspace.v2.enc, and optional local.v2.enc all converge to NewSHA256.
+		applyTarget := func(targetPath, stageName string, expectedOld, expectedNew [32]byte, allowMissing bool) error {
+			cur, err := readOptionalV2Revision(targetPath)
+			if err != nil {
+				return err
+			}
+			rev := revisionOf(cur)
+			if rev.present && rev.digest == expectedNew {
+				return nil
+			}
+			if !allowMissing && (!rev.present || (rev.digest != expectedOld && rev.digest != expectedNew)) {
+				return ErrVaultV2Corrupt
+			}
+			stageBytes, err := readV2File(filepath.Join(wsDir, stageName))
+			if err != nil {
+				return err
+			}
+			if sha256.Sum256(stageBytes) != expectedNew {
+				return ErrVaultV2Corrupt
+			}
+			return writeFileAtomicChecked(targetPath, stageBytes, func() error {
+				now, err := readOptionalV2Revision(targetPath)
+				if err != nil {
+					return err
+				}
+				nowRev := revisionOf(now)
+				if nowRev.present && nowRev.digest == expectedNew {
+					return nil
+				}
+				if !allowMissing && (!nowRev.present || nowRev.digest != expectedOld) {
+					return ErrVaultSessionChanged
+				}
+				return nil
+			})
+		}
+
+		if err := applyTarget(wsPath, v3StageWorkspaceFile, wsOld, wsNew, false); err != nil {
+			return err
+		}
+		if j.HasLocal {
+			if err := applyTarget(localPath, v3StageLocalFile, localOld, localNew, false); err != nil {
+				return err
+			}
+		}
+		if err := applyTarget(paths.v2+".bak", v3StageVaultFile, vaultOld, vaultNew, true); err != nil {
+			return err
+		}
+		if err := applyTarget(paths.v2, v3StageVaultFile, vaultOld, vaultNew, false); err != nil {
+			return err
+		}
+
+		// Final verification that every live container (including vault.v2.enc.bak)
+		// matches the committed set before deleting the journal.
+		for _, check := range []struct {
+			path   string
+			digest [32]byte
+		}{
+			{paths.v2, vaultNew},
+			{paths.v2 + ".bak", vaultNew},
+			{wsPath, wsNew},
+		} {
+			ok, err := v3FileMatchesDigest(check.path, check.digest)
+			if err != nil || !ok {
+				return ErrVaultV2Corrupt
+			}
+		}
+		if j.HasLocal {
+			ok, err := v3FileMatchesDigest(localPath, localNew)
+			if err != nil || !ok {
+				return ErrVaultV2Corrupt
+			}
+		}
+		cleanupV3RecoveryArtifacts(wsDir)
+		return nil
+
+	default:
+		return ErrVaultV2Corrupt
+	}
+}
+
+var v3WorkspaceWriteFile = writeFileAtomicChecked
+
+func v3BackupMatchesRevision(backupPath string, expected recoveryKeyRevision) (bool, error) {
+	cur, err := readOptionalV2Revision(backupPath)
+	if err != nil {
+		return false, err
+	}
+	rev := revisionOf(cur)
+	if !expected.hash.present {
+		return !rev.present, nil
+	}
+	return rev.present && rev.digest == expected.hash.digest, nil
+}
+
 func commitV3WorkspaceFiles(
+	vaultPath string, vaultDigest [32]byte, newVault []byte, backupOrig recoveryKeyRevision,
 	wsPath string, wsOrig []byte, wsDigest [32]byte, newWS []byte,
 	hasLocal bool, localPath string, localOrig []byte, localDigest [32]byte, newLocal []byte,
 	commitVault func() error,
 ) error {
+	wsDir := filepath.Dir(wsPath)
+	backupPath := vaultPath + ".bak"
+	vaultNewDigest := sha256.Sum256(newVault)
+	wsNewDigest := sha256.Sum256(newWS)
+	var localNewDigest [32]byte
+	if hasLocal {
+		localNewDigest = sha256.Sum256(newLocal)
+	}
+
+	journal := v3RecoveryJournal{
+		Version:            1,
+		Phase:              "staged",
+		VaultOldSHA256:     hex.EncodeToString(vaultDigest[:]),
+		VaultNewSHA256:     hex.EncodeToString(vaultNewDigest[:]),
+		WorkspaceOldSHA256: hex.EncodeToString(wsDigest[:]),
+		WorkspaceNewSHA256: hex.EncodeToString(wsNewDigest[:]),
+		HasLocal:           hasLocal,
+	}
+	if hasLocal {
+		journal.LocalOldSHA256 = hex.EncodeToString(localDigest[:])
+		journal.LocalNewSHA256 = hex.EncodeToString(localNewDigest[:])
+	}
+
+	// Phase 1: durably stage all encrypted target containers inside v3-workspace
+	// before touching any live file.
+	stageVaultPath := filepath.Join(wsDir, v3StageVaultFile)
+	stageWSPath := filepath.Join(wsDir, v3StageWorkspaceFile)
+	stageLocalPath := filepath.Join(wsDir, v3StageLocalFile)
+	journalPath := filepath.Join(wsDir, v3RecoveryJournalFile)
+
+	if err := v3WorkspaceWriteFile(stageVaultPath, newVault, func() error { return nil }); err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
+	}
+	if err := v3WorkspaceWriteFile(stageWSPath, newWS, func() error { return nil }); err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
+	}
+	if hasLocal {
+		if err := v3WorkspaceWriteFile(stageLocalPath, newLocal, func() error { return nil }); err != nil {
+			cleanupV3RecoveryArtifacts(wsDir)
+			return err
+		}
+	}
+
+	stagedBytes, err := json.Marshal(journal)
+	if err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
+	}
+	if err := v3WorkspaceWriteFile(journalPath, stagedBytes, func() error { return nil }); err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
+	}
+
 	checkWS := func() error {
 		cur, err := readOptionalV2Revision(wsPath)
 		if err != nil {
@@ -446,35 +747,179 @@ func commitV3WorkspaceFiles(
 		}
 		return nil
 	}
-	if err := writeFileAtomicChecked(wsPath, newWS, checkWS); err != nil {
+	checkLocal := func() error {
+		cur, err := readOptionalV2Revision(localPath)
+		if err != nil {
+			return err
+		}
+		if revisionOf(cur).digest != localDigest {
+			return ErrVaultSessionChanged
+		}
+		return nil
+	}
+	checkVaultOrig := func() error {
+		cur, err := readOptionalV2Revision(vaultPath)
+		if err != nil {
+			return err
+		}
+		if revisionOf(cur).digest != vaultDigest {
+			return ErrVaultSessionChanged
+		}
+		return nil
+	}
+
+	if err := checkWS(); err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
 		return err
 	}
-	rollbackWS := func() {
-		_ = writeFileAtomicChecked(wsPath, wsOrig, func() error { return nil })
+	if hasLocal {
+		if err := checkLocal(); err != nil {
+			cleanupV3RecoveryArtifacts(wsDir)
+			return err
+		}
+	}
+	if err := checkVaultOrig(); err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
+	}
+
+	// Phase 2: record durable "committed" intent before mutating live containers.
+	// Single strict invariant from here on: the journal is NEVER removed unless
+	// EVERY live target (vault.v2.enc, vault.v2.enc.bak, workspace.v2.enc, and
+	// optional local.v2.enc) is verified on disk to be uniformly OLD or NEW.
+	journal.Phase = "committed"
+	committedBytes, err := json.Marshal(journal)
+	if err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
+	}
+	if err := v3WorkspaceWriteFile(journalPath, committedBytes, func() error { return nil }); err != nil {
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
+	}
+
+	allTargetsMatchOld := func() bool {
+		if ok, err := v3FileMatchesDigest(vaultPath, vaultDigest); err != nil || !ok {
+			return false
+		}
+		if ok, err := v3BackupMatchesRevision(backupPath, backupOrig); err != nil || !ok {
+			return false
+		}
+		if ok, err := v3FileMatchesDigest(wsPath, wsDigest); err != nil || !ok {
+			return false
+		}
+		if hasLocal {
+			if ok, err := v3FileMatchesDigest(localPath, localDigest); err != nil || !ok {
+				return false
+			}
+		}
+		return true
+	}
+
+	allTargetsMatchNew := func() bool {
+		if ok, err := v3FileMatchesDigest(vaultPath, vaultNewDigest); err != nil || !ok {
+			return false
+		}
+		if ok, err := v3FileMatchesDigest(backupPath, vaultNewDigest); err != nil || !ok {
+			return false
+		}
+		if ok, err := v3FileMatchesDigest(wsPath, wsNewDigest); err != nil || !ok {
+			return false
+		}
+		if hasLocal {
+			if ok, err := v3FileMatchesDigest(localPath, localNewDigest); err != nil || !ok {
+				return false
+			}
+		}
+		return true
+	}
+
+	rollbackTargets := func(includeWS, includeLocal, includeBackup bool) error {
+		var errs []error
+		if includeBackup {
+			if backupOrig.hash.present {
+				if rbErr := v3WorkspaceWriteFile(backupPath, backupOrig.data, func() error { return nil }); rbErr != nil {
+					errs = append(errs, fmt.Errorf("rollback vault.v2.enc.bak: %w", rbErr))
+				}
+			} else {
+				if rmErr := os.Remove(backupPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+					errs = append(errs, fmt.Errorf("remove vault.v2.enc.bak: %w", rmErr))
+				} else if syncErr := syncVaultDirectory(filepath.Dir(backupPath)); syncErr != nil {
+					errs = append(errs, fmt.Errorf("sync vault.v2.enc.bak removal: %w", syncErr))
+				}
+			}
+			if ok, chkErr := v3BackupMatchesRevision(backupPath, backupOrig); chkErr != nil || !ok {
+				errs = append(errs, fmt.Errorf("verify rollback vault.v2.enc.bak: %w", errors.Join(chkErr, ErrVaultV2Corrupt)))
+			}
+		}
+		if includeLocal {
+			if rbErr := v3WorkspaceWriteFile(localPath, localOrig, func() error { return nil }); rbErr != nil {
+				errs = append(errs, fmt.Errorf("rollback local.v2.enc: %w", rbErr))
+			} else if ok, chkErr := v3FileMatchesDigest(localPath, localDigest); chkErr != nil || !ok {
+				errs = append(errs, fmt.Errorf("verify rollback local.v2.enc: %w", errors.Join(chkErr, ErrVaultV2Corrupt)))
+			}
+		}
+		if includeWS {
+			if rbErr := v3WorkspaceWriteFile(wsPath, wsOrig, func() error { return nil }); rbErr != nil {
+				errs = append(errs, fmt.Errorf("rollback workspace.v2.enc: %w", rbErr))
+			} else if ok, chkErr := v3FileMatchesDigest(wsPath, wsDigest); chkErr != nil || !ok {
+				errs = append(errs, fmt.Errorf("verify rollback workspace.v2.enc: %w", errors.Join(chkErr, ErrVaultV2Corrupt)))
+			}
+		}
+		return errors.Join(errs...)
+	}
+
+	if err := v3WorkspaceWriteFile(wsPath, newWS, checkWS); err != nil {
+		if allTargetsMatchOld() {
+			cleanupV3RecoveryArtifacts(wsDir)
+			return err
+		}
+		// wsPath may have been replaced before a directory sync error; roll back
+		// and delete the journal ONLY if every file is verified back at OLD.
+		rbErr := rollbackTargets(true, false, false)
+		if rbErr != nil || !allTargetsMatchOld() {
+			return errors.Join(err, fmt.Errorf("откат рабочей копии v3 не завершён; журнал восстановления сохранён: %w", rbErr))
+		}
+		cleanupV3RecoveryArtifacts(wsDir)
+		return err
 	}
 	if hasLocal {
-		checkLocal := func() error {
-			cur, err := readOptionalV2Revision(localPath)
-			if err != nil {
-				return err
+		if err := v3WorkspaceWriteFile(localPath, newLocal, checkLocal); err != nil {
+			localStillOld, chkErr := v3FileMatchesDigest(localPath, localDigest)
+			needLocalRollback := chkErr != nil || !localStillOld
+			rbErr := rollbackTargets(true, needLocalRollback, false)
+			if rbErr != nil || !allTargetsMatchOld() {
+				return errors.Join(err, fmt.Errorf("откат рабочей копии v3 не завершён; журнал восстановления сохранён: %w", rbErr))
 			}
-			if revisionOf(cur).digest != localDigest {
-				return ErrVaultSessionChanged
-			}
-			return nil
-		}
-		if err := writeFileAtomicChecked(localPath, newLocal, checkLocal); err != nil {
-			rollbackWS()
+			cleanupV3RecoveryArtifacts(wsDir)
 			return err
 		}
 	}
 	if err := commitVault(); err != nil {
-		if hasLocal {
-			_ = writeFileAtomicChecked(localPath, localOrig, func() error { return nil })
+		if allTargetsMatchNew() {
+			cleanupV3RecoveryArtifacts(wsDir)
+			return err
 		}
-		rollbackWS()
+		vaultNowNew, chkErr := v3FileMatchesDigest(vaultPath, vaultNewDigest)
+		if chkErr == nil && vaultNowNew {
+			// Primary vault already switched to NEW; keep the committed journal
+			// intact so next startup reconciles backup/workspace to NEW.
+			return err
+		}
+		backupStillOld, bChkErr := v3BackupMatchesRevision(backupPath, backupOrig)
+		needBackupRollback := bChkErr != nil || !backupStillOld
+		rbErr := rollbackTargets(true, hasLocal, needBackupRollback)
+		if rbErr != nil || !allTargetsMatchOld() {
+			return errors.Join(err, fmt.Errorf("откат рабочей копии v3 не завершён; журнал восстановления сохранён: %w", rbErr))
+		}
+		cleanupV3RecoveryArtifacts(wsDir)
 		return err
 	}
+
+	if !allTargetsMatchNew() {
+		return ErrVaultV2Corrupt
+	}
+	cleanupV3RecoveryArtifacts(wsDir)
 	return nil
 }
 
@@ -503,6 +948,12 @@ func (a *App) PrepareV3RecoveryKeyReset(key, code, newPassword, confirmation str
 	defer vaultActivationMu.Unlock()
 	v2VaultFileMu.Lock()
 	defer v2VaultFileMu.Unlock()
+
+	if dir, dirErr := activeVaultStorageDirectory(); dirErr == nil {
+		if recErr := reconcileV3RecoveryJournalLocked(dir); recErr != nil {
+			return "", recErr
+		}
+	}
 
 	disk, err := captureRecoveryKeyDisk()
 	if err != nil {
@@ -658,19 +1109,18 @@ func (a *App) PrepareV3RecoveryKeyReset(key, code, newPassword, confirmation str
 	}
 	expires := time.Now().Add(recoveryChallengeLifetime)
 	a.pendingV3Recovery = v3RecoveryResetChallenge{
-		token:             token,
-		expires:           expires,
-		disk:              disk,
-		replacementVault:  replacementVault,
-		wsDir:             wsDir,
-		wsOrig:            wsOrig,
-		wsDigest:          wsDigest,
-		replacementWS:     replacementWS,
-		hasLocal:          cfg.Local,
-		localOrig:         localOrig,
-		localDigest:       localDigest,
-		replacementLocal:  replacementLocal,
-		newPasswordDigest: sha256.Sum256([]byte(newPassword)),
+		token:            token,
+		expires:          expires,
+		disk:             disk,
+		replacementVault: replacementVault,
+		wsDir:            wsDir,
+		wsOrig:           wsOrig,
+		wsDigest:         wsDigest,
+		replacementWS:    replacementWS,
+		hasLocal:         cfg.Local,
+		localOrig:        localOrig,
+		localDigest:      localDigest,
+		replacementLocal: replacementLocal,
 	}
 	a.pendingV3Recovery.timer = time.AfterFunc(time.Until(expires), func() {
 		a.CancelV3RecoveryReset(token)
@@ -689,27 +1139,26 @@ func (a *App) PrepareV3RecoverySharesReset(first, second, code, newPassword, con
 }
 
 func (a *App) ConfirmV3RecoveryReset(token string) error {
-	return a.confirmV3RecoveryReset(token, "", "")
+	return a.confirmV3RecoveryReset(token, "")
 }
 
-func (a *App) ConfirmV3RecoveryResetWithHint(token, hintAction, hintText string) error {
-	return a.confirmV3RecoveryReset(token, hintAction, hintText)
+func (a *App) ConfirmV3RecoveryResetWithHint(token, hintAction, _ string) error {
+	return a.confirmV3RecoveryReset(token, hintAction)
 }
 
-func (a *App) confirmV3RecoveryReset(token, hintAction, hintText string) error {
+func (a *App) confirmV3RecoveryReset(token, hintAction string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	pending := a.pendingV3Recovery
 	if !challengeMatches(pending.token, token) {
 		return errV3RecoveryExpired
 	}
-	var cleanedHint string
 	if hintAction != "" {
-		action, cleaned, err := validateHintActionAndText(hintAction, hintText)
+		action, err := validateRecoveryHintAction(hintAction)
 		if err != nil {
 			return err
 		}
-		hintAction, cleanedHint = action, cleaned
+		hintAction = action
 	}
 	defer a.clearV3RecoveryResetLocked()
 	if err := a.requireV3RecoveryBaseLocked(); err != nil {
@@ -721,9 +1170,11 @@ func (a *App) confirmV3RecoveryReset(token, hintAction, hintText string) error {
 	v2VaultFileMu.Lock()
 	defer v2VaultFileMu.Unlock()
 
+	paths := vaultPaths(pending.disk.directory)
 	wsPath := filepath.Join(pending.wsDir, "workspace.v2.enc")
 	localPath := filepath.Join(pending.wsDir, "local.v2.enc")
 	if err := commitV3WorkspaceFiles(
+		paths.v2, pending.disk.primary.hash.digest, pending.replacementVault, pending.disk.backup,
 		wsPath, pending.wsOrig, pending.wsDigest, pending.replacementWS,
 		pending.hasLocal, localPath, pending.localOrig, pending.localDigest, pending.replacementLocal,
 		func() error {
@@ -737,8 +1188,8 @@ func (a *App) confirmV3RecoveryReset(token, hintAction, hintText string) error {
 	); err != nil {
 		return err
 	}
-	if hintAction != "" {
-		_ = applyMasterHintAction(pending.disk.directory, hintAction, cleanedHint)
+	if hintAction != "" && hintAction != "none" {
+		_ = applyMasterHintAction(pending.disk.directory, hintAction, "")
 	}
 	a.totpFailures, a.totpBlockedUntil = 0, time.Time{}
 	return nil
