@@ -1,16 +1,19 @@
 <script>
+  const bulbColors = ['#ffd166', '#ff5d73', '#64d2ff', '#5ee6a8', '#ffb74d'];
   const bulbs = Array.from({ length: 18 }, (_, i) => {
-    const colors = ['#ffd166', '#ff5d73', '#64d2ff', '#5ee6a8', '#ffb74d'];
     const t = (i + 0.5) / 18;
-    const x = t * 1000;
-    // Gentle double swag along the top edge
-    const wave = Math.sin(t * Math.PI * 4);
-    const y = 10 + Math.abs(wave) * 14;
+    const leftPct = (t * 100).toFixed(2);
+    // Match the 4 gentle swag arcs of the wire: y between 8px and 22px
+    const arcPos = (t * 4) % 1;
+    const sag = 4 * arcPos * (1 - arcPos); // 0 at peaks, 1 at center of each swag
+    const topPx = (7 + sag * 15).toFixed(1);
+    const tiltDeg = ((0.5 - arcPos) * 14).toFixed(1);
     return {
-      x: Math.round(x),
-      y: Math.round(y),
-      color: colors[i % colors.length],
-      delay: ((i % 5) * 0.45).toFixed(2),
+      leftPct,
+      topPx,
+      tiltDeg,
+      color: bulbColors[i % bulbColors.length],
+      delay: ((i % 5) * 0.48).toFixed(2),
     };
   });
 
@@ -28,22 +31,26 @@
 
 <div class="winter-decor" aria-hidden="true">
   <div class="winter-garland">
-    <svg viewBox="0 0 1000 42" preserveAspectRatio="none" class="garland-svg">
+    <!-- Only the thin cord scales with width; bulbs stay true-aspect CSS teardrops -->
+    <svg viewBox="0 0 1000 32" preserveAspectRatio="none" class="garland-wire">
       <path
-        d="M0 6 Q125 32 250 10 T500 10 T750 10 T1000 6"
+        d="M0 7 Q125 31 250 7 Q375 31 500 7 Q625 31 750 7 Q875 31 1000 7"
         fill="none"
-        stroke="#274b44"
-        stroke-width="2.2"
-        opacity="0.85"
+        stroke="#2a4f47"
+        stroke-width="1.6"
+        vector-effect="non-scaling-stroke"
+        opacity="0.9"
       />
-      {#each bulbs as b}
-        <g class="bulb-group" style="--bulb-color:{b.color}; --bulb-delay:{b.delay}s">
-          <rect x={b.x - 2} y={b.y - 2} width="4" height="4" rx="1" fill="#1d3530"/>
-          <circle cx={b.x} cy={b.y + 7} r="10" class="bulb-glow"/>
-          <ellipse cx={b.x} cy={b.y + 7} rx="3.8" ry="5.5" class="bulb-core"/>
-        </g>
-      {/each}
     </svg>
+    {#each bulbs as b}
+      <span
+        class="garland-bulb"
+        style="left:{b.leftPct}%; top:{b.topPx}px; --bulb-color:{b.color}; --bulb-delay:{b.delay}s; --bulb-tilt:{b.tiltDeg}deg;"
+      >
+        <span class="bulb-cap"></span>
+        <span class="bulb-glass"></span>
+      </span>
+    {/each}
   </div>
 
   <div class="winter-snow">
@@ -70,23 +77,39 @@
     top: 0;
     left: 0;
     right: 0;
-    height: 40px;
+    height: 46px;
   }
-  .garland-svg {
+  .garland-wire {
+    position: absolute;
+    top: 0;
+    left: 0;
     width: 100%;
-    height: 40px;
+    height: 32px;
     display: block;
     overflow: visible;
   }
-  .bulb-glow {
-    fill: var(--bulb-color);
-    opacity: 0.22;
-    animation: garland-twinkle 2.8s ease-in-out var(--bulb-delay) infinite;
+  .garland-bulb {
+    position: absolute;
+    transform: translateX(-50%) rotate(var(--bulb-tilt));
+    transform-origin: top center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
   }
-  .bulb-core {
-    fill: var(--bulb-color);
+  .bulb-cap {
+    width: 5px;
+    height: 4px;
+    border-radius: 1.5px 1.5px 0 0;
+    background: #1d3631;
+  }
+  .bulb-glass {
+    width: 9px;
+    height: 13px;
+    border-radius: 46% 46% 50% 50%;
+    background: radial-gradient(circle at 35% 32%, #ffffffcc 0%, var(--bulb-color) 48%, var(--bulb-color) 100%);
+    box-shadow: 0 0 8px 2px var(--bulb-color), 0 0 18px 4px color-mix(in srgb, var(--bulb-color) 45%, transparent);
     opacity: 0.92;
-    animation: garland-core 2.8s ease-in-out var(--bulb-delay) infinite;
+    animation: garland-twinkle 2.8s ease-in-out var(--bulb-delay) infinite;
   }
   .winter-snow {
     position: absolute;
@@ -113,12 +136,14 @@
     text-shadow: 0 0 6px #7dd3fc88;
   }
   @keyframes garland-twinkle {
-    0%, 100% { opacity: 0.14; }
-    50% { opacity: 0.36; }
-  }
-  @keyframes garland-core {
-    0%, 100% { opacity: 0.72; }
-    50% { opacity: 1; }
+    0%, 100% {
+      opacity: 0.68;
+      filter: brightness(0.92);
+    }
+    50% {
+      opacity: 1;
+      filter: brightness(1.16);
+    }
   }
   @keyframes snowfall {
     0% {
@@ -133,7 +158,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .snowflake { animation: none; top: var(--static-y); }
-    .bulb-glow, .bulb-core { animation: none; }
+    .bulb-glass { animation: none; }
   }
   @media print {
     .winter-decor { display: none; }

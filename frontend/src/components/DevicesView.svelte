@@ -184,13 +184,16 @@
     if (mode === 'managed' && !showManagedOption) return;
     probeResult = null; switchPeerToken = ''; lanDiagnostic = null; pendingLanSwitchHint = false; error = '';
     if (mode === effectiveMode && !pendingTransportSwitch) return;
+    if (mode === effectiveMode && pendingTransportSwitch) {
+      clearSwitchUI();
+      return;
+    }
     if (['ready', 'disconnected'].includes(state.state)) {
+      pendingTransportSwitch = mode;
       if (mode === 'lan') {
         pendingLanSwitchHint = true;
-        showFinishPanel = true;
         return;
       }
-      pendingTransportSwitch = mode;
       switchRelay = mode === 'private' ? 'https://localhost:8443' : '';
       switchToken = '';
       switchCA = '';
@@ -531,8 +534,23 @@
   {#if pendingTransportSwitch}
     <div class="reconnect-box">
       <h3>Переключить способ синхронизации на «{transportLabels[pendingTransportSwitch]}»?</h3>
-      <p class="muted">Локальные записи и очередь сохранятся. Перед переключением проверяется доступность нового сервера.</p>
-      {#if pendingTransportSwitch === 'private'}
+      {#if pendingTransportSwitch === 'lan'}
+        {#if state.state === 'ready'}
+          <p class="muted">Сейчас хранилище привязано к удалённому серверу. Чтобы перейти на прямой обмен по локальной сети, сначала отключите обмен с сервером (все пароли сохранятся), затем вернитесь в локальный режим и подключите ПК по локальной сети.</p>
+          <label class="check"><input type="checkbox" bind:checked={disconnectChecked}/>Хочу отключить обмен с сохранением записей и очереди</label>
+          <div class="button-row">
+            <button class="primary-button" disabled={busy || !disconnectChecked || state.conflicts?.length > 0} on:click={() => action(async () => { await DisconnectV3Exchange(state.sessionID); disconnectChecked = false; }, 'Обмен с сервером отключён. Теперь завершите переход в локальный режим.')}>Отключить обмен</button>
+            <button class="secondary-button" disabled={busy} on:click={clearSwitchUI}>Отмена</button>
+          </div>
+        {:else}
+          <p class="muted">Обмен с удалённым сервером уже отключён. Введите мастер-пароль выше и завершите выход в локальный режим — после этого вы сможете настроить прямой обмен по локальной сети без потери паролей.</p>
+          <div class="button-row">
+            <button class="primary-button" disabled={busy || !password || state.conflicts?.length > 0} on:click={() => securedAction(async () => { await ExportV3AndReturnLocal(password, code); clearSwitchUI(); }, 'Переход в локальный режим завершён. Все записи сохранены.')}>Экспортировать v2 и продолжить локально</button>
+            <button class="secondary-button" disabled={busy} on:click={clearSwitchUI}>Отмена</button>
+          </div>
+        {/if}
+      {:else if pendingTransportSwitch === 'private'}
+        <p class="muted">Локальные записи и очередь сохранятся. Перед переключением проверяется доступность нового сервера.</p>
         <details open><summary>Параметры сервера</summary>
           <label>HTTPS-адрес нового реле<input type="url" autocomplete="off" bind:value={switchRelay}/></label>
           <label>Токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={switchToken}/></label>
@@ -544,6 +562,7 @@
           <button class="secondary-button" disabled={busy} on:click={clearSwitchUI}>Отмена</button>
         </div>
       {:else}
+        <p class="muted">Локальные записи и очередь сохранятся. Перед переключением проверяется доступность нового сервера.</p>
         {#if state.role === 'recipient'}
           <label>Токен второго устройства с основного ПК<input type="password" autocomplete="off" maxlength="64" bind:value={switchToken}/></label>
         {:else}
@@ -1119,7 +1138,7 @@
   .status-banner { padding: 12px 14px; border: 1px solid var(--border); background: var(--surface-soft); border-radius: 10px; margin: 0; font-size: 13px; }
   .error-inline { color: var(--danger); }
   .conflict { display: grid; gap: 8px; margin: 10px 0; }
-  .reconnect-steps { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: 13px; }
+  .reconnect-steps { list-style: none; margin: 0; padding-left: 0; display: grid; gap: 6px; font-size: 13px; }
   .reconnect-steps li.done { color: var(--success); }
   .lan-qr { max-width: 220px; border-radius: 8px; border: 1px solid var(--border); background: #fff; padding: 6px; }
   .reconnect-box { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); display: grid; gap: 10px; }

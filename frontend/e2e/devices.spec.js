@@ -540,7 +540,7 @@ test('finish device exchange button opens disconnect/local-return panel and wint
  await page.getByRole('button',{name:'Завершить обмен устройств',exact:true}).click();
  await expect(page.getByRole('region',{name:'Завершение обмена устройств'})).toBeVisible();
  await page.getByRole('navigation').getByRole('button',{name:'Настройки',exact:true}).click();
- await page.getByRole('button',{name:'Зимняя',exact:true}).click();
+ await page.getByRole('button',{name:'Winter',exact:true}).click();
  await expect(page.locator('html')).toHaveAttribute('data-theme','winter');
  await expect(page.locator('.winter-garland')).toBeVisible();
  await expect(page.locator('.winter-snow')).toBeVisible();

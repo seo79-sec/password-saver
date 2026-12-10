@@ -39,7 +39,7 @@
 </header>
 
 <style>
-  .window-bar { position:sticky; top:0; z-index:210; height:var(--caption-height); display:flex; background:var(--sidebar); color:var(--text); border-bottom:1px solid var(--border); user-select:none; }
+  .window-bar { position:sticky; top:0; z-index:210; height:var(--caption-height); display:flex; background:var(--bg); color:var(--text); border-bottom:0; user-select:none; }
   .caption { flex:1; display:flex; align-items:center; gap:8px; padding-left:12px; font-size:12.5px; font-weight:600; --wails-draggable:drag; }
   .caption-badge { display:inline-flex; align-items:center; justify-content:center; width:19px; height:19px; border-radius:5px; background:linear-gradient(135deg,#1d7ce8,#17a69c); color:#fff; flex-shrink:0; }
   .caption-badge svg { width:12px; height:12px; stroke:#fff; stroke-width:2.1; fill:none; stroke-linecap:round; stroke-linejoin:round; }

@@ -282,6 +282,10 @@ func (a *App) SelectV3TransportMode(mode string) error {
 		if err := a.devices.save(); err != nil {
 			return err
 		}
+		if a.vault != nil {
+			a.vault.DeviceTransportMode = mode
+		}
+		return nil
 	}
 	return a.updateVault(func(v *Vault) { v.DeviceTransportMode = mode })
 }
