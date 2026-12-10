@@ -163,8 +163,8 @@ func matchTwoFABackupCode(codes []TwoFABackupCode, raw string) int {
 func (a *App) ConfirmAndEnable2FAWithBackupCodes(secret, code string) ([]string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.deviceWorkspaceExistsLocked() {
-		return nil, errDeviceRekey
+	if a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return nil, errDeviceWorkspaceClosed
 	}
 	if a.isLockedLocked() || a.vault == nil {
 		return nil, errors.New("хранилище заблокировано")
@@ -187,11 +187,11 @@ func (a *App) ConfirmAndEnable2FAWithBackupCodes(secret, code string) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	if err := a.updateVault(func(v *Vault) {
+	if err := a.persistLoginVaultLocked(func(v *Vault) {
 		v.TwoFAEnabled = true
 		v.TwoFASecret = pendingSecret
 		v.TwoFABackupCodes = stored
-	}); err != nil {
+	}, true); err != nil {
 		clear(printable)
 		return nil, err
 	}
@@ -228,8 +228,8 @@ func (a *App) GetTwoFABackupStatus() (TwoFABackupStatus, error) {
 func (a *App) GenerateTwoFABackupCodes(currentPassword, totpCode string) ([]string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.deviceWorkspaceExistsLocked() {
-		return nil, errDeviceRekey
+	if a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return nil, errDeviceWorkspaceClosed
 	}
 	if a.isLockedLocked() || a.vault == nil {
 		return nil, errors.New("хранилище заблокировано")
@@ -244,9 +244,9 @@ func (a *App) GenerateTwoFABackupCodes(currentPassword, totpCode string) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	if err := a.updateVault(func(v *Vault) {
+	if err := a.persistLoginVaultLocked(func(v *Vault) {
 		v.TwoFABackupCodes = stored
-	}); err != nil {
+	}, true); err != nil {
 		clear(printable)
 		return nil, err
 	}

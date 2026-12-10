@@ -154,4 +154,25 @@ func TestV3AuthRecoveryFullLifecycleLoginResetDisableAndPostDisconnect(t *testin
 	if owner.devices == nil {
 		t.Fatal("expected v3 workspace auto-opened with new password after auth reset")
 	}
+
+	// 7. Enable 2FA (TOTP + 8 backup codes) directly on an active v3 workspace and verify login enforces 2FA.
+	setup, err := owner.Generate2FA()
+	if err != nil {
+		t.Fatalf("Generate2FA on v3: %v", err)
+	}
+	codes, err := owner.ConfirmAndEnable2FAWithBackupCodes(setup.Secret, currentCode(t, setup.Secret))
+	if err != nil || len(codes) != 8 {
+		t.Fatalf("ConfirmAndEnable2FAWithBackupCodes on v3: len=%d err=%v", len(codes), err)
+	}
+	owner.Logout()
+	needs2FA, err = owner.LoginV2(rotatedTestPassword)
+	if err != nil || !needs2FA {
+		t.Fatalf("expected 2FA required on v3 after enabling TOTP, got needs2FA=%v err=%v", needs2FA, err)
+	}
+	if err := owner.Verify2FA(codes[0]); err != nil {
+		t.Fatalf("Verify2FA with backup code on v3: %v", err)
+	}
+	if owner.devices == nil {
+		t.Fatal("expected v3 workspace activated after Verify2FA")
+	}
 }

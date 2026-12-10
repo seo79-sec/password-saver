@@ -162,14 +162,14 @@ test('relay TLS/token update stays available while disconnected and removal-pend
  }
 });
 
-test('active v3 workspace allows .enc backup import and hides v2 export and TOTP setup',async({page})=>{
+test('active v3 workspace allows .enc backup import and 2FA backup code management while hiding v2 export',async({page})=>{
  await devices(page,{devices:ready});
  await page.getByRole('navigation').getByRole('button',{name:'Хранилища',exact:true}).click();
  await expect(page.getByRole('button',{name:'Проверить целостность копии',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Экспортировать зашифрованную копию',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Импортировать записи из копии',exact:true})).toBeVisible();
  await page.getByRole('navigation').getByRole('button',{name:'Безопасность',exact:true}).click();
- await expect(page.getByRole('button',{name:'Настроить TOTP',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Перевыпустить резервные коды 2FA',exact:true})).toBeVisible();
 });
 
 test('empty queue with matching checkpoint uses short path directly to session confirmation',async({page})=>{
