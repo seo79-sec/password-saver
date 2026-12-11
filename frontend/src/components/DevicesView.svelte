@@ -554,7 +554,7 @@
         <details open><summary>Параметры сервера</summary>
           <label>HTTPS-адрес нового реле<input type="url" autocomplete="off" bind:value={switchRelay}/></label>
           <label>Токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={switchToken}/></label>
-          <label>Доверенный сертификат CA (PEM; пусто для системного доверия)<textarea rows="3" bind:value={switchCA}/></label>
+          <label>Доверенный сертификат CA (PEM; пусто для системного доверия)<textarea rows="3" bind:value={switchCA}></textarea></label>
         </details>
         <div class="button-row">
           <button class="secondary-button" disabled={busy} on:click={() => probeConnection(switchRelay, switchToken, switchCA)}>Проверить подключение</button>
@@ -633,7 +633,7 @@
           <details>
             <summary>Подключение по QR-коду или прямому адресу</summary>
             <label>Локальный адрес основного ПК<input autocomplete="off" placeholder="https://192.168.1.10:..." bind:value={lanHostOrigin}/></label>
-            <label>Текст QR-приглашения<textarea rows="2" bind:value={lanQRText}/></label>
+            <label>Текст QR-приглашения<textarea rows="2" bind:value={lanQRText}></textarea></label>
           </details>
           <button class="secondary-button" disabled={busy || (!lanQRText.trim() && (!lanHostOrigin.trim() || !lanShortCode.trim()))} on:click={() => action(async () => { const p = await JoinV3LANByCode(lanHostOrigin, lanShortCode, lanQRText); if (alive && p?.ownerFingerprint) { fingerprint = p.ownerFingerprint; return `Приглашение от «${p.hostDeviceName}» проверено. Теперь отправьте запрос.`; } })}>Найти приглашение по локальной сети</button>
           {#if state.lanStatus?.joinOwnerFingerprint || state.fingerprint}
@@ -793,7 +793,7 @@
           <details open><summary>Параметры частного HTTPS-сервера</summary>
             <label>HTTPS-адрес реле<input type="url" autocomplete="off" bind:value={relay}/></label>
             <label>Токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={token}/></label>
-            <label>Доверенный сертификат CA (PEM; пусто для системного доверия)<textarea rows="3" bind:value={ca}/></label>
+            <label>Доверенный сертификат CA (PEM; пусто для системного доверия)<textarea rows="3" bind:value={ca}></textarea></label>
           </details>
           <div class="button-row">
             <button class="secondary-button" disabled={busy} on:click={() => probeConnection(relay, token, ca)}>Проверить подключение</button>
@@ -1030,7 +1030,7 @@
       {#if ['ready', 'disconnected', 'removal-pending'].includes(state.state)}
         <details><summary>Исправить доступ или доверие TLS для этого реле</summary>
           <label>Новый токен этого устройства<input type="password" autocomplete="off" maxlength="64" bind:value={token}/></label>
-          <label>Доверенный CA (PEM)<textarea rows="3" bind:value={ca}/></label>
+          <label>Доверенный CA (PEM)<textarea rows="3" bind:value={ca}></textarea></label>
           <div class="button-row">
             <button class="secondary-button" disabled={busy} on:click={() => probeConnection(state.relayURL, token, ca)}>Проверить подключение</button>
             <button class="secondary-button" disabled={busy || !password || !token} on:click={() => securedAction(() => UpdateV3RelayAccess(password, code, token, ca), 'Доступ обновлён.')}>Обновить доступ к реле</button>

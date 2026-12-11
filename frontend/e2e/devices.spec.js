@@ -546,6 +546,9 @@ test('finish device exchange button opens disconnect/local-return panel and wint
  await expect(page.locator('.winter-snow')).toBeVisible();
  await expect(page.locator('.winter-scene-right')).toBeVisible();
  await expect(page.locator('.winter-sidebar-scene')).toBeVisible();
+ await page.setViewportSize({width:1024,height:768});
+ await expect(page.locator('.winter-scene-right')).toBeVisible();
+ await expect(page.locator('.winter-sidebar-scene')).toBeVisible();
  await page.getByRole('button',{name:'Dark',exact:true}).click();
  await expect(page.locator('.winter-sidebar-scene')).toBeHidden();
 });

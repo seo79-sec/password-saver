@@ -52,8 +52,8 @@
   });
 </script>
 <div class="modal-overlay" role="presentation" on:click|self={close}>
-  <section bind:this={panel} class="modal-panel" role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
+  <div bind:this={panel} class="modal-panel" role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
     <header class="modal-header"><h2>{title}</h2><button class="icon-button modal-close" aria-label="Закрыть окно" disabled={busy} on:click={close}><Icon name="close"/></button></header>
     <slot/>
-  </section>
+  </div>
 </div>

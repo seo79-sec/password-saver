@@ -366,9 +366,13 @@
   .sky-sparkle.d2 { animation-delay: 1.2s; }
   .sky-sparkle.d3 { animation-delay: 2.1s; }
   @media (max-width: 1230px) {
-    .winter-scene-right:not(.login-mode) { display: none; }
+    .winter-scene-right:not(.login-mode) {
+      right: 8px;
+      width: 176px;
+      opacity: 0.92;
+    }
   }
-  @media (max-height: 620px) {
+  @media (max-width: 860px), (max-height: 540px) {
     .winter-scene-right:not(.login-mode) { display: none; }
   }
   @media (max-width: 980px) {

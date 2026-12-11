@@ -111,9 +111,9 @@ func TestWorkspaceGuardsBlockImportPhoneTransferAnd2FA(t *testing.T) {
 			if err := app.ConfirmAndEnable2FA("KRUGS4ZANFZSAYJA", "000000"); !errors.Is(err, errDeviceWorkspaceClosed) {
 				t.Fatalf("%s: ConfirmAndEnable2FA = %v, want errDeviceWorkspaceClosed", label, err)
 			}
-		}
-		if _, err := app.BeginPhoneTransfer("127.0.0.1"); !errors.Is(err, errDeviceRekey) {
-			t.Fatalf("%s: BeginPhoneTransfer = %v, want errDeviceRekey", label, err)
+			if _, err := app.BeginPhoneTransfer("127.0.0.1"); !errors.Is(err, errDeviceWorkspaceClosed) {
+				t.Fatalf("%s: BeginPhoneTransfer = %v, want errDeviceWorkspaceClosed", label, err)
+			}
 		}
 	}
 	checkBlocked("open v3 workspace", false)

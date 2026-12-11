@@ -18,7 +18,7 @@
 
 <svelte:window on:resize={refresh}/>
 <header class="window-bar" aria-label="Управление окном">
-  <div class="caption" on:dblclick={WindowToggleMaximise}>
+  <div class="caption" role="presentation" on:dblclick={WindowToggleMaximise}>
     <span class="caption-badge" aria-hidden="true">
       <svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M6 10h12v10H6zM12 14v3"/></svg>
     </span>

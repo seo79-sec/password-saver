@@ -25,8 +25,17 @@
           <stop offset="72%" stop-color="#dceefd"/>
           <stop offset="100%" stop-color="#a5cbe9"/>
         </radialGradient>
+        <radialGradient id="ws-star-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#ffd166" stop-opacity="0.72"/>
+          <stop offset="100%" stop-color="#ffd166" stop-opacity="0"/>
+        </radialGradient>
       </defs>
+      <!-- Subtle twilight sparkles -->
+      <circle class="sidebar-sparkle" cx="18" cy="24" r="1.3" fill="#d8f3ff"/>
+      <circle class="sidebar-sparkle d2" cx="128" cy="22" r="1.2" fill="#ffd166"/>
+      <circle class="sidebar-sparkle d3" cx="176" cy="30" r="1.4" fill="#d8f3ff"/>
       <!-- Pine tree left -->
+      <circle cx="47" cy="16" r="11" fill="url(#ws-star-glow)"/>
       <rect x="44" y="72" width="6" height="14" rx="1.8" fill="#5c3a28"/>
       <path d="M47 18 L28 45 L66 45 Z" fill="#237c62"/>
       <path d="M47 34 L22 63 L72 63 Z" fill="#1b6651"/>
@@ -34,12 +43,12 @@
       <path d="M47 18 L37 33 Q42 36 47 33 Q52 36 57 33 Z" fill="#f3faff"/>
       <path d="M31 45 Q39 50 47 45 Q55 50 63 45 L60 41 Q53 46 47 42 Q41 46 34 41 Z" fill="#e2f3ff"/>
       <path d="M24 63 Q35 69 47 63 Q59 69 70 63 L66 59 Q56 64 47 60 Q38 64 28 59 Z" fill="#d5ecfc"/>
-      <path d="M47 9 L48.9 13.7 L54 14.1 L50.1 17.4 L51.3 22.3 L47 19.6 L42.7 22.3 L43.9 17.4 L40 14.1 L45.1 13.7 Z" fill="#ffd166"/>
-      <circle cx="40" cy="40" r="2.2" fill="#ff5d73"/>
-      <circle cx="55" cy="52" r="2.2" fill="#ffd166"/>
-      <circle cx="36" cy="60" r="2.3" fill="#64d2ff"/>
-      <circle cx="57" cy="70" r="2.3" fill="#ff5d73"/>
-      <circle cx="38" cy="74" r="2.1" fill="#5ee6a8"/>
+      <path class="sidebar-tree-star" d="M47 9 L48.9 13.7 L54 14.1 L50.1 17.4 L51.3 22.3 L47 19.6 L42.7 22.3 L43.9 17.4 L40 14.1 L45.1 13.7 Z" fill="#ffd166"/>
+      <circle class="sidebar-tree-light" cx="40" cy="40" r="2.2" fill="#ff5d73"/>
+      <circle class="sidebar-tree-light d2" cx="55" cy="52" r="2.2" fill="#ffd166"/>
+      <circle class="sidebar-tree-light d3" cx="36" cy="60" r="2.3" fill="#64d2ff"/>
+      <circle class="sidebar-tree-light d1" cx="57" cy="70" r="2.3" fill="#ff5d73"/>
+      <circle class="sidebar-tree-light d2" cx="38" cy="74" r="2.1" fill="#5ee6a8"/>
       <!-- Smaller pine right -->
       <rect x="155" y="76" width="5" height="11" rx="1.5" fill="#5c3a28"/>
       <path d="M157.5 40 L142 64 L173 64 Z" fill="#1b6752"/>
@@ -67,3 +76,40 @@
   </div>
   <div class="sidebar-bottom"><span class="edition-badge">STANDARD</span><small>Локально. Под вашим контролем.</small><button class="text-button" on:click={() => dispatch('lock')}><Icon name="logout" size={18}/><span>Заблокировать</span></button></div>
 </aside>
+
+<style>
+  .sidebar-tree-star {
+    filter: drop-shadow(0 0 4px #ffd166cc);
+    animation: sidebar-star-pulse 3.2s ease-in-out infinite;
+  }
+  .sidebar-tree-light {
+    animation: sidebar-light-twinkle 2.4s ease-in-out infinite;
+  }
+  .sidebar-tree-light.d1 { animation-delay: 0.55s; }
+  .sidebar-tree-light.d2 { animation-delay: 1.1s; }
+  .sidebar-tree-light.d3 { animation-delay: 1.65s; }
+  .sidebar-sparkle {
+    animation: sidebar-light-twinkle 3.4s ease-in-out infinite;
+  }
+  .sidebar-sparkle.d2 { animation-delay: 1.2s; }
+  .sidebar-sparkle.d3 { animation-delay: 2.1s; }
+  @keyframes sidebar-light-twinkle {
+    0%, 100% {
+      opacity: 0.65;
+      filter: brightness(0.92);
+    }
+    50% {
+      opacity: 1;
+      filter: brightness(1.22);
+    }
+  }
+  @keyframes sidebar-star-pulse {
+    0%, 100% { opacity: 0.85; }
+    50% { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-tree-star,
+    .sidebar-tree-light,
+    .sidebar-sparkle { animation: none; }
+  }
+</style>

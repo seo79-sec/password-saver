@@ -300,7 +300,7 @@
         {/if}
         <div class="sheet-key-col">
           <label>Бумажный ключ восстановления (Paper Key)
-            <textarea class="key-display" rows="3" value={paperKit.key} readonly autocomplete="off" spellcheck="false" />
+            <textarea class="key-display" rows="3" value={paperKit.key} readonly autocomplete="off" spellcheck="false"></textarea>
           </label>
           <p class="muted">Отсканируйте QR-код на телефоне, чтобы быстро перенести строку без опечаток, или введите ключ вручную в «Забыли мастер-пароль? Восстановить по ключу → Одиночный ключ».</p>
         </div>
@@ -331,7 +331,7 @@
                 <img class="share-qr-img" src={card.qrCode} alt={`QR-код доли ${card.index} из ${card.total}`} />
               {/if}
               <label class="share-text-label">Текст доли {card.index} из {card.total}
-                <textarea class="key-display" rows="3" value={card.share} readonly autocomplete="off" spellcheck="false" />
+                <textarea class="key-display" rows="3" value={card.share} readonly autocomplete="off" spellcheck="false"></textarea>
               </label>
             </div>
           </div>
@@ -343,7 +343,7 @@
     <p>Сохраните все три доли раздельно, вне этого компьютера. Любые две разные доли одного комплекта восстанавливают доступ. PasswordSaver показывает их один раз.</p>
     {#each printedShares as share, i}
       <label>Доля {i + 1} из 3
-        <textarea class="key-display" rows="2" value={share} readonly autocomplete="off" spellcheck="false" />
+        <textarea class="key-display" rows="2" value={share} readonly autocomplete="off" spellcheck="false"></textarea>
       </label>
     {/each}
     <p class="muted">Не храните две доли вместе или рядом с зашифрованными копиями. Замена комплекта отменяет прежний способ восстановления текущего хранилища.</p>
