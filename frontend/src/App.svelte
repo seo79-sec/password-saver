@@ -1308,7 +1308,7 @@
 </script>
 
 <svelte:window on:mousemove={handleActivity} on:keydown={handleWindowKeydown} on:click={handleActivity} on:touchstart={handleActivity} on:wheel={handleActivity}/>
-{#if theme === 'winter'}<WinterDecor/>{/if}
+{#if theme === 'winter'}<WinterDecor loginScreen={!isLoggedIn}/>{/if}
 {#if toastMessage}<div class="toast" role="status">{toastMessage}</div>{/if}
 {#if !isLoggedIn}
   <LoginView {theme} on:change={e => setTheme(e.detail)}>
