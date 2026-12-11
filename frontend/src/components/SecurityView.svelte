@@ -166,6 +166,10 @@
           <span>Ключ восстановления рабочей копии v3 (Paper Key / доли 2 из 3)</span>
           <strong>{readiness.v3RecoveryConfigured ? 'Настроено' : 'Не настроено'}</strong>
         </li>
+        <li>
+          <span>Аутентификатор WebAuthn PRF (Windows Hello / FIDO2)</span>
+          <strong>{readiness.authRecoveryConfigured ? (readiness.authRecoveryLabel || 'Подключён') : 'Не подключён'}</strong>
+        </li>
       {:else}
         <li>
           <span>Бумажный ключ (Paper Key) или доли (2 из 3)</span>
@@ -215,6 +219,7 @@
       <div class="button-row">
         <button class="primary-button" on:click={() => dispatch('recoveryAction', 'paper-key')}>Бумажный ключ v3 (Paper Key + QR)</button>
         <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'shares-kit')}>Три доли v3 с QR</button>
+        <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'auth-register')}>Аутентификатор PRF</button>
         {#if readiness.v3RecoveryConfigured}
           <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'verify')}>Проверить ключ/доли v3</button>
           <button class="secondary-button" on:click={() => dispatch('recoveryAction', 'disable')}>Отключить ключ v3</button>
@@ -223,21 +228,14 @@
     {/if}
   </section>
 {/if}
-<WindowsHelloPanel {hasHint} {totpEnabled} on:changed on:masterHint/>
-<section class="panel security-section">
-  <div class="section-heading"><span class="item-icon"><Icon name="shield"/></span><div><h2>Пароли в утечках</h2><p class="muted">Сетевая проверка Have I Been Pwned</p></div><strong class="breach-number">{['complete','partial'].includes(breachState) ? breached : '—'}</strong></div>
-  <p>Проверка выполняется только с вашего согласия. На сервер отправляются первые 5 символов SHA-1 хеша, вычисленного на устройстве. Открытые пароли не отправляются.</p>
-  <p class="muted" role="status">{breachState === 'checking' ? 'Проверяем пароли через интернет…' : breachState === 'complete' ? 'Проверка завершена. Результат относится к текущим записям и доступным данным HIBP.' : breachState === 'partial' ? 'Проверка завершена частично: некоторые запросы не удались. Найденные совпадения показаны, остальные пароли не проверены.' : breachState === 'error' ? 'Не удалось завершить проверку. Проверьте подключение и повторите запрос.' : 'Пароли ещё не проверены. Отсутствие результата не означает отсутствие утечек.'}</p>
-  <div class="button-row"><button class="primary-button" disabled={breachState === 'checking' || !total} on:click={() => dispatch('check')}><Icon name="search" size={18}/>{breachState === 'checking' ? 'Проверка…' : 'Проверить через интернет'}</button>{#if breachState === 'checking'}<button class="secondary-button" on:click={() => dispatch('cancel')}>Остановить</button>{/if}{#if breached > 0}<button class="secondary-button" on:click={() => dispatch('risk', 'breached')}>Показать найденные</button>{/if}</div>
-</section>
 <section class="panel security-section">
   <div class="section-heading"><span class="item-icon"><Icon name="qr"/></span><div><h2>Двухфакторная аутентификация</h2><p class="muted">{totpEnabled ? 'TOTP включён для открытого хранилища.' : 'TOTP пока не включён.'}</p></div><span class="state-chip" class:positive={totpEnabled}>{totpEnabled ? 'Включена' : 'Не включена'}</span></div>
   <p class="muted">TOTP защищает вход в приложение на этом устройстве, но не является отдельным фактором шифрования украденного файла хранилища.</p>
-  {#if !totpEnabled && !workspaceActive}
-    <button class="secondary-button" on:click={() => dispatch('totp')}>Настроить TOTP</button>
-  {:else if !totpEnabled && workspaceActive}
-    <p class="muted">Настройка локального TOTP заблокирована при активной рабочей копии v3. Экспортируйте данные через «Устройства» и используйте отдельный профиль v2.</p>
-  {:else if totpEnabled}
+  {#if !totpEnabled}
+    <div class="button-row">
+      <button class="primary-button" on:click={() => dispatch('totp')}>Настроить TOTP</button>
+    </div>
+  {:else}
     {#if backupStatus}
       <p role="status">
         {#if backupStatus.total > 0}
@@ -247,15 +245,20 @@
         {/if}
       </p>
     {/if}
-    {#if !workspaceActive}
-      <div class="button-row">
-        <button class="secondary-button" on:click={openBackupModal}>
-          {backupStatus && backupStatus.total > 0 ? 'Перевыпустить резервные коды 2FA' : 'Выпустить резервные коды 2FA'}
-        </button>
-      </div>
-    {/if}
+    <div class="button-row">
+      <button class="secondary-button" on:click={openBackupModal}>
+        {backupStatus && backupStatus.total > 0 ? 'Перевыпустить резервные коды 2FA' : 'Выпустить резервные коды 2FA'}
+      </button>
+    </div>
   {/if}
   <p class="muted">Для входа используется мастер-пароль{totpEnabled ? ' и код TOTP или одноразовый резервный код 2FA' : ''}. При потере устройства 2FA сбросить TOTP можно на экране входа, подтвердив мастер-пароль и ключ восстановления, две доли или аутентификатор.</p>
+</section>
+<WindowsHelloPanel {hasHint} {totpEnabled} on:changed on:masterHint/>
+<section class="panel security-section">
+  <div class="section-heading"><span class="item-icon"><Icon name="shield"/></span><div><h2>Пароли в утечках</h2><p class="muted">Сетевая проверка Have I Been Pwned</p></div><strong class="breach-number">{['complete','partial'].includes(breachState) ? breached : '—'}</strong></div>
+  <p>Проверка выполняется только с вашего согласия. На сервер отправляются первые 5 символов SHA-1 хеша, вычисленного на устройстве. Открытые пароли не отправляются.</p>
+  <p class="muted" role="status">{breachState === 'checking' ? 'Проверяем пароли через интернет…' : breachState === 'complete' ? 'Проверка завершена. Результат относится к текущим записям и доступным данным HIBP.' : breachState === 'partial' ? 'Проверка завершена частично: некоторые запросы не удались. Найденные совпадения показаны, остальные пароли не проверены.' : breachState === 'error' ? 'Не удалось завершить проверку. Проверьте подключение и повторите запрос.' : 'Пароли ещё не проверены. Отсутствие результата не означает отсутствие утечек.'}</p>
+  <div class="button-row"><button class="primary-button" disabled={breachState === 'checking' || !total} on:click={() => dispatch('check')}><Icon name="search" size={18}/>{breachState === 'checking' ? 'Проверка…' : 'Проверить через интернет'}</button>{#if breachState === 'checking'}<button class="secondary-button" on:click={() => dispatch('cancel')}>Остановить</button>{/if}{#if breached > 0}<button class="secondary-button" on:click={() => dispatch('risk', 'breached')}>Показать найденные</button>{/if}</div>
 </section>
 <section class="panel security-section"><h2>Шифрование и локальная защита</h2><p>Формат: {format || 'не определён'} · AES-256-GCM · Argon2id</p><p class="muted">Хранилище находится на вашем устройстве. Резервную копию следует хранить отдельно. Копия и временные файлы не считаются проверенными до успешной аутентификации.</p><p class="muted">Локальный анализ слабости — эвристика: длина, цифры и символы. Он не гарантирует стойкость пароля.</p></section>
 

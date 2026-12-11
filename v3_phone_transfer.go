@@ -18,12 +18,15 @@ type PhoneTransferInvitation struct {
 	Count      int    `json:"count"`
 }
 
-// PhoneTransferAddresses only lists local IPv4 addresses after full v2 unlock.
+// PhoneTransferAddresses lists local private IPv4 addresses for an unlocked v2 or active v3 vault.
 func (a *App) PhoneTransferAddresses() ([]string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if _, err := a.replicaKeySessionLocked(); err != nil {
 		return nil, err
+	}
+	if a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return nil, errDeviceWorkspaceClosed
 	}
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
@@ -47,8 +50,12 @@ func (a *App) BeginPhoneTransfer(host string) (PhoneTransferInvitation, error) {
 	if _, err := a.replicaKeySessionLocked(); err != nil {
 		return PhoneTransferInvitation{}, err
 	}
-	if a.deviceWorkspaceExistsLocked() {
-		return PhoneTransferInvitation{}, errDeviceRekey
+	if a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return PhoneTransferInvitation{}, errDeviceWorkspaceClosed
+	}
+	accounts, err := a.unlockedAccountsSnapshotLocked()
+	if err != nil {
+		return PhoneTransferInvitation{}, err
 	}
 	allowed := host == "127.0.0.1"
 	addrs, err := net.InterfaceAddrs()
@@ -68,9 +75,9 @@ func (a *App) BeginPhoneTransfer(host string) (PhoneTransferInvitation, error) {
 		a.phoneTransfer.Close()
 		a.phoneTransfer = nil
 	}
-	records := make([]qrtransfer.Record, len(a.vault.Accounts))
+	records := make([]qrtransfer.Record, len(accounts))
 	defer clear(records)
-	for i, r := range a.vault.Accounts {
+	for i, r := range accounts {
 		records[i] = qrtransfer.Record{ID: r.ID, Title: r.Title, Login: r.Login, Password: r.Password, UpdatedAt: r.UpdatedAt}
 	}
 	session, err := qrtransfer.NewSession(host, records)

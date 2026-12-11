@@ -2,6 +2,8 @@
   color-scheme: light;
   background-color:var(--bg);
   color:var(--text);
+  --font-sans:'Segoe UI Variable','Segoe UI',-apple-system,BlinkMacSystemFont,Arial,sans-serif;
+  --font-mono:'Cascadia Mono','Consolas','Courier New',monospace;
   --bg:#f5f8fe; --sidebar:#f8faff; --surface:#fff; --surface-soft:#f6f9ff;
   --text:#14213d; --muted:#607189; --blue:#126de0; --blue-hover:#0a62d7; --button-blue:#126de0;
   --active:#e0edff; --border:#e5ebf5; --success:#16874f; --danger:#c73648;
@@ -15,8 +17,9 @@
   --avatar-amber-bg:#fff4de; --avatar-amber-fg:#a16207; --avatar-amber-bd:#fde3b0;
   --avatar-rose-bg:#ffe9ee; --avatar-rose-fg:#be123c; --avatar-rose-bd:#fecdd8;
   --avatar-slate-bg:#edf1f7; --avatar-slate-fg:#1e293b; --avatar-slate-bd:#d4dde9;
-  font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Arial,sans-serif;
-  font-size:14px; font-synthesis:none; text-rendering:optimizeLegibility;
+  font-family:var(--font-sans);
+  font-size:14px; line-height:1.5; font-synthesis:none; text-rendering:optimizeLegibility;
+  -webkit-font-smoothing:antialiased;
 }
 :root[data-theme='dark'] {
   color-scheme:dark;
@@ -33,4 +36,20 @@
   --avatar-amber-bg:#3b2c15; --avatar-amber-fg:#fcd34d; --avatar-amber-bd:#594320;
   --avatar-rose-bg:#3f1d2a; --avatar-rose-fg:#fda4af; --avatar-rose-bd:#632a40;
   --avatar-slate-bg:#223045; --avatar-slate-fg:#dbe6f7; --avatar-slate-bd:#354863;
+}
+:root[data-theme='winter'] {
+  color-scheme:dark;
+  --bg:#0b1526; --sidebar:#0f1d33; --surface:#142642; --surface-soft:#193052;
+  --text:#eef6ff; --muted:#9fc0e4; --blue:#5cc8ff; --blue-hover:#82d6ff; --button-blue:#1e7ed8;
+  --active:#1b3b63; --border:#274469; --success:#5ee6a8; --danger:#ff8f9f;
+  --warning:#f8cf6a; --warning-bg:#332b1c; --danger-bg:#3d222e; --phone:#183659;
+  --shadow:0 4px 16px #040a1666; --modal-shadow:0 24px 90px #020814aa;
+  --avatar-blue-bg:#163459; --avatar-blue-fg:#86d1ff; --avatar-blue-bd:#265387;
+  --avatar-indigo-bg:#20295c; --avatar-indigo-fg:#a8b5ff; --avatar-indigo-bd:#313f82;
+  --avatar-violet-bg:#2a2154; --avatar-violet-fg:#c9adff; --avatar-violet-bd:#41347d;
+  --avatar-emerald-bg:#12382c; --avatar-emerald-fg:#6ef0ba; --avatar-emerald-bd:#1e5745;
+  --avatar-teal-bg:#11383d; --avatar-teal-fg:#62f0e0; --avatar-teal-bd:#1e5961;
+  --avatar-amber-bg:#3b2d14; --avatar-amber-fg:#ffd86b; --avatar-amber-bd:#5e4821;
+  --avatar-rose-bg:#401d2d; --avatar-rose-fg:#ffa4b4; --avatar-rose-bd:#662d47;
+  --avatar-slate-bg:#1e314d; --avatar-slate-fg:#e1efff; --avatar-slate-bd:#314d75;
 }

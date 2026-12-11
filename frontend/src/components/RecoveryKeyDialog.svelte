@@ -176,9 +176,11 @@
             : PrepareTwoFAResetByKey(password, key.trim()))
         : recover
           ? (v3Workspace
-            ? (inputMode === 'shares'
-              ? PrepareV3RecoverySharesReset(firstShare, secondShare, code, password, confirmation)
-              : PrepareV3RecoveryKeyReset(key.trim(), code, password, confirmation))
+            ? (inputMode === 'authenticator'
+              ? PrepareAuthRecoveryReset(code, password, confirmation, false)
+              : inputMode === 'shares'
+                ? PrepareV3RecoverySharesReset(firstShare, secondShare, code, password, confirmation)
+                : PrepareV3RecoveryKeyReset(key.trim(), code, password, confirmation))
             : inputMode === 'authenticator'
               ? PrepareAuthRecoveryReset(code, password, confirmation, fromBackup)
               : inputMode === 'shares'
@@ -187,6 +189,8 @@
           : v3Workspace
             ? (action === 'paper-key' ? CreateV3RecoveryPaperKeyKit(password, code)
               : action === 'shares-kit' ? CreateV3RecoverySharesKit(password, code)
+              : action === 'auth-register' ? RegisterAuthRecovery(password, code, authLabel.trim())
+              : action === 'auth-disable' ? DisableAuthRecovery(password, code)
               : action === 'verify' ? (inputMode === 'shares'
                 ? VerifyV3RecoveryShares(password, code, firstShare, secondShare)
                 : VerifyV3RecoveryKey(password, code, key.trim()))
@@ -296,7 +300,7 @@
         {/if}
         <div class="sheet-key-col">
           <label>Бумажный ключ восстановления (Paper Key)
-            <textarea class="key-display" rows="3" value={paperKit.key} readonly autocomplete="off" spellcheck="false" />
+            <textarea class="key-display" rows="3" value={paperKit.key} readonly autocomplete="off" spellcheck="false"></textarea>
           </label>
           <p class="muted">Отсканируйте QR-код на телефоне, чтобы быстро перенести строку без опечаток, или введите ключ вручную в «Забыли мастер-пароль? Восстановить по ключу → Одиночный ключ».</p>
         </div>
@@ -327,7 +331,7 @@
                 <img class="share-qr-img" src={card.qrCode} alt={`QR-код доли ${card.index} из ${card.total}`} />
               {/if}
               <label class="share-text-label">Текст доли {card.index} из {card.total}
-                <textarea class="key-display" rows="3" value={card.share} readonly autocomplete="off" spellcheck="false" />
+                <textarea class="key-display" rows="3" value={card.share} readonly autocomplete="off" spellcheck="false"></textarea>
               </label>
             </div>
           </div>
@@ -339,7 +343,7 @@
     <p>Сохраните все три доли раздельно, вне этого компьютера. Любые две разные доли одного комплекта восстанавливают доступ. PasswordSaver показывает их один раз.</p>
     {#each printedShares as share, i}
       <label>Доля {i + 1} из 3
-        <textarea class="key-display" rows="2" value={share} readonly autocomplete="off" spellcheck="false" />
+        <textarea class="key-display" rows="2" value={share} readonly autocomplete="off" spellcheck="false"></textarea>
       </label>
     {/each}
     <p class="muted">Не храните две доли вместе или рядом с зашифрованными копиями. Замена комплекта отменяет прежний способ восстановления текущего хранилища.</p>
@@ -393,6 +397,8 @@
               <option value="shares-kit">Выпустить три доли v3 (2 из 3) с QR-кодами для печати</option>
               <option value="verify">Проверить сохранённый ключ v3</option>
               <option value="disable">Отключить восстановление по ключу v3</option>
+              <option value="auth-register">Подключить или заменить аутентификатор (Windows Hello / FIDO2)</option>
+              <option value="auth-disable">Отключить восстановление с аутентификатором</option>
             {:else}
               <option value="create">Выпустить или заменить три доли (2 из 3)</option>
               <option value="paper-key">Выпустить бумажный ключ (Paper Key + QR)</option>
@@ -414,7 +420,7 @@
             {#if authStatus && !authStatus.prfApiReady}
               <p class="warning-text">На этой системе WebAuthn PRF недоступен. Существующие способы (ключ и две доли) продолжают работать.</p>
             {:else}
-              <p class="muted">Подключение, замена или удаление аутентификатора не затрагивает существующий ключ восстановления и доли Шамира. Поддерживаются только локальные профили v2.</p>
+              <p class="muted">Подключение, замена или удаление аутентификатора не затрагивает существующий ключ восстановления и доли Шамира. Поддерживаются хранилища v2 и v3.</p>
             {/if}
           </div>
           {#if action === 'auth-register'}
@@ -435,7 +441,7 @@
           <select bind:value={inputMode} on:change={() => { unsetCredentials(); error = message = ''; }} disabled={busy}>
             <option value="shares">Восстановить по двум долям</option>
             <option value="key">Одиночный ключ (прежний режим)</option>
-            {#if lockedFlow && !v3Workspace}
+            {#if lockedFlow && (!v3Workspace || !resetTwoFA)}
               <option value="authenticator">Восстановить через аутентификатор (Windows Hello / FIDO2)</option>
             {/if}
           </select>

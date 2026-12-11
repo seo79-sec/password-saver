@@ -155,7 +155,7 @@ func TestLoginV2WithAuthRejectsWrongPRFAndCancelledAndV3(t *testing.T) {
 	}
 	active = ownerAuth
 
-	// 3. v3 workspace on disk blocks Windows Hello login.
+	// 3. Unconfigured / corrupt v3 workspace rejects Windows Hello login and stays locked.
 	dir, err := activeVaultStorageDirectory()
 	if err != nil {
 		t.Fatal(err)
@@ -167,11 +167,11 @@ func TestLoginV2WithAuthRejectsWrongPRFAndCancelledAndV3(t *testing.T) {
 	if err := os.WriteFile(v3Marker, []byte("stub"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoginV2WithAuth(); !errors.Is(err, errDeviceRekey) {
-		t.Fatalf("expected errDeviceRekey when v3 workspace exists, got %v", err)
+	if _, err := app.LoginV2WithAuth(); !errors.Is(err, errAuthRecoveryUnavailable) {
+		t.Fatalf("expected errAuthRecoveryUnavailable for unconfigured v3 workspace, got %v", err)
 	}
 	if !app.IsLocked() {
-		t.Fatal("vault must stay locked when v3 workspace blocks auth login")
+		t.Fatal("vault must stay locked when v3 workspace is missing matching auth slot")
 	}
 }
 

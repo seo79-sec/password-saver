@@ -49,6 +49,18 @@ func (a *App) clearPendingV3LoginLocked() {
 }
 
 func (a *App) stageV3LoginLocked(password string) (*pendingV3Workspace, error) {
+	return a.stageV3LoginWithUnlockerLocked(func(engine *cryptov2.Engine, data []byte) (*cryptov2.Session, []byte, error) {
+		return engine.Unlock(password, data)
+	})
+}
+
+func (a *App) stageV3LoginWithAuthLocked(prfOutput []byte, profileID string) (*pendingV3Workspace, error) {
+	return a.stageV3LoginWithUnlockerLocked(func(engine *cryptov2.Engine, data []byte) (*cryptov2.Session, []byte, error) {
+		return engine.UnlockWithAuthRecovery(prfOutput, profileID, data)
+	})
+}
+
+func (a *App) stageV3LoginWithUnlockerLocked(unlock func(*cryptov2.Engine, []byte) (*cryptov2.Session, []byte, error)) (*pendingV3Workspace, error) {
 	if a.v2Session == nil || a.v2Session.engine == nil {
 		return nil, ErrVaultSessionClosed
 	}
@@ -60,7 +72,7 @@ func (a *App) stageV3LoginLocked(password string) (*pendingV3Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	metaSess, plain, err := a.v2Session.engine.Unlock(password, data)
+	metaSess, plain, err := unlock(a.v2Session.engine, data)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +98,7 @@ func (a *App) stageV3LoginLocked(password string) (*pendingV3Workspace, error) {
 		if err != nil {
 			return nil, err
 		}
-		localSess, payload, err := a.v2Session.engine.Unlock(password, localData)
+		localSess, payload, err := unlock(a.v2Session.engine, localData)
 		if err != nil {
 			return nil, err
 		}

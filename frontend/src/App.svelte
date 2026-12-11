@@ -21,6 +21,7 @@
   import MasterHintDialog from './components/MasterHintDialog.svelte';
   import ExternalBackupDialog from './components/ExternalBackupDialog.svelte';
   import CSVImportDialog from './components/CSVImportDialog.svelte';
+  import WinterDecor from './components/WinterDecor.svelte';
   import RecoveryKeyDialog from './components/RecoveryKeyDialog.svelte';
   import PhoneTransfer from './components/PhoneTransfer.svelte';
   import DevicesView from './components/DevicesView.svelte';
@@ -75,6 +76,7 @@
   let exportBusy = false;
   let externalBackupMode = null;
   let csvImportOpen = false;
+  let phoneModalOpen = false;
   let recoveryKeyMode = null;
   let recoveryKeyAction = 'create';
   let recoveryReadinessVersion = 0;
@@ -88,6 +90,7 @@
   let externalRestoreError = '';
   $: canChangeMasterPassword = !workspaceActive && isLoggedIn && storageStatus.state === 'ready' && vaultStatus.state === 'v2-active';
   $: canManageV3Recovery = workspaceActive && isLoggedIn && storageStatus.state === 'ready' && vaultStatus.state === 'v2-active';
+  $: canTransferPhone = isLoggedIn && storageStatus.state === 'ready' && vaultStatus.state === 'v2-active' && workspaceState !== 'closed';
 
   let accounts = [];
   let selectedAccountId = null;
@@ -297,6 +300,7 @@
     closeStorageMigrationModal();
     closeMasterPasswordChange();
     masterHintOpen = false;
+    phoneModalOpen = false;
     setupHintOpen = false;
     setupHintAction = 'separate';
     setupHintText = '';
@@ -351,6 +355,7 @@
       closeStorageMigrationModal();
       closeMasterPasswordChange();
     masterHintOpen = false;
+    phoneModalOpen = false;
     setupHintOpen = false;
     setupHintAction = 'separate';
     setupHintText = '';
@@ -790,7 +795,7 @@
   }
 
   async function handleLoginWithAuth() {
-    if (authBusy || vaultStatus.state !== 'v2-active' || !vaultStatus.authRecoveryConfigured || vaultStatus.v3WorkspacePresent) return;
+    if (authBusy || vaultStatus.state !== 'v2-active' || !vaultStatus.authRecoveryConfigured) return;
     const generation = sessionGeneration.capture();
     masterPassword = '';
     authBusy = true;
@@ -1307,6 +1312,7 @@
 </script>
 
 <svelte:window on:mousemove={handleActivity} on:keydown={handleWindowKeydown} on:click={handleActivity} on:touchstart={handleActivity} on:wheel={handleActivity}/>
+{#if theme === 'winter'}<WinterDecor loginScreen={!isLoggedIn}/>{/if}
 {#if toastMessage}<div class="toast" role="status">{toastMessage}</div>{/if}
 {#if !isLoggedIn}
   <LoginView {theme} on:change={e => setTheme(e.detail)}>
@@ -1381,7 +1387,7 @@
         <div class="input-group">
           <input type="password" bind:value={masterPassword} aria-label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="current-password" on:keydown={(e) => e.key === 'Enter' && handleLogin()}/>
           <button class="btn-primary" disabled={authBusy || vaultStatus.state === 'loading' || (vaultStatus.state === 'v2-active' && !vaultStatus.v2ContainerPresent)} on:click={handleLogin}>Разблокировать</button>
-          {#if vaultStatus.state === 'v2-active' && vaultStatus.v2ContainerPresent && vaultStatus.authRecoveryConfigured && !vaultStatus.v3WorkspacePresent}
+          {#if vaultStatus.state === 'v2-active' && vaultStatus.v2ContainerPresent && vaultStatus.authRecoveryConfigured}
             <button class="btn-secondary" type="button" disabled={authBusy || vaultStatus.state === 'loading'} on:click={handleLoginWithAuth}>
               {authBusy ? 'Подтверждение аутентификатора…' : `Войти через ${vaultStatus.authRecoveryLabel || 'Windows Hello / FIDO2'}`}
             </button>
@@ -1464,9 +1470,9 @@
         on:masterHint={() => { masterHintOpen = true; }}/>
     {:else if activeView === 'devices'}
       <DevicesView on:change={e=>{workspaceState=e.detail.state;workspaceConflicts=e.detail.conflicts?.length||0;loadAccounts();}} on:records={()=>{activeView='passwords';loadAccounts();}}/>
-      {#if canChangeMasterPassword}<PhoneTransfer/>{:else}<p>Для передачи требуется полностью разблокированное хранилище v2.</p>{/if}
+      {#if canTransferPhone}<PhoneTransfer/>{:else}<p>Для передачи требуется полностью разблокированное хранилище v2 или открытая рабочая копия v3.</p>{/if}
     {/if}
-    <svelte:fragment slot="security"><SecurityCenter {totpEnabled} backupPresent={displayedStorage.backupPresent} total={accounts.length} weak={weakCount} reused={reusedCount} old={audit.old} {osSecurity} on:security={() => navigate('security')} on:vaults={() => navigate('vaults')} on:phone={() => navigate('devices')} on:settings={() => navigate('settings')}/></svelte:fragment>
+    <svelte:fragment slot="security"><SecurityCenter {totpEnabled} backupPresent={displayedStorage.backupPresent} total={accounts.length} weak={weakCount} reused={reusedCount} old={audit.old} {osSecurity} on:security={() => navigate('security')} on:vaults={() => navigate('vaults')} on:phone={() => phoneModalOpen = true} on:settings={() => navigate('settings')}/></svelte:fragment>
   </AppShell>
 {/if}
 {#if passwordChangeOpen && isLoggedIn}
@@ -1498,6 +1504,28 @@
 {#if csvImportOpen && isLoggedIn}
   <CSVImportDialog on:close={() => csvImportOpen = false}
     on:complete={event => { csvImportOpen = false; toastMessage = `Импортировано записей из CSV: ${event.detail}. Не забудьте удалить открытый CSV-файл.`; setTimeout(() => toastMessage = '', 6000); loadAccounts(); refreshVaultStatus(); }}/>
+{/if}
+{#if phoneModalOpen && isLoggedIn}
+  <Modal title="Подключить телефон по QR-коду" on:close={() => phoneModalOpen = false}>
+    {#if canTransferPhone}
+      <PhoneTransfer embedded={true} autoStart={true} on:close={() => phoneModalOpen = false}/>
+      <div class="dialog-buttons">
+        <button class="text-button" type="button" on:click={() => { phoneModalOpen = false; navigate('devices'); }}>Открыть раздел «Устройства»</button>
+      </div>
+    {:else if workspaceState === 'closed'}
+      <p class="dialog-message">Сначала откройте рабочую копию v3 в разделе «Устройства», после чего можно будет сразу сгенерировать QR-код для телефона.</p>
+      <div class="dialog-buttons">
+        <button class="secondary-button" type="button" on:click={() => phoneModalOpen = false}>Закрыть</button>
+        <button class="primary-button" type="button" on:click={() => { phoneModalOpen = false; navigate('devices'); }}>Перейти в «Устройства»</button>
+      </div>
+    {:else}
+      <p class="dialog-message">Подключение телефона по QR-коду доступно в хранилище формата v2/v3. Перейдите в раздел «Хранилища», чтобы обновить формат.</p>
+      <div class="dialog-buttons">
+        <button class="secondary-button" type="button" on:click={() => phoneModalOpen = false}>Закрыть</button>
+        <button class="primary-button" type="button" on:click={() => { phoneModalOpen = false; navigate('vaults'); }}>Перейти в «Хранилища»</button>
+      </div>
+    {/if}
+  </Modal>
 {/if}
 {#if externalRestoreOpen && !isLoggedIn}
   <Modal title="Восстановить из внешней копии v2" busy={externalRestoreBusy} on:close={closeExternalRestore}>

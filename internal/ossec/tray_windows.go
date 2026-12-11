@@ -4,6 +4,7 @@ package ossec
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,13 @@ const (
 
 	idiApplication = 32512
 	trayIconUID    = 1
+
+	imageIcon       = 1
+	lrShared        = 0x00008000
+	smCxSmIcon      = 49
+	smCySmIcon      = 50
+	wailsAppIconID  = 3
+	legacyAppIconID = 1
 
 	trayMenuOpen = 1001
 	trayMenuLock = 1002
@@ -86,7 +94,11 @@ type trayInstance struct {
 var (
 	shell32                    = windows.NewLazySystemDLL("shell32.dll")
 	procShellNotifyIconW       = shell32.NewProc("Shell_NotifyIconW")
+	procExtractIconExW         = shell32.NewProc("ExtractIconExW")
 	procLoadIconW              = user32.NewProc("LoadIconW")
+	procLoadImageW             = user32.NewProc("LoadImageW")
+	procDestroyIcon            = user32.NewProc("DestroyIcon")
+	procGetSystemMetrics       = user32.NewProc("GetSystemMetrics")
 	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW            = user32.NewProc("AppendMenuW")
 	procSetMenuDefaultItem     = user32.NewProc("SetMenuDefaultItem")
@@ -100,6 +112,42 @@ var (
 	trayInstances   = map[uintptr]*trayInstance{}
 	traySeq         atomic.Uint64
 )
+
+func loadAppTrayIcon(hInst uintptr) (hIcon uintptr, owned bool) {
+	// 1. Extract the crisp small icon directly from our executable's embedded
+	//    icon group regardless of whether Wails/winres assigned ID 3, ID 1, or a name.
+	if exePath, err := os.Executable(); err == nil && exePath != "" {
+		if pathPtr, pErr := windows.UTF16PtrFromString(exePath); pErr == nil {
+			var smallIcon uintptr
+			count, _, _ := procExtractIconExW.Call(
+				uintptr(unsafe.Pointer(pathPtr)),
+				0,
+				0,
+				uintptr(unsafe.Pointer(&smallIcon)),
+				1,
+			)
+			if count > 0 && smallIcon != 0 {
+				return smallIcon, true
+			}
+		}
+	}
+
+	// 2. Fallback to LoadImageW with exact system small-icon dimensions (handles DPI).
+	cx, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+	cy, _, _ := procGetSystemMetrics.Call(smCySmIcon)
+	for _, resID := range []uintptr{wailsAppIconID, legacyAppIconID} {
+		if h, _, _ := procLoadImageW.Call(hInst, resID, imageIcon, cx, cy, lrShared); h != 0 {
+			return h, false
+		}
+		if h, _, _ := procLoadIconW.Call(hInst, resID); h != 0 {
+			return h, false
+		}
+	}
+
+	// 3. Final fallback (e.g. go test binaries without embedded .syso icon).
+	h, _, _ := procLoadIconW.Call(0, idiApplication)
+	return h, false
+}
 
 func addTrayIcon(inst *trayInstance) error {
 	var nid notifyIconDataW
@@ -286,11 +334,10 @@ func StartSystemTray(tooltip string, cb TrayCallbacks) (func(), error) {
 			return
 		}
 
-		// Load the embedded application icon (Wails resource ID 1); fall back
-		// to the standard Windows application icon when running under go test.
-		hIcon, _, _ := procLoadIconW.Call(hInst, 1)
-		if hIcon == 0 {
-			hIcon, _, _ = procLoadIconW.Call(0, idiApplication)
+		// Load the embedded PasswordSaver small icon for the Windows notification area.
+		hIcon, ownedIcon := loadAppTrayIcon(hInst)
+		if ownedIcon {
+			defer procDestroyIcon.Call(hIcon)
 		}
 
 		var taskbarCreated uint32

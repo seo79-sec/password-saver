@@ -854,8 +854,8 @@ type TOTPSetup struct {
 func (a *App) Generate2FA() (*TOTPSetup, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.deviceWorkspaceExistsLocked() {
-		return nil, errDeviceRekey
+	if a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return nil, errDeviceWorkspaceClosed
 	}
 	if a.isLockedLocked() || a.vault == nil {
 		return nil, errors.New("хранилище заблокировано")
@@ -896,8 +896,8 @@ func (a *App) Generate2FA() (*TOTPSetup, error) {
 func (a *App) ConfirmAndEnable2FA(secret, code string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.deviceWorkspaceExistsLocked() {
-		return errDeviceRekey
+	if a.deviceWorkspaceExistsLocked() && a.devices == nil {
+		return errDeviceWorkspaceClosed
 	}
 	if a.isLockedLocked() || a.vault == nil {
 		return errors.New("хранилище заблокировано")
@@ -921,10 +921,10 @@ func (a *App) ConfirmAndEnable2FA(secret, code string) error {
 	}
 
 	// Сохраняем настройки в хранилище; сбрасываем счётчик и pending-секрет только после успеха
-	if err := a.updateVault(func(v *Vault) {
+	if err := a.persistLoginVaultLocked(func(v *Vault) {
 		v.TwoFAEnabled = true
 		v.TwoFASecret = pendingSecret
-	}); err != nil {
+	}, true); err != nil {
 		return err
 	}
 	a.pendingTOTP = totpSetupChallenge{}

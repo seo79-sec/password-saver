@@ -404,13 +404,13 @@ func TestAuthRecoveryBackupRestoreAndAntiDowngrade(t *testing.T) {
 	reopened.CancelRecoveryKeyReset(token2)
 }
 
-func TestAuthRecoveryBlockedOnActiveV3Workspace(t *testing.T) {
+func TestAuthRecoveryRejectsCorruptV3WorkspaceWithoutSlot(t *testing.T) {
 	app, _, _ := passwordChangeFixture(t, false)
 	auth := newFakeWebAuthnAuthenticator("hello-v3", 0x88)
 	active := auth
 	installFakeWebAuthn(t, &active)
 
-	// Simulate active v3 workspace on disk.
+	// Simulate corrupt/unconfigured v3 workspace on disk.
 	v3Dir := filepath.Join(".", "v3-workspace")
 	if err := os.MkdirAll(v3Dir, 0700); err != nil {
 		t.Fatal(err)
@@ -419,18 +419,19 @@ func TestAuthRecoveryBlockedOnActiveV3Workspace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !app.GetAuthRecoveryStatus().V3Blocked {
-		t.Fatal("expected V3Blocked=true when active v3 workspace exists")
+	st := app.GetAuthRecoveryStatus()
+	if !st.V3Blocked || st.Configured {
+		t.Fatalf("expected V3Blocked=true, Configured=false on unconfigured v3, got %+v", st)
 	}
-	if _, err := app.RegisterAuthRecovery(migrationTestPassword, "", "V3 Test"); !errors.Is(err, errDeviceRekey) {
-		t.Fatalf("RegisterAuthRecovery on v3 error = %v, want %v", err, errDeviceRekey)
+	if _, err := app.RegisterAuthRecovery(migrationTestPassword, "", "V3 Test"); err == nil {
+		t.Fatal("RegisterAuthRecovery on corrupt v3 workspace must fail")
 	}
-	if err := app.DisableAuthRecovery(migrationTestPassword, ""); !errors.Is(err, errDeviceRekey) {
-		t.Fatalf("DisableAuthRecovery on v3 error = %v, want %v", err, errDeviceRekey)
+	if err := app.DisableAuthRecovery(migrationTestPassword, ""); err == nil {
+		t.Fatal("DisableAuthRecovery on unconfigured v3 workspace must fail")
 	}
 	app.Logout()
-	if _, err := app.PrepareAuthRecoveryReset("", rotatedTestPassword, rotatedTestPassword, false); !errors.Is(err, errDeviceRekey) {
-		t.Fatalf("PrepareAuthRecoveryReset on v3 error = %v, want %v", err, errDeviceRekey)
+	if _, err := app.PrepareAuthRecoveryReset("", rotatedTestPassword, rotatedTestPassword, false); err == nil {
+		t.Fatal("PrepareAuthRecoveryReset on unconfigured v3 workspace must fail")
 	}
 }
 

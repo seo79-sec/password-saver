@@ -53,8 +53,8 @@ func (a *App) helloDirectoryLocked() (string, error) {
 	if a.vault == nil || a.isLockedLocked() {
 		return "", errMasterHintLocked
 	}
-	if a.v2Session == nil || a.v2Session.isClosed() || a.deviceWorkspaceExistsLocked() {
-		return "", errors.New("Для подтверждений Windows Hello откройте локальное хранилище v2")
+	if a.v2Session == nil || a.v2Session.isClosed() {
+		return "", errors.New("Для подтверждений Windows Hello откройте хранилище v2 или v3")
 	}
 	return a.activeSessionDirectoryLocked()
 }
@@ -91,7 +91,7 @@ func (a *App) DisableWindowsHello() error {
 		return err
 	}
 	a.clearHelloLocked()
-	return a.updateVault(func(v *Vault) { v.HelloConfirmationDevice = "" })
+	return a.persistLoginVaultLocked(func(v *Vault) { v.HelloConfirmationDevice = "" }, true)
 }
 
 // Begin authenticates enrollment, or binds deletion to the exact hint being shown.
@@ -219,7 +219,7 @@ func (a *App) CommitWindowsHello(token string) error {
 		return err
 	}
 	if req.action == helloEnable {
-		return a.updateVault(func(v *Vault) { v.HelloConfirmationDevice = device })
+		return a.persistLoginVaultLocked(func(v *Vault) { v.HelloConfirmationDevice = device }, true)
 	}
 	if a.vault.HelloConfirmationDevice != device {
 		return errHelloExpired

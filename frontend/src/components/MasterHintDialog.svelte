@@ -238,7 +238,7 @@
         placeholder="Например: Сосновый берег после утреннего дождя"
         autocomplete="off"
         disabled={busy}
-      />
+      ></textarea>
     </label>
     <p class="muted hint-counter">{runeCount} / {MAX_HINT_RUNES} символов · отображается без HTML-разметки</p>
 

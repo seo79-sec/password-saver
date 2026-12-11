@@ -31,6 +31,20 @@ test('late invitation after lock is cancelled and never displayed',async({page})
  await expect.poll(()=>page.evaluate(()=>typeof window.mock.resolvePhoneBegin)).toBe('function');
  await page.getByRole('button',{name:'Заблокировать',exact:true}).click();
  await page.evaluate(()=>window.mock.resolvePhoneBegin({id:'late-invitation',qr:'data:image/png;base64,',count:0,expires:0}));
- await expect.poll(()=>calls(page,'CancelPhoneTransfer')).toEqual([{name:'CancelPhoneTransfer',args:['late-invitation']}]);
- await expect(page.getByAltText('Одноразовое приглашение для Android')).toHaveCount(0);
+  await expect.poll(()=>calls(page,'CancelPhoneTransfer')).toEqual([{name:'CancelPhoneTransfer',args:['late-invitation']}]);
+  await expect(page.getByAltText('Одноразовое приглашение для Android')).toHaveCount(0);
+});
+
+test('phone card button opens QR modal immediately and cleans up on close',async({page})=>{
+  await installBridge(page);
+  await page.goto('/');
+  await unlock(page);
+  await page.getByRole('button',{name:/Подключить телефон/}).click();
+  const dialog=page.getByRole('dialog',{name:'Подключить телефон по QR-коду'});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByAltText('Одноразовое приглашение для Android')).toBeVisible();
+  expect((await calls(page,'BeginPhoneTransfer'))[0].args).toEqual(['192.168.0.106']);
+  await dialog.getByRole('button',{name:'Закрыть приглашение',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(()=>calls(page,'CancelPhoneTransfer')).toEqual([{name:'CancelPhoneTransfer',args:['synthetic-invitation']}]);
 });
