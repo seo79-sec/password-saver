@@ -2,7 +2,7 @@
   "name": "frontend",
   "private": true,
   "version": "3.0.0",
-  "releaseCandidate": "rc.2",
+  "releaseCandidate": "",
   "type": "module",
   "scripts": {
     "dev": "vite",

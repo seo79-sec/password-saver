@@ -1,28 +1,22 @@
 # Подготовка выпусков PasswordSaver Standard для Windows
 
-## Windows 3.0.0-rc.1
+## Windows 3.0.0 (стабильный выпуск)
 
-Для текущего кандидата используйте [release notes](RELEASE_NOTES_V3_0_RC1.md)
-и [матрицу приёмки](WINDOWS_3_0_RC1_ACCEPTANCE.md). CI сохраняет Windows file/
-product version `3.0.0.0`, проверяет frontend `3.0.0` и `releaseCandidate=rc.1`,
-создаёт `PasswordSaver-Standard-3.0.0-rc.1-Windows-x64.zip`. README фиксирует
-номер кандидата, SHA checkout, source ref и CI URL; SHA-256 ZIP/EXE проверяется
-после скачивания отдельным job. Allowlist ZIP прежний: EXE, README, SHA256SUMS.
-
-Выберите **один** canonical ZIP из конкретного успешного run и закрепите его
-SHA-256 в отчёте. Нативные сценарии выполняются именно на его EXE, а не на
-новой локальной пересборке. PR merge-ref — кандидат для проверки ветки,
-не финальный SHA `main`. После merge стабильный кандидат берётся из CI
-самого проверяемого `main` и повторно проходит требуемую нативную приёмку.
-Сборка/загрузка Actions artifact не означает создание тега или Release.
-Публикация 3.0 выполняется только после решения владельца по открытым gate.
+Для выпуска 3.0.0 используются [release notes](RELEASE_NOTES_V3.0.0.md) и
+[CHANGELOG.md](../CHANGELOG.md). В `wails.json` и `frontend/package.json`
+зафиксирована версия `3.0.0` (с пустым `releaseCandidate` для стабильного канала).
+CI проверяет совпадение версий (`3.0.0.0` у EXE и `3.0.0` у Setup.exe), собирает
+`PasswordSaver-Standard-3.0.0-Windows-x64.zip` и
+`PasswordSaver-Standard-3.0.0-Windows-x64-Setup.exe`, выпускает манифесты
+`.sha256` и GitHub Build Provenance Attestation, после чего независимый Linux job
+скачивает оба артефакта и перепроверяет их контрольные суммы и allowlist файлов.
 
 ## Установщик Windows x64
 
-Из корня checkout на Windows с Go из `go.mod`, Node.js 24 и NSIS 3.11 в `PATH`:
+Из корня checkout на Windows с Go из `go.mod` (`1.27.5`), Node.js 24 и NSIS 3.11 в `PATH`:
 
 ```powershell
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
 wails build -platform windows/amd64 -nsis
 Get-FileHash -Algorithm SHA256 build/bin/password-saver-amd64-installer.exe
 ```

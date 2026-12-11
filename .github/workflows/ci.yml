@@ -191,7 +191,7 @@ jobs:
           $version = (Get-Content -LiteralPath 'wails.json' -Raw | ConvertFrom-Json).info.productVersion
           $frontendVersion = (Get-Content -LiteralPath 'frontend/package.json' -Raw | ConvertFrom-Json).version
           $candidate = (Get-Content -LiteralPath 'frontend/package.json' -Raw | ConvertFrom-Json).releaseCandidate
-          if ($candidate -cnotmatch '^rc\.[1-9][0-9]*$') { throw 'Invalid release candidate number' }
+          if ($candidate -and $candidate -cnotmatch '^rc\.[1-9][0-9]*$') { throw 'Invalid release candidate number' }
           $exe = (Get-Item -LiteralPath 'build/bin/password-saver.exe').FullName
           $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
           $fileVersion = '{0}.{1}.{2}.{3}' -f $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart
@@ -202,7 +202,9 @@ jobs:
             throw 'Wails, frontend and Windows executable versions do not match'
           }
           if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Checkout does not match the triggering commit' }
-          $artifactName = "PasswordSaver-Standard-$version-$candidate-Windows-x64"
+          $artifactName = if ($candidate) { "PasswordSaver-Standard-$version-$candidate-Windows-x64" } else { "PasswordSaver-Standard-$version-Windows-x64" }
+          $releaseLine = if ($candidate) { "Candidate: $version-$candidate; acceptance pending; not a stable release" } else { "Release: PasswordSaver Standard $version (stable Windows x64 build)" }
+          $usageNote = if ($candidate) { "Use only synthetic data in a dedicated Windows profile when testing this build." } else { "Store your encrypted vault backup and recovery key separately from this folder." }
           $root = [IO.Directory]::CreateTempSubdirectory('passwordsaver-candidate-').FullName
           $zipPath = Join-Path $root "$artifactName.zip"
           $readme = Join-Path $root 'README.txt'
@@ -212,9 +214,9 @@ jobs:
 
           @"
           PasswordSaver Standard $version (Windows x64)
-          Candidate: $version-$candidate; acceptance pending; not a stable release
+          $releaseLine
 
-          Use only synthetic data in a dedicated Windows profile when testing this build.
+          $usageNote
 
           1. Extract the ZIP to a new folder.
           2. Open the PasswordSaver folder and run password-saver.exe.
@@ -290,14 +292,14 @@ jobs:
           "exe-sha256=$hash" >> $env:GITHUB_OUTPUT
           "installer-path=$installerPath" >> $env:GITHUB_OUTPUT
           "installer-sha256=$installerHash" >> $env:GITHUB_OUTPUT
+          $summaryHeading = if ($candidate) { "### Windows x64 release candidate" } else { "### Windows x64 release ($version)" }
           @"
-          ### Windows x64 release candidate
+          $summaryHeading
 
           Sign in to GitHub and download **$artifactName** under **Artifacts** in the
           [run summary]($runUrl). Extract the outer download. Verify **$artifactName.zip**
           against **$artifactName.zip.sha256**, then unpack and open **PasswordSaver/README.txt**.
           Verify **$installerName** against **$installerName.sha256**.
-          Use a dedicated Windows test profile with synthetic data.
 
           Commit: $env:GITHUB_SHA · Source: $env:GITHUB_REF · Attempt: $env:GITHUB_RUN_ATTEMPT
           "@ >> $env:GITHUB_STEP_SUMMARY
