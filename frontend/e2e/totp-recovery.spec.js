@@ -80,3 +80,48 @@ test('login 2FA accepts XXXX-XXXX backup codes and supports two-factor TOTP rese
   ]);
   await expect(page.getByText('Двухфакторная защита (TOTP) отключена.', { exact: false })).toBeVisible();
 });
+
+
+test('Windows Hello form accepts exactly six decimal TOTP digits including leading zero', async ({ page }) => {
+  await installBridge(page, { totp: true });
+  await page.goto('/');
+  await unlock(page);
+  // Mock only the native Hello boundary; the real form and browser validation run unchanged.
+  await page.evaluate(() => {
+    const app = window.go.main.App;
+    let enabled = false;
+    const methods = {
+      GetWindowsHelloStatus: async () => ({ available: true, enabled, message: 'Windows Hello доступен.' }),
+      BeginWindowsHello: async () => 'synthetic-hello-token',
+      VerifyWindowsHello: async () => {},
+      CommitWindowsHello: async () => { enabled = true; },
+      CancelWindowsHello: async () => {},
+    };
+    window.go.main.App = new Proxy(app, {
+      get(target, name, receiver) {
+        if (!Object.hasOwn(methods, name)) return Reflect.get(target, name, receiver);
+        return async (...args) => {
+          window.mock.calls.push({ name, args });
+          return methods[name](...args);
+        };
+      },
+    });
+  });
+  await page.getByRole('navigation').getByRole('button', { name: 'Безопасность', exact: true }).click();
+  await page.getByRole('button', { name: 'Включить Windows Hello', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Включить Windows Hello', exact: true });
+  await dialog.getByLabel('Текущий мастер-пароль').fill('Synthetic-master!42');
+  const code = dialog.getByLabel('Код TOTP', { exact: true });
+  for (const invalid of ['', '12345', '12a456']) {
+    await code.fill(invalid);
+    expect(await code.evaluate(input => input.checkValidity())).toBe(false);
+  }
+  await code.fill('012345');
+  expect(await code.evaluate(input => input.checkValidity())).toBe(true);
+  await dialog.getByRole('button', { name: 'Подтвердить через Windows Hello', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await calls(page, 'BeginWindowsHello')).toEqual([
+    { name: 'BeginWindowsHello', args: ['enable', 'Synthetic-master!42', '012345'] },
+  ]);
+  expect(await calls(page, 'CommitWindowsHello')).toHaveLength(1);
+});
