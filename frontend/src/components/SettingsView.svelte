@@ -4,6 +4,23 @@
   import ThemeSelector from './ThemeSelector.svelte';
   import WindowsHelloPanel from './WindowsHelloPanel.svelte';
   import { onMount } from 'svelte';
+  import { OpenFingerprintEnrollment } from '../../wailsjs/go/main/App.js';
+  export let canManageHello = false;
+  export let helloConfigured = false;
+  let openingEnrollment = false;
+  let enrollmentError = '';
+  async function enrollFingerprint() {
+    if (!isWindows || openingEnrollment) return;
+    openingEnrollment = true;
+    enrollmentError = '';
+    try {
+      await OpenFingerprintEnrollment();
+    } catch {
+      enrollmentError = 'Откройте «Параметры → Учётные записи → Варианты входа → Распознавание отпечатков пальцев» в Windows.';
+    } finally {
+      openingEnrollment = false;
+    }
+  }
   export let totpEnabled = false;
   import { createEventDispatcher } from 'svelte';
   import { IDLE_MINUTES, CLIPBOARD_SECONDS } from '../security.js';
@@ -36,6 +53,24 @@
     <p class="muted settings-hint-status">Подсказка на экране входа не включена (экран входа отображается в обычном виде).</p>
   {/if}
 </section>
+{#if isWindows}
+  <section class="panel settings-section">
+    <h2>Вход через Windows Hello</h2>
+    <p class="muted">Если отпечаток уже добавлен в Windows, сразу переходите к подключению входа. В системном окне выберите этот компьютер и подтвердите вход отпечатком, лицом или ПИН-кодом.</p>
+    <p class="muted">Для входа и восстановления нужен аутентификатор с поддержкой WebAuthn PRF. Отпечатки остаются в Windows.</p>
+    {#if helloConfigured}
+      <p>Аутентификатор уже подключён. Новый заменит текущий для входа и восстановления.</p>
+    {/if}
+    <div class="button-row">
+      <button class="secondary-button" disabled={openingEnrollment} on:click={enrollFingerprint}>Добавить отпечаток в Windows</button>
+      <button class="secondary-button" disabled={!canManageHello} on:click={() => dispatch('helloLogin')}>
+        {helloConfigured ? 'Заменить аутентификатор' : 'Подключить вход через Windows Hello'}
+      </button>
+    </div>
+    {#if !canManageHello}<p class="muted">Подключение доступно после открытия хранилища v2 или v3 и проверки его расположения.</p>{/if}
+    {#if enrollmentError}<p role="alert">{enrollmentError}</p>{/if}
+  </section>
+{/if}
 <WindowsHelloPanel hasHint={!!masterPasswordHint} {totpEnabled} on:changed on:masterHint/>
 <section class="panel settings-section"><h2>Оформление</h2><p class="muted">System автоматически следует цветовой схеме устройства.</p><ThemeSelector value={theme} on:change={e => dispatch('theme', e.detail)}/></section>
 <section class="panel settings-section"><h2>Блокировка и буфер обмена</h2><label>Автоматическая блокировка<select value={idleMinutes} on:change={e => dispatch('idle', Number(e.currentTarget.value))}>{#each IDLE_MINUTES as minutes}<option value={minutes}>{minutes} мин.</option>{/each}</select></label><label>Очистка скопированного пароля<select value={clipboardSeconds} on:change={e => dispatch('clipboard', Number(e.currentTarget.value))}>{#each CLIPBOARD_SECONDS as seconds}<option value={seconds}>{seconds} сек.</option>{/each}</select></label><p class="muted">Буфер очищается, только если в нём остался тот же пароль.</p></section>

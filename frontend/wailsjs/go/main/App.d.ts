@@ -240,6 +240,8 @@ export function LookupManagedV3Pairing(arg1:string):Promise<string>;
 
 export function OpenAndAcceptV3DeviceAnswer(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 
+export function OpenFingerprintEnrollment():Promise<void>;
+
 export function OpenLegacyStorageFolder():Promise<void>;
 
 export function OpenStorageFolder():Promise<void>;

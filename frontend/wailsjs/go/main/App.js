@@ -474,6 +474,10 @@ export function OpenAndAcceptV3DeviceAnswer(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenAndAcceptV3DeviceAnswer'](arg1, arg2, arg3);
 }
 
+export function OpenFingerprintEnrollment() {
+  return window['go']['main']['App']['OpenFingerprintEnrollment']();
+}
+
 export function OpenLegacyStorageFolder() {
   return window['go']['main']['App']['OpenLegacyStorageFolder']();
 }
