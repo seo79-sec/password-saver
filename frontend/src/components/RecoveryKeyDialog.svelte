@@ -224,10 +224,10 @@
       else if (action === 'auth-register') {
         authStatus = result || authStatus;
         if (result?.label) authLabel = result.label;
-        message = `Аутентификатор «${result?.label || 'WebAuthn PRF'}» подключён для восстановления этого хранилища.`;
+        message = `Аутентификатор «${result?.label || 'WebAuthn PRF'}» подключён. После блокировки нажмите «Войти через ${result?.label || 'Windows Hello / FIDO2'}».`;
       } else if (action === 'auth-disable') {
         await refreshAuthStatus();
-        message = 'Восстановление с аутентификатором отключено.';
+        message = 'Вход и восстановление с аутентификатором отключены.';
       } else {
         message = action === 'verify' ? 'Ключ подходит к текущему хранилищу.' : 'Восстановление по ключу отключено.';
       }

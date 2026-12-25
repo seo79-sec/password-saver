@@ -90,7 +90,7 @@
     <p>{dialog === 'enable' ? 'Разрешите Windows Hello подтверждать удаление подсказки в открытом хранилище.' : 'После подтверждения подсказка исчезнет с экрана входа этого профиля.'}</p>
     <form on:submit|preventDefault={confirm}>
       {#if dialog === 'enable'}<label>Текущий мастер-пароль<input type="password" autocomplete="current-password" bind:value={password} disabled={!!pending} required /></label>{/if}
-      {#if totpEnabled}<label>Код TOTP<input inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" bind:value={code} disabled={!!pending} required /></label>{/if}
+      {#if totpEnabled}<label>Код TOTP<input inputmode="numeric" autocomplete="one-time-code" pattern={"[0-9]{6}"} maxlength="6" bind:value={code} disabled={!!pending} required /></label>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       {#if pending}<p role="status">Ожидаем подтверждения Windows…</p>{/if}
       <footer class="dialog-buttons">

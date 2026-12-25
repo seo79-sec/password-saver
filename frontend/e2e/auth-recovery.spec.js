@@ -31,7 +31,7 @@ test('unlocked settings registers, replaces, and disables authenticator recovery
   await dialog.getByLabel('Код TOTP', { exact: true }).fill('123456');
   await dialog.getByRole('button', { name: 'Отключить аутентификатор', exact: true }).click();
 
-  await expect(dialog.getByRole('status')).toHaveText('Восстановление с аутентификатором отключено.');
+  await expect(dialog.getByRole('status')).toHaveText('Вход и восстановление с аутентификатором отключены.');
   expect(await calls(page, 'DisableAuthRecovery')).toHaveLength(1);
 });
 
@@ -75,4 +75,20 @@ test('locked recovery via authenticator enforces separate confirmation and handl
   expect(await calls(page, 'ConfirmRecoveryKeyReset')).toEqual([
     { name: 'ConfirmRecoveryKeyReset', args: ['synthetic-auth-confirmation'] },
   ]);
+});
+
+test('Windows settings separate OS fingerprint enrollment from vault registration', async ({ page }) => {
+  await installBridge(page, { errors: { OpenFingerprintEnrollment: 'Unavailable' } });
+  await page.goto('/');
+  await unlock(page);
+  await page.evaluate(() => { window.runtime = { Environment: async () => ({ platform: 'windows' }) }; });
+  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByRole('button', { name: 'Добавить отпечаток в Windows' }).click();
+  await expect(page.getByText(/Откройте «Параметры → Учётные записи/)).toBeVisible();
+  expect(await calls(page, 'OpenFingerprintEnrollment')).toHaveLength(1);
+  await page.getByRole('button', { name: 'Подключить вход через Windows Hello' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ключ восстановления', exact: true });
+  await expect(dialog.getByLabel('Действие')).toHaveValue('auth-register');
+  await expect(dialog.getByLabel('Текущий мастер-пароль')).toBeVisible();
+  expect(await calls(page, 'RegisterAuthRecovery')).toHaveLength(0);
 });
